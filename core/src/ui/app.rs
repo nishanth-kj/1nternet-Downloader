@@ -93,6 +93,8 @@ pub enum OptionsTab {
     Proxy,
     Logins,
     Scheduler,
+    Files,
+    Notifications,
     Torrent,
     Appearance,
 }
@@ -157,6 +159,19 @@ pub struct OptionsDraft {
     pub login_user: String,
     pub login_pass: String,
     pub scheduler: crate::config::SchedulerSettings,
+    /// (category label, folder); empty folder = the default download folder.
+    pub category_folders: Vec<(&'static str, String)>,
+    pub move_finished_to: String,
+    pub remove_after_days: String,
+    pub sounds: crate::config::SoundSettings,
+    pub antivirus: crate::config::AntivirusSettings,
+    pub quota_enabled: bool,
+    pub quota_mb: String,
+    pub quota_hours: String,
+    /// (server pattern, max connections) as typed.
+    pub server_limits: Vec<(String, String)>,
+    pub limit_pattern: String,
+    pub limit_max: String,
     pub theme: ThemeMode,
     pub accent: Accent,
     pub category_subfolders: bool,
@@ -247,6 +262,23 @@ pub enum Message {
     OptSpeedMode(crate::constants::SpeedMode),
     OptUserAgent(String),
     SchedEnabled(bool),
+    OptCategoryFolder(usize, String),
+    OptMoveFinishedTo(String),
+    OptRemoveAfterDays(String),
+    OptSoundsEnabled(bool),
+    /// 0 = finished, 1 = failed, 2 = all done
+    OptSoundFile(u8, String),
+    TestSound(u8),
+    OptAvEnabled(bool),
+    OptAvProgram(String),
+    OptAvArgs(String),
+    OptQuotaEnabled(bool),
+    OptQuotaMb(String),
+    OptQuotaHours(String),
+    LimitPattern(String),
+    LimitMax(String),
+    LimitAdd,
+    LimitRemove(usize),
     SchedStart(String),
     SchedStop(String),
     SchedDay(usize, bool),
@@ -478,6 +510,7 @@ impl IcedApp {
             m.last_try_at = Some(t);
         }
         let just_finished = !is_new && m.last_status != DownloadStatus::Completed && s.status == DownloadStatus::Completed;
+        let just_failed = !is_new && m.last_status != DownloadStatus::Error && s.status == DownloadStatus::Error;
         m.last_status = s.status;
 
         if !self.started {
@@ -487,6 +520,21 @@ impl IcedApp {
             self.selected = vec![s.id];
             self.anchor = Some(s.id);
             self.dialog = Some(Dialog::Properties(s.id));
+        }
+        if self.settings.sounds.enabled && (just_finished || just_failed) {
+            let busy = self
+                .downloads
+                .iter()
+                .any(|d| d.id != s.id && matches!(d.status, DownloadStatus::Downloading | DownloadStatus::Queued));
+            let snd = &self.settings.sounds;
+            let file = if just_failed {
+                &snd.on_error
+            } else if !busy {
+                &snd.on_all_done
+            } else {
+                &snd.on_complete
+            };
+            PlatformServiceImpl.play_sound(file);
         }
         if just_finished {
             self.status_note = Some(format!("Finished: {}", s.filename));
@@ -1070,6 +1118,20 @@ impl IcedApp {
                     login_user: String::new(),
                     login_pass: String::new(),
                     scheduler: s.scheduler.clone(),
+                    category_folders: crate::utils::file_category::FileCategory::ALL
+                        .iter()
+                        .map(|c| (c.label(), s.category_folders.get(c.label()).cloned().unwrap_or_default()))
+                        .collect(),
+                    move_finished_to: s.automation.move_finished_to.clone(),
+                    remove_after_days: s.automation.remove_finished_after_days.to_string(),
+                    sounds: s.sounds.clone(),
+                    antivirus: s.antivirus.clone(),
+                    quota_enabled: s.quota.enabled,
+                    quota_mb: s.quota.megabytes.to_string(),
+                    quota_hours: s.quota.hours.to_string(),
+                    server_limits: s.server_limits.iter().map(|l| (l.pattern.clone(), l.max_connections.to_string())).collect(),
+                    limit_pattern: String::new(),
+                    limit_max: "2".into(),
                     theme: self.prefs.theme,
                     accent: self.prefs.accent,
                     category_subfolders: self.prefs.category_subfolders,
@@ -1106,6 +1168,52 @@ impl IcedApp {
             Message::OptSpeedMode(m) => self.options.speed_mode = m,
             Message::OptUserAgent(v) => self.options.user_agent = v,
             Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
+            Message::OptCategoryFolder(i, v) => {
+                if let Some(e) = self.options.category_folders.get_mut(i) {
+                    e.1 = v;
+                }
+            }
+            Message::OptMoveFinishedTo(v) => self.options.move_finished_to = v,
+            Message::OptRemoveAfterDays(v) => self.options.remove_after_days = v,
+            Message::OptSoundsEnabled(b) => self.options.sounds.enabled = b,
+            Message::OptSoundFile(k, v) => match k {
+                0 => self.options.sounds.on_complete = v,
+                1 => self.options.sounds.on_error = v,
+                _ => self.options.sounds.on_all_done = v,
+            },
+            Message::TestSound(k) => {
+                let s = &self.options.sounds;
+                let f = match k {
+                    0 => &s.on_complete,
+                    1 => &s.on_error,
+                    _ => &s.on_all_done,
+                };
+                PlatformServiceImpl.play_sound(f);
+            }
+            Message::OptAvEnabled(b) => self.options.antivirus.enabled = b,
+            Message::OptAvProgram(v) => self.options.antivirus.program = v,
+            Message::OptAvArgs(v) => self.options.antivirus.arguments = v,
+            Message::OptQuotaEnabled(b) => self.options.quota_enabled = b,
+            Message::OptQuotaMb(v) => self.options.quota_mb = v,
+            Message::OptQuotaHours(v) => self.options.quota_hours = v,
+            Message::LimitPattern(v) => self.options.limit_pattern = v,
+            Message::LimitMax(v) => self.options.limit_max = v,
+            Message::LimitAdd => {
+                let pat = self.options.limit_pattern.trim().to_ascii_lowercase();
+                if pat.is_empty() {
+                    self.options.error = Some("Type a server, e.g. *.example.com".into());
+                } else {
+                    self.options.server_limits.retain(|(p, _)| *p != pat);
+                    self.options.server_limits.push((pat, self.options.limit_max.trim().to_string()));
+                    self.options.limit_pattern.clear();
+                    self.options.error = None;
+                }
+            }
+            Message::LimitRemove(i) => {
+                if i < self.options.server_limits.len() {
+                    self.options.server_limits.remove(i);
+                }
+            }
             Message::SchedStart(v) => self.options.scheduler.start_at = v,
             Message::SchedStop(v) => self.options.scheduler.stop_at = v,
             Message::SchedDay(i, b) => {
@@ -1494,6 +1602,37 @@ impl IcedApp {
             return Err("Set a start or stop time for the scheduler.".into());
         }
         s.scheduler = sch;
+        s.category_folders = o
+            .category_folders
+            .iter()
+            .filter(|(_, f)| !f.trim().is_empty())
+            .map(|(c, f)| (c.to_string(), f.trim().to_string()))
+            .collect();
+        s.automation = crate::config::AutomationSettings {
+            move_finished_to: o.move_finished_to.trim().to_string(),
+            remove_finished_after_days: if o.remove_after_days.trim().is_empty() {
+                0
+            } else {
+                parse("Remove finished downloads after (days)", &o.remove_after_days, 0, 3650)?
+            },
+        };
+        s.sounds = o.sounds.clone();
+        s.antivirus = o.antivirus.clone();
+        if s.antivirus.enabled && s.antivirus.program.trim().is_empty() {
+            return Err("Choose the virus scanner program, or turn the scan off.".into());
+        }
+        s.quota = crate::config::DownloadQuota {
+            enabled: o.quota_enabled,
+            megabytes: u64::from(parse("Download quota (MB)", &o.quota_mb, 1, 10_000_000)?),
+            hours: parse("Quota period (hours)", &o.quota_hours, 1, 720)?,
+        };
+        s.server_limits = o
+            .server_limits
+            .iter()
+            .map(|(p, m)| -> Result<crate::config::ServerLimit, String> {
+                Ok(crate::config::ServerLimit { pattern: p.clone(), max_connections: parse("Connections for a server", m, 1, 32)? })
+            })
+            .collect::<Result<_, _>>()?;
         s.user_agent = o.user_agent.trim().to_string();
         let port = if o.proxy_port.trim().is_empty() {
             0

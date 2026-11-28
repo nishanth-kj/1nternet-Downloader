@@ -400,6 +400,22 @@ impl IcedApp {
                     Message::OptSpeedLimit,
                     "Used when the speed mode is Custom. Applies to all downloads at once.".into()
                 ),
+                horizontal_rule(1),
+                row![
+                    checkbox("Download quota: stop starting downloads after", o.quota_enabled)
+                        .on_toggle(Message::OptQuotaEnabled)
+                        .size(14)
+                        .text_size(12),
+                    text_input("2048", &o.quota_mb).on_input(Message::OptQuotaMb).padding([3, 6]).size(12).width(Length::Fixed(70.0)).style(input_style(p)),
+                    text("MB in").size(12),
+                    text_input("24", &o.quota_hours).on_input(Message::OptQuotaHours).padding([3, 6]).size(12).width(Length::Fixed(50.0)).style(input_style(p)),
+                    text("hours").size(12),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                horizontal_rule(1),
+                text("Connections per server (overrides the number above; * matches anything, e.g. *.example.com)").size(11).color(p.muted),
+                self.server_limits_list(),
                 text("Changes apply to downloads you add or restart from now on.").size(10.5).color(p.muted),
             ]
             .spacing(8)
@@ -407,6 +423,8 @@ impl IcedApp {
             OptionsTab::Proxy => self.options_proxy_page(),
             OptionsTab::Logins => self.options_logins_page(),
             OptionsTab::Scheduler => self.options_scheduler_page(),
+            OptionsTab::Files => self.options_files_page(),
+            OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
             OptionsTab::Appearance => column![
                 row![
@@ -435,6 +453,8 @@ impl IcedApp {
                 tab("Proxy", OptionsTab::Proxy),
                 tab("Site logins", OptionsTab::Logins),
                 tab("Scheduler", OptionsTab::Scheduler),
+                tab("Files", OptionsTab::Files),
+                tab("Notifications", OptionsTab::Notifications),
                 tab("Torrent", OptionsTab::Torrent),
                 tab("Appearance", OptionsTab::Appearance)
             ]
@@ -497,6 +517,134 @@ impl IcedApp {
             text("Applies to downloads started after saving.").size(10.5).color(p.muted),
         ]
         .spacing(8)
+        .into()
+    }
+
+    fn server_limits_list(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let mut col = column![].spacing(4);
+        for (i, (pat, max)) in o.server_limits.iter().enumerate() {
+            col = col.push(
+                row![
+                    text(pat.clone()).size(12).width(Length::Fill),
+                    text(format!("{} connection(s)", max)).size(12).color(p.muted),
+                    button(text("Remove").size(11)).padding([2, 8]).on_press(Message::LimitRemove(i)).style(secondary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        col.push(
+            row![
+                text_input("*.example.com", &o.limit_pattern).on_input(Message::LimitPattern).on_submit(Message::LimitAdd).padding([4, 8]).size(12).style(input_style(p)),
+                text_input("2", &o.limit_max).on_input(Message::LimitMax).padding([4, 8]).size(12).width(Length::Fixed(50.0)).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::LimitAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .into()
+    }
+
+    fn options_files_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let mut folders = column![text("Save each category to its own folder (empty = the default folder)").size(11.5).color(p.muted)].spacing(5);
+        for (i, (cat, folder)) in o.category_folders.iter().enumerate() {
+            folders = folders.push(
+                row![
+                    text(*cat).size(12).width(Length::Fixed(110.0)),
+                    text_input(&o.download_dir, folder)
+                        .on_input(move |v| Message::OptCategoryFolder(i, v))
+                        .padding([4, 8])
+                        .size(12)
+                        .style(input_style(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        column![
+            folders,
+            horizontal_rule(1),
+            text("When a download finishes").size(11.5).color(p.muted),
+            row![
+                text("Move the file to").size(12).width(Length::Fixed(110.0)),
+                text_input("leave it where it was saved", &o.move_finished_to)
+                    .on_input(Message::OptMoveFinishedTo)
+                    .padding([4, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Remove it from the list after").size(12),
+                text_input("0", &o.remove_after_days)
+                    .on_input(Message::OptRemoveAfterDays)
+                    .padding([4, 8])
+                    .size(12)
+                    .width(Length::Fixed(60.0))
+                    .style(input_style(p)),
+                text("days (0 = never; the file is kept)").size(12).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    fn options_notifications_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let snd = &o.sounds;
+        let sound_row = |label: &'static str, k: u8, v: &str| {
+            row![
+                text(label).size(12).width(Length::Fixed(120.0)),
+                text_input("system sound", v)
+                    .on_input_maybe(snd.enabled.then_some(move |x| Message::OptSoundFile(k, x)))
+                    .padding([4, 8])
+                    .size(12)
+                    .style(input_style(p)),
+                button(text("Play").size(11)).padding([3, 10]).on_press(Message::TestSound(k)).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        };
+        let av = &o.antivirus;
+        column![
+            checkbox("Play sounds", snd.enabled).on_toggle(Message::OptSoundsEnabled).size(14).text_size(12),
+            sound_row("Download finished", 0, &snd.on_complete),
+            sound_row("Download failed", 1, &snd.on_error),
+            sound_row("All downloads done", 2, &snd.on_all_done),
+            text("Leave a box empty for the system's default sound; or type the path to a .wav file.").size(10.5).color(p.muted),
+            horizontal_rule(1),
+            checkbox("Scan each finished file for viruses", av.enabled).on_toggle(Message::OptAvEnabled).size(14).text_size(12),
+            row![
+                text("Scanner").size(12).width(Length::Fixed(120.0)),
+                text_input("path to the scanner program", &av.program)
+                    .on_input_maybe(av.enabled.then_some(Message::OptAvProgram))
+                    .padding([4, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Arguments").size(12).width(Length::Fixed(120.0)),
+                text_input("\"%f\"", &av.arguments)
+                    .on_input_maybe(av.enabled.then_some(Message::OptAvArgs))
+                    .padding([4, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("%f is replaced with the file's path. The default is Microsoft Defender on Windows.").size(10.5).color(p.muted),
+        ]
+        .spacing(10)
         .into()
     }
 

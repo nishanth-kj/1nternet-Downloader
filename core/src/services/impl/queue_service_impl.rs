@@ -80,6 +80,22 @@ impl QueueServiceImpl {
                 .ok();
         }
         {
+            // Remove old finished downloads from the list (Options › Files).
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("list-cleanup".into())
+                .spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    loop {
+                        let Some(qm) = weak.upgrade() else { break };
+                        qm.remove_old_finished();
+                        drop(qm);
+                        std::thread::sleep(std::time::Duration::from_secs(30 * 60));
+                    }
+                })
+                .ok();
+        }
+        {
             // Queue: start waiting downloads when a slot is free (simultaneous-download limit).
             let weak = Arc::downgrade(&qm);
             std::thread::Builder::new()
@@ -134,13 +150,10 @@ impl QueueServiceImpl {
                 let dest = PathBuf::from(&item.destination);
                 if let Ok(task) = DownloadServiceImpl::new(item.id, item.url, dest, settings.clone()) {
                     task.restore_state(item.status, item.downloaded_bytes, item.total_bytes);
-                    tasks.insert(
-                        item.id,
-                        ManagedTask {
-                            task: Arc::new(task),
-                            handle: None,
-                        },
-                    );
+                    let task = Arc::new(task);
+                    // Same listener as new downloads, so progress after a restart is saved.
+                    self.attach_listener(&task, item.status == DownloadStatus::Completed);
+                    tasks.insert(item.id, ManagedTask { task, handle: None });
                 }
             }
         }
@@ -216,42 +229,7 @@ impl QueueServiceImpl {
             settings,
         )?);
 
-        let mut sub = task.subscribe();
-        let event_tx_clone = self.event_tx.clone();
-        let conn_clone = Arc::clone(&self.conn);
-
-        let settings_for_scan = Arc::clone(&self.settings);
-        crate::services::spawn(async move {
-            let mut last_saved = std::time::Instant::now();
-            let mut scanned = false;
-            while let Ok(snap) = sub.recv().await {
-                if snap.status == DownloadStatus::Completed && !scanned {
-                    scanned = true;
-                    let av = settings_for_scan.read().antivirus.clone();
-                    if av.enabled && !av.program.trim().is_empty() {
-                        scan_file(&av, &snap.destination);
-                    }
-                }
-                let _ = event_tx_clone.send(snap.clone());
-                let is_terminal = snap.status == DownloadStatus::Completed
-                    || snap.status == DownloadStatus::Error
-                    || snap.status == DownloadStatus::Paused;
-                let is_periodic = last_saved.elapsed().as_millis() >= 500;
-
-                if is_terminal || is_periodic {
-                    last_saved = std::time::Instant::now();
-                    if let Ok(conn) = conn_clone.lock() {
-                        let _ = downloads::update_download_progress(
-                            &conn,
-                            snap.id,
-                            snap.downloaded_bytes,
-                            snap.total_bytes,
-                            snap.status,
-                        );
-                    }
-                }
-            }
-        });
+        self.attach_listener(&task, false);
 
         task.mark_queued();
         if auto_start {
@@ -425,6 +403,72 @@ impl QueueServiceImpl {
         self.torrents.read().get(&id).map(|t| t.lt_id)
     }
 
+    /// Forwards a task's snapshots to the UI, saves progress to the database, and on
+    /// completion moves the file (Options › Files) and runs the virus scan.
+    /// `already_done`: the task was restored as Completed, so nothing runs again.
+    fn attach_listener(&self, task: &Arc<DownloadServiceImpl>, already_done: bool) {
+        let mut sub = task.subscribe();
+        let event_tx = self.event_tx.clone();
+        let conn = Arc::clone(&self.conn);
+        let settings = Arc::clone(&self.settings);
+        let task = Arc::clone(task);
+        crate::services::spawn(async move {
+            let mut last_saved = std::time::Instant::now();
+            let mut finished = already_done;
+            while let Ok(snap) = sub.recv().await {
+                let mut snap = snap;
+                if snap.status == DownloadStatus::Completed && !finished {
+                    finished = true;
+                    let (automation, av) = {
+                        let s = settings.read();
+                        (s.automation.clone(), s.antivirus.clone())
+                    };
+                    if let Some(moved) = move_finished(&task, &automation.move_finished_to).await {
+                        if let Ok(c) = conn.lock() {
+                            let name = moved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let _ = downloads::update_download_destination(&c, snap.id, &moved.to_string_lossy(), &name);
+                        }
+                        snap = task.get_snapshot();
+                    }
+                    if av.enabled && !av.program.trim().is_empty() {
+                        scan_file(&av, &snap.destination);
+                    }
+                }
+                let _ = event_tx.send(snap.clone());
+                let is_terminal = matches!(snap.status, DownloadStatus::Completed | DownloadStatus::Error | DownloadStatus::Paused);
+                if is_terminal || last_saved.elapsed().as_millis() >= 500 {
+                    last_saved = std::time::Instant::now();
+                    if let Ok(c) = conn.lock() {
+                        let _ = downloads::update_download_progress(&c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Removes finished downloads older than Options › Files › "remove after N days"
+    /// from the list. Files on disk are kept.
+    pub fn remove_old_finished(&self) {
+        let days = self.settings.read().automation.remove_finished_after_days;
+        if days == 0 {
+            return;
+        }
+        let cutoff = chrono::Utc::now().timestamp() - i64::from(days) * 86_400;
+        let old: Vec<DownloadId> = match self.conn.lock() {
+            Ok(c) => downloads::select_all_downloads(&c)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|i| i.status == DownloadStatus::Completed && i.updated_at > 0 && i.updated_at < cutoff)
+                .map(|i| i.id)
+                .collect(),
+            Err(_) => return,
+        };
+        for id in old {
+            info!("Removing download #{} from the list (finished more than {} days ago)", id, days);
+            QueueServiceTrait::delete_download(self, id, false);
+        }
+    }
+
     /// Number of HTTP downloads currently transferring.
     fn active_count(&self) -> usize {
         self.tasks.read().values().filter(|m| m.task.status() == DownloadStatus::Downloading).count()
@@ -551,7 +595,7 @@ impl QueueServiceImpl {
             return path;
         }
         let taken = |p: &PathBuf| {
-            p.exists() || self.tasks.read().values().any(|m| m.task.destination == *p)
+            p.exists() || self.tasks.read().values().any(|m| m.task.destination() == *p)
         };
         if !taken(&path) {
             return path;
@@ -768,8 +812,8 @@ impl QueueServiceTrait for QueueServiceImpl {
         let task_opt = self.tasks.write().remove(&id);
         if let Some(m) = task_opt {
             m.task.pause();
-            if delete_file && m.task.destination.exists() {
-                let _ = std::fs::remove_file(&m.task.destination);
+            if delete_file && m.task.destination().exists() {
+                let _ = std::fs::remove_file(&m.task.destination());
             }
         }
         if let Ok(conn) = self.conn.lock() {
@@ -895,5 +939,49 @@ pub(crate) mod arg_tests {
     fn splits_quoted_args() {
         assert_eq!(super::split_args(r#"-Scan -File "%f""#), vec!["-Scan", "-File", "%f"]);
         assert_eq!(super::split_args(r#""a b" c"#), vec!["a b", "c"]);
+    }
+}
+
+/// Moves a finished file into `folder` (a free "name (1).ext" if taken). Works across
+/// drives (copy, then delete). Returns the new path, or None if nothing moved.
+async fn move_finished(task: &DownloadServiceImpl, folder: &str) -> Option<PathBuf> {
+    let folder = folder.trim();
+    if folder.is_empty() {
+        return None;
+    }
+    let from = task.destination();
+    let dir = PathBuf::from(folder);
+    if from.parent() == Some(dir.as_path()) || !from.is_file() {
+        return None;
+    }
+    let name = from.file_name()?.to_owned();
+    let to = tokio::task::spawn_blocking(move || -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&dir)?;
+        let mut to = dir.join(&name);
+        let stem = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let mut n = 1;
+        while to.exists() {
+            to = dir.join(format!("{} ({}){}", stem, n, ext));
+            n += 1;
+        }
+        if std::fs::rename(&from, &to).is_err() {
+            std::fs::copy(&from, &to)?;
+            std::fs::remove_file(&from)?;
+        }
+        Ok(to)
+    })
+    .await;
+    match to {
+        Ok(Ok(to)) => {
+            info!("Moved finished file to {}", to.display());
+            task.set_destination(to.clone());
+            Some(to)
+        }
+        Ok(Err(e)) => {
+            tracing::warn!("Couldn't move the finished file to {}: {}", folder, e);
+            None
+        }
+        Err(_) => None,
     }
 }
