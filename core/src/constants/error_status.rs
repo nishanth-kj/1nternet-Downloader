@@ -35,6 +35,7 @@ define_code_value_enum! {
         UnknownFileSize(6005, "UNKNOWN_FILE_SIZE"),
         WorkerStalled(6006, "WORKER_STALLED"),
         MaxRetriesExceeded(6007, "MAX_RETRIES_EXCEEDED"),
+        UnsupportedContent(6008, "UNSUPPORTED_CONTENT"),
         ConfigError(7001, "CONFIG_ERROR"),
         ValidationError(7002, "VALIDATION_ERROR"),
         Unknown(9999, "UNKNOWN"),
