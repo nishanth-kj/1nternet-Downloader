@@ -203,18 +203,83 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // ---- download capture -------------------------------------------------------------
 
+const DEFAULT_CAPTURE_TYPES =
+  "zip rar 7z tar gz bz2 xz iso img exe msi dmg pkg apk deb rpm appimage " +
+  "mp4 mkv avi mov wmv webm flv m4v mp3 m4a flac wav ogg aac opus pdf epub torrent";
+
+// Keys held on the last link click (from content.js); valid for a few seconds.
+async function recentClickKeys() {
+  const { idrClickKeys } = await chrome.storage.session.get({ idrClickKeys: null });
+  if (!idrClickKeys || Date.now() - idrClickKeys.at > 4000) return { alt: false, shift: false };
+  chrome.storage.session.remove("idrClickKeys", () => void chrome.runtime.lastError);
+  return idrClickKeys;
+}
+
+function fileExtension(item) {
+  const name = (item.filename || "").split(/[\\/]/).pop() || nameFromUrl(item.finalUrl || item.url) || "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+// "*" matches any run of characters; everything else must match exactly.
+function wildcardMatch(pattern, text) {
+  const parts = pattern.split("*");
+  if (parts.length === 1) return pattern === text;
+  if (!text.startsWith(parts[0])) return false;
+  let pos = parts[0].length;
+  for (let i = 1; i < parts.length - 1; i++) {
+    const at = text.indexOf(parts[i], pos);
+    if (at < 0) return false;
+    pos = at + parts[i].length;
+  }
+  const last = parts[parts.length - 1];
+  return text.length - pos >= last.length && text.endsWith(last);
+}
+
+// "*.example.com" style patterns, separated by spaces, commas or new lines. A plain
+// "example.com" also covers its subdomains.
+function siteMatches(host, patterns) {
+  return patterns
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .some((p) => wildcardMatch(p, host) || (!p.includes("*") && host.endsWith("." + p)));
+}
+
 // Intercept browser downloads (including .torrent, .zip, .exe, etc.) if enabled
 chrome.downloads.onCreated.addListener(async (downloadItem) => {
   const settings = await chrome.storage.local.get({
     interceptDownloads: false,
-    interceptTorrents: false
+    interceptTorrents: false,
+    captureTypes: DEFAULT_CAPTURE_TYPES,
+    minSizeKb: 0,
+    skipSites: ""
   });
+  const keys = await recentClickKeys();
+  if (keys.alt) return; // the user asked the browser to keep this one
 
   const isTorrent = downloadItem.url && (downloadItem.url.startsWith("magnet:") || downloadItem.url.endsWith(".torrent") || (downloadItem.filename && downloadItem.filename.endsWith(".torrent")));
 
+  let wanted = keys.shift || (isTorrent && settings.interceptTorrents);
+  if (!wanted && settings.interceptDownloads) {
+    const types = settings.captureTypes.split(/\s+/).filter(Boolean);
+    const ext = fileExtension(downloadItem);
+    const typeOk = types.length === 0 || types.includes(ext);
+    const size = downloadItem.fileSize > 0 ? downloadItem.fileSize : downloadItem.totalBytes;
+    const sizeOk = !(settings.minSizeKb > 0 && size > 0 && size < settings.minSizeKb * 1024);
+    let host = "";
+    try {
+      host = new URL(downloadItem.referrer || downloadItem.url).hostname.toLowerCase();
+    } catch (_) {
+      host = "";
+    }
+    const siteOk = !(host && settings.skipSites && siteMatches(host, settings.skipSites));
+    wanted = typeOk && sizeOk && siteOk;
+  }
+
   // Auto-capture is opt-in: a custom-protocol handoff cannot confirm that
   // the desktop app accepted the URL, so cancelling by default can lose downloads.
-  if ((settings.interceptDownloads || (isTorrent && settings.interceptTorrents)) && downloadItem.url) {
+  if (wanted && downloadItem.url) {
     const allowedScheme = /^https?:/i.test(downloadItem.url) || /^magnet:/i.test(downloadItem.url);
     if (!allowedScheme) return;
 
@@ -277,6 +342,10 @@ function showNotification(title, message) {
 // ---- messages from the popup and content script -----------------------------------
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request && request.type === "idr_click_keys") {
+    chrome.storage.session.set({ idrClickKeys: { alt: !!request.alt, shift: !!request.shift, at: Date.now() } }, () => void chrome.runtime.lastError);
+    return false;
+  }
   if (request.action === "downloadUrl") {
     sendDownloadToApp(request.url, (dispatched) => {
       sendResponse({ success: dispatched });

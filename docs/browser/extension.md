@@ -64,3 +64,17 @@ CI (`build-core.yml`) runs `node --check` on each script and fails on any drift.
 Load `browser/<name>/` as an unpacked extension (Developer mode). To test without
 your normal profile, use a temporary browser profile, for example
 `msedge --user-data-dir=<temp> --load-extension=<path>`.
+
+## Capture options
+
+The Options page (popup › "Capture options…", or the browser's extension options):
+
+- **Send browser downloads to the app** (off by default) and **always send .torrent /
+  magnet links**.
+- **File types**: only these extensions are sent (empty = all).
+- **Minimum size** in KB (when the browser knows the size).
+- **Never from these sites**: `*.example.com` patterns; a plain `example.com` also covers
+  its subdomains.
+- **Keys**: hold **Alt** while clicking a link to let the browser keep the download;
+  hold **Shift** to send it to the app even when sending is off. `content.js` reports
+  the keys on link clicks; `background.js` uses them for 4 seconds.

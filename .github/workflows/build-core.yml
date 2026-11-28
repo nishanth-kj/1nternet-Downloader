@@ -34,12 +34,15 @@ jobs:
             node --check "browser/$b/background.js"
             node --check "browser/$b/popup.js"
             node --check "browser/$b/content.js"
+            node --check "browser/$b/options.js"
           done
           for b in edge brave opera firefox safari; do
             cmp browser/chrome/popup.js "browser/$b/popup.js"
             cmp browser/chrome/content.js "browser/$b/content.js"
             cmp browser/chrome/popup.html "browser/$b/popup.html"
             cmp browser/chrome/popup.css "browser/$b/popup.css"
+            cmp browser/chrome/options.html "browser/$b/options.html"
+            cmp browser/chrome/options.js "browser/$b/options.js"
             diff <(grep -v '^//' browser/chrome/background.js) <(grep -v '^//' "browser/$b/background.js")
           done
 
