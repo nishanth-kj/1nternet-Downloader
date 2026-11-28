@@ -1,4 +1,4 @@
-use crate::service::fast_c::FastOpsService;
+use crate::services::FastOpsServiceTrait;
 
 extern "C" {
     fn idr_fast_crc32(crc: u32, data: *const u8, len: usize) -> u32;
@@ -16,9 +16,9 @@ pub fn fast_is_all_zero(data: &[u8]) -> bool {
 }
 
 #[derive(Debug, Default, Clone, Copy)]
-pub struct FastCOps;
+pub struct FastOpsServiceImpl;
 
-impl FastOpsService for FastCOps {
+impl FastOpsServiceTrait for FastOpsServiceImpl {
     fn crc32(&self, data: &[u8]) -> u32 {
         fast_crc32(data)
     }

@@ -13,7 +13,7 @@ verified, and what you didn't, in every change.
 
 ## Desktop: manual end-to-end check
 
-Run this after any change under `core/src/service/` or `core/cpp/`:
+Run this after any change under `core/src/services/` or `core/cpp/`:
 
 1. Start a local test server, either `node core/tests/e2e/range_server.js` (port 8765:
    segmented, flaky, small, range-ignoring and 404 files) or one of your own.

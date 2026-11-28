@@ -9,6 +9,7 @@
 //! | Dark mode        | `AppsUseLightTheme`             | `dark-light`                 | `dark-light`                         |
 
 use std::path::{Path, PathBuf};
+use crate::services::*;
 
 const APP_NAME: &str = "1nternet Downloader";
 /// Reverse-DNS id used for the macOS LaunchAgent and the Linux .desktop files.
@@ -49,7 +50,7 @@ fn desktop_entry_dir() -> Option<PathBuf> {
 }
 
 /// True when `idr://` links open this executable.
-pub fn url_handler_registered() -> bool {
+fn url_handler_registered() -> bool {
     #[cfg(windows)]
     {
         let Ok(exe) = current_exe() else { return false };
@@ -82,7 +83,7 @@ pub fn url_handler_registered() -> bool {
 }
 
 /// Makes `idr://` links (sent by the browser extension) open this executable.
-pub fn register_url_handler() -> Result<(), String> {
+fn register_url_handler() -> Result<(), String> {
     #[cfg(windows)]
     {
         let exe = current_exe()?;
@@ -128,7 +129,7 @@ pub fn register_url_handler() -> Result<(), String> {
 }
 
 /// Registers the handler when it's missing or points at another copy. Logs, never fails.
-pub fn ensure_url_handler() {
+fn ensure_url_handler() {
     if !url_handler_registered() {
         match register_url_handler() {
             Ok(()) => tracing::info!("Registered the idr:// link handler"),
@@ -152,7 +153,7 @@ fn launch_agent_file() -> Option<PathBuf> {
     home().map(|h| h.join("Library/LaunchAgents").join(format!("{}.plist", APP_ID)))
 }
 
-pub fn autostart_enabled() -> bool {
+fn autostart_enabled() -> bool {
     #[cfg(windows)]
     {
         reg(&["query", RUN_KEY, "/v", APP_NAME]).map(|o| o.status.success()).unwrap_or(false)
@@ -171,7 +172,7 @@ pub fn autostart_enabled() -> bool {
     }
 }
 
-pub fn set_autostart(on: bool) -> Result<(), String> {
+fn set_autostart(on: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         if on {
@@ -239,7 +240,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
 // ---- opening files ---------------------------------------------------------------------
 
 /// Opens a file with its default app, or shows it in the file manager (`reveal`).
-pub fn open_path(path: &Path, reveal: bool) {
+fn open_path(path: &Path, reveal: bool) {
     let result = {
         #[cfg(windows)]
         {
@@ -275,7 +276,7 @@ pub fn open_path(path: &Path, reveal: bool) {
 // ---- power ---------------------------------------------------------------------------
 
 /// Puts the computer to sleep (`shutdown` = false) or shuts it down.
-pub fn power_action(shutdown: bool) {
+fn power_action(shutdown: bool) {
     #[cfg(windows)]
     let result = if shutdown {
         // 60 s grace period; `shutdown /a` cancels it.
@@ -299,7 +300,7 @@ pub fn power_action(shutdown: bool) {
 // ---- sounds ---------------------------------------------------------------------------
 
 /// Plays a sound file without blocking; an empty path plays the system's default sound.
-pub fn play_sound(file: &str) {
+fn play_sound(file: &str) {
     let file = file.trim().to_string();
     std::thread::spawn(move || {
         #[cfg(windows)]
@@ -334,7 +335,7 @@ pub fn play_sound(file: &str) {
 // ---- light / dark ----------------------------------------------------------------------
 
 /// True when the OS is set to dark mode for apps.
-pub fn system_prefers_dark() -> bool {
+fn system_prefers_dark() -> bool {
     #[cfg(windows)]
     {
         // AppsUseLightTheme = 0 means dark.
@@ -351,6 +352,48 @@ pub fn system_prefers_dark() -> bool {
     #[cfg(not(windows))]
     {
         matches!(dark_light::detect(), dark_light::Mode::Dark)
+    }
+}
+
+/// OS integration for the current platform (see the table at the top of this file).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PlatformServiceImpl;
+
+impl PlatformServiceTrait for PlatformServiceImpl {
+    fn url_handler_registered(&self) -> bool {
+        url_handler_registered()
+    }
+
+    fn register_url_handler(&self) -> Result<(), String> {
+        register_url_handler()
+    }
+
+    fn ensure_url_handler(&self) {
+        ensure_url_handler()
+    }
+
+    fn autostart_enabled(&self) -> bool {
+        autostart_enabled()
+    }
+
+    fn set_autostart(&self, on: bool) -> Result<(), String> {
+        set_autostart(on)
+    }
+
+    fn open_path(&self, path: &Path, reveal: bool) {
+        open_path(path, reveal)
+    }
+
+    fn power_action(&self, shutdown: bool) {
+        power_action(shutdown)
+    }
+
+    fn play_sound(&self, file: &str) {
+        play_sound(file)
+    }
+
+    fn system_prefers_dark(&self) -> bool {
+        system_prefers_dark()
     }
 }
 

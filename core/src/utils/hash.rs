@@ -24,5 +24,5 @@ pub fn compute_sha256(path: &Path) -> Result<String> {
 
 /// Compute fast CRC-32 checksum of a memory slice
 pub fn compute_crc32(data: &[u8]) -> u32 {
-    crate::service::fast_crc32(data)
+    crate::services::fast_crc32(data)
 }

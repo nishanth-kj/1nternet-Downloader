@@ -1,6 +1,13 @@
 use crate::config::{IPC_BUFFER_SIZE, IPC_RETRY_COUNT, IPC_RETRY_DELAY};
-use crate::service::ipc::IpcService;
+use crate::services::IpcServiceTrait;
 use tracing::{error, info};
+/// The single-instance lock and URL handoff for the current OS.
+#[cfg(windows)]
+pub use windows as single_instance;
+#[cfg(unix)]
+pub use unix as single_instance;
+#[cfg(not(any(windows, unix)))]
+pub use other as single_instance;
 
 pub const MUTEX_NAME: &str = "InternetDownloader_SingleInstance_Mutex";
 pub const PIPE_NAME: &str = r"\\.\pipe\InternetDownloader_IPC";
@@ -14,10 +21,11 @@ pub fn decode_idr_url(raw: &str) -> Option<String> {
     }
 }
 
+/// Single-instance lock and URL hand-off (named pipe on Windows, Unix socket elsewhere).
 #[derive(Debug, Default, Clone, Copy)]
-pub struct WindowsIpcService;
+pub struct IpcServiceImpl;
 
-impl IpcService for WindowsIpcService {
+impl IpcServiceTrait for IpcServiceImpl {
     fn decode_idr_url(&self, raw: &str) -> Option<String> {
         decode_idr_url(raw)
     }
@@ -211,11 +219,3 @@ pub mod other {
     {
     }
 }
-
-/// The single-instance lock and URL handoff for the current OS.
-#[cfg(windows)]
-pub use windows as single_instance;
-#[cfg(unix)]
-pub use unix as single_instance;
-#[cfg(not(any(windows, unix)))]
-pub use other as single_instance;

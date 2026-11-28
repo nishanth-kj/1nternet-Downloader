@@ -1,5 +1,5 @@
 use crate::exception::{IdmException, NetworkException, Result};
-use crate::service::network::{NetworkService, RemoteCapabilities};
+use crate::services::{NetworkServiceTrait, RemoteCapabilities};
 use bytes::Bytes;
 use futures::Stream;
 use reqwest::header::{HeaderMap, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE, USER_AGENT};
@@ -9,18 +9,19 @@ use std::pin::Pin;
 use std::time::Duration;
 use tracing::{debug, info};
 use url::Url;
+use crate::services::*;
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 1IDM/1.0";
 
 #[derive(Clone)]
-pub struct NetworkClient {
+pub struct NetworkServiceImpl {
     client: Client,
     user_agent: String,
     /// (site, username, password) for HTTP sign-in.
     logins: std::sync::Arc<Vec<(crate::config::SiteLogin, String)>>,
 }
 
-impl NetworkClient {
+impl NetworkServiceImpl {
     /// A client configured from the saved settings (proxy, user agent, site logins).
     pub fn new() -> Result<Self> {
         let settings = crate::config::Config::load().get();
@@ -28,7 +29,7 @@ impl NetworkClient {
     }
 
     pub fn with_settings(settings: &crate::config::Settings) -> Result<Self> {
-        use crate::config::ProxyMode;
+        use crate::constants::ProxyMode;
         let to_err = |e: reqwest::Error| IdmException::Network(NetworkException::ConnectionFailed(e.to_string()));
         let mut builder = Client::builder()
             .timeout(Duration::from_secs(30))
@@ -46,7 +47,7 @@ impl NetworkClient {
                 let scheme = if p.mode == ProxyMode::Http { "http" } else { "socks5h" };
                 let mut proxy = reqwest::Proxy::all(format!("{}://{}:{}", scheme, p.host.trim(), p.port)).map_err(to_err)?;
                 if !p.username.is_empty() {
-                    let pw = crate::service::secrets::get(crate::service::secrets::PROXY, &p.username).unwrap_or_default();
+                    let pw = SecretServiceImpl.get(crate::config::SECRET_PROXY, &p.username).unwrap_or_default();
                     proxy = proxy.basic_auth(&p.username, &pw);
                 }
                 let bypass = p.bypass.replace([' ', ';'], ",");
@@ -65,7 +66,7 @@ impl NetworkClient {
             .iter()
             .filter(|l| !l.site.trim().is_empty())
             .map(|l| {
-                let pw = crate::service::secrets::get(crate::service::secrets::SITE_LOGIN, &l.site).unwrap_or_default();
+                let pw = SecretServiceImpl.get(crate::config::SECRET_SITE_LOGIN, &l.site).unwrap_or_default();
                 (l.clone(), pw)
             })
             .collect();
@@ -416,7 +417,7 @@ mod range_tests {
     }
 }
 
-impl NetworkService for NetworkClient {
+impl NetworkServiceTrait for NetworkServiceImpl {
     fn probe<'a>(&'a self, url: &'a str) -> Pin<Box<dyn Future<Output = Result<RemoteCapabilities>> + Send + 'a>> {
         Box::pin(self.probe(url))
     }
