@@ -59,6 +59,10 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.CATCH_CLIPBOARD, "Offer copied links",
                 "When you open the app with a link copied, ask to download it", settings.catchClipboard());
 
+        heading("Browser");
+        toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
+        toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
+
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
                 "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());
