@@ -285,6 +285,16 @@ pub enum Message {
     SchedWhenDone(crate::constants::WhenDone),
     OpenScheduler,
     AddTorrentFile,
+    TorrentLimitDl(String),
+    TorrentLimitUl(String),
+    TorrentApplyLimits(DownloadId),
+    TorrentForceStart(DownloadId),
+    TorrentSuperSeeding(DownloadId, bool),
+    TorrentFirstLast(DownloadId, bool),
+    TorrentMoveTo(String),
+    TorrentMove(DownloadId),
+    TorrentPeerInput(String),
+    TorrentConnectPeer,
     ToggleTorrentDropdown,
     OpenAddMagnet,
     TorrentFilePicked(Option<std::path::PathBuf>),
@@ -386,6 +396,11 @@ pub struct IcedApp {
     clip_baseline: bool,
     pub(super) torrent_tab: TorrentTab,
     pub(super) torrent_view: Option<(DownloadId, TorrentDetails)>,
+    /// Inputs in the torrent details window.
+    pub(super) torrent_dl_limit: String,
+    pub(super) torrent_ul_limit: String,
+    pub(super) torrent_move_to: String,
+    pub(super) torrent_peer: String,
     pub(super) tracker_input: String,
     pub(super) create_form: CreateTorrentForm,
     /// The ▾ menu next to the Torrent toolbar button is open.
@@ -448,6 +463,10 @@ impl IcedApp {
             clip_baseline: false,
             torrent_tab: TorrentTab::General,
             torrent_view: None,
+            torrent_dl_limit: String::new(),
+            torrent_ul_limit: String::new(),
+            torrent_move_to: String::new(),
+            torrent_peer: String::new(),
             tracker_input: String::new(),
             create_form: CreateTorrentForm::default(),
             torrent_dropdown: false,
@@ -1334,6 +1353,14 @@ impl IcedApp {
             Message::OptMonitorClipboard(b) => self.options.monitor_clipboard = b,
             Message::SaveOptions => match self.options_to_settings().and_then(|s| self.torrent_draft.to_settings().map(|t| (s, t))) {
                 Ok((new_settings, torrent_settings)) => {
+                    // The bridge reads this password when the settings are applied.
+                    let tpw = &self.torrent_draft.proxy_password;
+                    if !tpw.is_empty() && !torrent_settings.proxy_user.is_empty() {
+                        if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_TORRENT_PROXY, &torrent_settings.proxy_user, tpw) {
+                            self.options.error = Some(format!("Couldn't store the torrent proxy password: {}", e));
+                            return Task::none();
+                        }
+                    }
                     if let Err(e) = self.queue_manager.update_torrent_settings(torrent_settings) {
                         self.options.error = Some(format!("Couldn't save torrent settings: {}", e));
                         return Task::none();
@@ -1396,7 +1423,13 @@ impl IcedApp {
                 self.selected = vec![id];
                 self.torrent_tab = tab;
                 self.tracker_input.clear();
+                self.torrent_peer.clear();
+                self.torrent_move_to.clear();
                 self.refresh_torrent_view(id);
+                if let Some((_, d)) = &self.torrent_view {
+                    self.torrent_dl_limit = d.download_limit_kbps.to_string();
+                    self.torrent_ul_limit = d.upload_limit_kbps.to_string();
+                }
                 self.dialog = Some(Dialog::TorrentDetails(id));
             }
             Message::TorrentTab(t) => self.torrent_tab = t,
@@ -1417,6 +1450,59 @@ impl IcedApp {
                         self.queue_manager.set_torrent_file_priority(id, i, if on { 4 } else { 0 });
                     }
                     self.refresh_torrent_view(id);
+                }
+            }
+            Message::TorrentLimitDl(v) => self.torrent_dl_limit = v,
+            Message::TorrentLimitUl(v) => self.torrent_ul_limit = v,
+            Message::TorrentApplyLimits(id) => {
+                let parse = |v: &str| v.trim().parse::<u32>().ok().filter(|n| *n <= 10_000_000);
+                match (parse(&self.torrent_dl_limit), parse(&self.torrent_ul_limit)) {
+                    (Some(d), Some(u)) => {
+                        self.queue_manager.set_torrent_limits(id, d, u);
+                        self.refresh_torrent_view(id);
+                        self.set_note("Torrent speed limits applied");
+                    }
+                    _ => self.set_note("Limits must be whole numbers of KB/s (0 = no limit)"),
+                }
+            }
+            Message::TorrentForceStart(id) => {
+                self.close_overlays();
+                self.queue_manager.torrent_force_start(id);
+                self.refresh_torrent_view(id);
+                self.set_note("Started now (outside the queue)");
+            }
+            Message::TorrentSuperSeeding(id, on) => {
+                self.close_overlays();
+                self.queue_manager.set_torrent_super_seeding(id, on);
+                self.refresh_torrent_view(id);
+            }
+            Message::TorrentFirstLast(id, on) => {
+                self.close_overlays();
+                self.queue_manager.set_torrent_first_last(id, on);
+                self.refresh_torrent_view(id);
+            }
+            Message::TorrentMoveTo(v) => self.torrent_move_to = v,
+            Message::TorrentMove(id) => {
+                let dir = self.torrent_move_to.trim().to_string();
+                if dir.is_empty() {
+                    self.set_note("Type the folder to move the files to");
+                } else {
+                    self.queue_manager.move_torrent(id, std::path::Path::new(&dir));
+                    self.torrent_move_to.clear();
+                    self.set_note(format!("Moving files to {}", dir));
+                }
+            }
+            Message::TorrentPeerInput(v) => self.torrent_peer = v,
+            Message::TorrentConnectPeer => {
+                if let Some((id, _)) = &self.torrent_view {
+                    let id = *id;
+                    match parse_peer(&self.torrent_peer) {
+                        Some((ip, port)) if self.queue_manager.torrent_connect_peer(id, &ip, port) => {
+                            self.set_note(format!("Connecting to {}", self.torrent_peer.trim()));
+                            self.torrent_peer.clear();
+                        }
+                        _ => self.set_note("Type a peer as address:port, e.g. 203.0.113.5:6881"),
+                    }
                 }
             }
             Message::TorrentSequential(id, on) => {
@@ -1803,4 +1889,30 @@ fn set_title_bar_dark(_handle: iced::window::raw_window_handle::WindowHandle<'_>
 /// Opens a file with its default app, or shows it in the file manager.
 fn open_path(path: &str, reveal: bool) {
     PlatformServiceImpl.open_path(std::path::Path::new(path), reveal);
+}
+
+/// "1.2.3.4:6881" or "[2001:db8::1]:6881" -> (ip, port).
+fn parse_peer(s: &str) -> Option<(String, u16)> {
+    let s = s.trim();
+    let (host, port) = if let Some(rest) = s.strip_prefix('[') {
+        let (h, p) = rest.split_once("]:")?;
+        (h.to_string(), p)
+    } else {
+        let (h, p) = s.rsplit_once(':')?;
+        (h.to_string(), p)
+    };
+    let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
+    host.parse::<std::net::IpAddr>().ok()?;
+    Some((host, port))
+}
+
+#[cfg(test)]
+mod peer_tests {
+    #[test]
+    fn parses_peers() {
+        assert_eq!(super::parse_peer("203.0.113.5:6881"), Some(("203.0.113.5".into(), 6881)));
+        assert_eq!(super::parse_peer("[2001:db8::1]:51413"), Some(("2001:db8::1".into(), 51413)));
+        assert_eq!(super::parse_peer("example.com:80"), None);
+        assert_eq!(super::parse_peer("1.2.3.4"), None);
+    }
 }

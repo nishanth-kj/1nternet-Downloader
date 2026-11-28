@@ -70,6 +70,18 @@ pub struct TorrentSettings {
     /// Stop seeding after this many minutes (0 = no limit).
     pub seed_time_limit_minutes: u32,
     pub user_agent: String,
+    // Queue (0 = no limit; with any limit set, torrents wait their turn)
+    pub active_downloads: u32,
+    pub active_seeds: u32,
+    pub active_limit: u32,
+    // Proxy for torrent traffic (password in the OS keychain). System = no proxy here.
+    pub proxy_mode: crate::constants::ProxyMode,
+    pub proxy_host: String,
+    pub proxy_port: u16,
+    pub proxy_user: String,
+    pub proxy_peers: bool,
+    /// IP filter file (.dat or .p2p); empty = no filter.
+    pub ip_filter_file: String,
 }
 
 impl Default for TorrentSettings {
@@ -96,6 +108,15 @@ impl Default for TorrentSettings {
             seed_ratio_limit: 0.0,
             seed_time_limit_minutes: 0,
             user_agent: "1nternet Downloader".into(),
+            active_downloads: 0,
+            active_seeds: 0,
+            active_limit: 0,
+            proxy_mode: crate::constants::ProxyMode::None,
+            proxy_host: String::new(),
+            proxy_port: 0,
+            proxy_user: String::new(),
+            proxy_peers: true,
+            ip_filter_file: String::new(),
         }
     }
 }

@@ -56,3 +56,15 @@ whenever libtorrent is upgraded. A mismatch breaks the ABI.
 
 Upload rate and ratio in the UI, fast-resume data, per-file selection, trackers and
 peers views, and speed limits. See the stages in the [roadmap](../roadmap.md).
+
+## Queue, proxy, IP filter and per-torrent controls
+
+- **Queue** (Options › Torrent): maximum active downloads, uploads and torrents. With any
+  limit set, new and resumed torrents are auto-managed and libtorrent starts them in turn;
+  *Force start* runs one outside the queue. A user pause always sticks.
+- **Proxy for torrents**: SOCKS5 or HTTP, optional sign-in (password in the OS keychain
+  as `torrent-proxy`), optionally for peer connections too.
+- **IP filter**: a `.dat` (eMule) or `.p2p` file; listed ranges can't connect.
+- **Details › General**: this torrent's download/upload limits, first and last pieces
+  first (preview), super seeding, force start, move files to another folder.
+- **Details › Peers**: connect to a peer by `address:port`.

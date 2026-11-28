@@ -792,9 +792,10 @@ impl IcedApp {
             MenuKind::Torrent => {
                 let torrent = sel.first().filter(|d| d.is_torrent && sel.len() == 1);
                 let tid = torrent.map(|d| d.id);
-                let seq = tid
-                    .and_then(|id| self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, d)| d.sequential))
-                    .unwrap_or(false);
+                let view = tid.and_then(|id| self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, d)| d));
+                let seq = view.map(|d| d.sequential).unwrap_or(false);
+                let first_last = view.map(|d| d.first_last_pieces).unwrap_or(false);
+                let super_seed = view.map(|d| d.super_seeding).unwrap_or(false);
                 vec![
                     item("Add magnet or .torrent link…", "Ctrl+N", Some(Message::OpenAddDialog)),
                     item("Create torrent…", "", Some(Message::OpenCreateTorrent)),
@@ -811,6 +812,19 @@ impl IcedApp {
                         checked: Some(seq),
                     },
                     item("Force recheck", "", tid.map(Message::TorrentRecheck)),
+                    item("Force start (skip the queue)", "", tid.map(Message::TorrentForceStart)),
+                    Item {
+                        label: "First and last pieces first".into(),
+                        shortcut: String::new(),
+                        msg: tid.map(|id| Message::TorrentFirstLast(id, !first_last)),
+                        checked: Some(first_last),
+                    },
+                    Item {
+                        label: "Super seeding".into(),
+                        shortcut: String::new(),
+                        msg: tid.map(|id| Message::TorrentSuperSeeding(id, !super_seed)),
+                        checked: Some(super_seed),
+                    },
                     item("Force reannounce", "", tid.map(Message::TorrentReannounce)),
                     Separator,
                     item("Show torrents only", "", Some(Message::SelectFilter(Filter::Torrents))),
