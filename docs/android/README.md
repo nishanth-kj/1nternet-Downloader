@@ -61,3 +61,13 @@ The APK is written to `android/app/build/outputs/apk/`.
 - **Ad blocker** (Settings › Browser, on by default): requests to a short list of
   well-known ad/tracking domains (`BrowserGuard`) get an empty response.
 - **Desktop site** (Settings › Browser): desktop user agent and wide viewport.
+
+## Backup, auto-remove, Quick Settings tile
+
+- **Back up / Restore** (menu): settings and the download list as one JSON file
+  (Storage Access Framework). Restoring applies the settings and re-adds unfinished
+  downloads that aren't in the list.
+- **Remove finished downloads after N days** (Settings › Finished downloads): uses the
+  `finished_at` column (database version 2); files are kept.
+- **Quick Settings tile** "Downloads": pauses everything when something is running,
+  otherwise resumes all.

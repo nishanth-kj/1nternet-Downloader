@@ -63,6 +63,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
         toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
+        heading("Finished downloads");
+        number(AppSettings.REMOVE_AFTER_DAYS, "Remove from the list after (days, 0 = never; files are kept)", settings.removeAfterDays());
+
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
                 "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());
@@ -92,6 +95,25 @@ public class SettingsActivity extends AppCompatActivity {
         sw.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sw.setOnCheckedChangeListener((b, on) -> settings.raw().edit().putBoolean(key, on).apply());
         list.addView(sw);
+    }
+
+    private void number(String key, String title, int value) {
+        label(title);
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        e.setText(String.valueOf(value));
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                try {
+                    settings.raw().edit().putInt(key, Integer.parseInt(s.toString().trim())).apply();
+                } catch (NumberFormatException ignored) {
+                    // keep the last valid value
+                }
+            }
+        });
+        list.addView(e);
     }
 
     private int dp(int v) {
