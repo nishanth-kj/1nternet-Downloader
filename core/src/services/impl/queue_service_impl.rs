@@ -488,6 +488,33 @@ impl QueueServiceImpl {
                         }
                         snap = task.get_snapshot();
                     }
+                    // Expected checksum (Add dialog): verify before anything else runs on the file.
+                    let expected = conn
+                        .lock()
+                        .ok()
+                        .and_then(|mut c| downloads::select_download_by_id(&mut c, snap.id).ok().flatten())
+                        .and_then(|i| i.checksum);
+                    if let Some((algo, want)) = expected.as_deref().and_then(crate::utils::parse_checksum) {
+                        let path = std::path::PathBuf::from(&snap.destination);
+                        let got = tokio::task::spawn_blocking(move || crate::utils::file_checksum(&path, algo))
+                            .await
+                            .ok()
+                            .and_then(|r| r.ok());
+                        match got {
+                            Some(h) if h == want => info!("Download #{}: {} checksum OK", snap.id, algo),
+                            other => {
+                                let msg = format!(
+                                    "{} checksum doesn't match: expected {}, got {}",
+                                    algo,
+                                    want,
+                                    other.unwrap_or_else(|| "(couldn't read the file)".into())
+                                );
+                                tracing::warn!("Download #{}: {}", snap.id, msg);
+                                task.mark_error(msg);
+                                continue; // the error snapshot follows
+                            }
+                        }
+                    }
                     if av.enabled && !av.program.trim().is_empty() {
                         scan_file(&av, &snap.destination);
                     }
@@ -586,6 +613,13 @@ impl QueueServiceImpl {
         }
         if let Ok(json) = serde_json::to_string(&seen) {
             let _ = std::fs::write(&path, json);
+        }
+    }
+
+    /// Remembers the checksum to verify when this download finishes.
+    pub fn set_expected_checksum(&self, id: DownloadId, checksum: &str) {
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = downloads::update_download_checksum(&mut c, id, checksum.trim());
         }
     }
 

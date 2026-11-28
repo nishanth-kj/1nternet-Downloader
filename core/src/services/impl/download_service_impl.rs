@@ -87,6 +87,13 @@ impl DownloadServiceImpl {
         self.filename.read().clone()
     }
 
+    /// Marks a finished download as failed (e.g. checksum mismatch) and tells listeners.
+    pub fn mark_error(&self, message: String) {
+        *self.error_message.write() = Some(message);
+        *self.status.write() = DownloadStatus::Error;
+        let _ = self.snapshot_tx.send(self.get_snapshot());
+    }
+
     /// Points the task at the file's new location and tells listeners.
     pub fn set_destination(&self, path: PathBuf) {
         if let Some(name) = path.file_name() {
