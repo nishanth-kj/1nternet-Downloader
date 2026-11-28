@@ -70,6 +70,7 @@ public class DownloadService extends Service {
         if (intent != null && ACTION_PAUSE_ALL.equals(intent.getAction())) {
             NativeEngine.pauseAll();
             TorrentEngine.get().pauseAll();
+            for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) HlsEngine.get().pause(s.id);
         } else if (intent != null && ACTION_RESUME_ALL.equals(intent.getAction())) {
             NativeEngine.resumeAll();
             TorrentEngine.get().resumeAll();
@@ -109,6 +110,15 @@ public class DownloadService extends Service {
             }
         } catch (Exception ignored) {
             // no downloads yet, or the engine returned nothing
+        }
+        for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) {
+            if (s.status == 1) {
+                active++;
+                speed += s.speed;
+                done += s.downloaded;
+                total += s.total;
+            }
+            finished("s" + s.id, s.status == 3, s.name);
         }
         for (TorrentEngine.Snapshot s : TorrentEngine.get().snapshots()) {
             if (s.status == 1) {
