@@ -164,6 +164,12 @@ pub struct TorrentDraft {
     pub ratio: String,
     pub seed_minutes: String,
     pub trackers: text_editor::Content,
+    pub active_dl: String,
+    pub active_seeds: String,
+    pub active_limit: String,
+    pub proxy_port: String,
+    /// Typed only to change it; the saved one stays in the keychain.
+    pub proxy_password: String,
 }
 
 impl TorrentDraft {
@@ -177,6 +183,11 @@ impl TorrentDraft {
             ratio: if s.seed_ratio_limit > 0.0 { format!("{}", s.seed_ratio_limit) } else { "0".into() },
             seed_minutes: s.seed_time_limit_minutes.to_string(),
             trackers: text_editor::Content::with_text(&s.extra_trackers),
+            active_dl: s.active_downloads.to_string(),
+            active_seeds: s.active_seeds.to_string(),
+            active_limit: s.active_limit.to_string(),
+            proxy_port: if s.proxy_port == 0 { String::new() } else { s.proxy_port.to_string() },
+            proxy_password: String::new(),
             s,
         }
     }
@@ -201,6 +212,23 @@ impl TorrentDraft {
             _ => return Err("Share ratio must be 0 (no limit) or a number such as 2 or 1.5.".into()),
         };
         s.extra_trackers = self.trackers.text().trim().to_string();
+        s.active_downloads = num("Active downloads", &self.active_dl, 0, 1000)?;
+        s.active_seeds = num("Active uploads", &self.active_seeds, 0, 1000)?;
+        s.active_limit = num("Active torrents", &self.active_limit, 0, 2000)?;
+        s.proxy_host = s.proxy_host.trim().to_string();
+        s.proxy_user = s.proxy_user.trim().to_string();
+        s.ip_filter_file = s.ip_filter_file.trim().to_string();
+        if matches!(s.proxy_mode, crate::constants::ProxyMode::Http | crate::constants::ProxyMode::Socks5) {
+            if s.proxy_host.is_empty() {
+                return Err("Enter the torrent proxy's address.".into());
+            }
+            s.proxy_port = num("Torrent proxy port", &self.proxy_port, 1, 65535)? as u16;
+        } else {
+            s.proxy_port = self.proxy_port.trim().parse().unwrap_or(0);
+        }
+        if !s.ip_filter_file.is_empty() && !std::path::Path::new(&s.ip_filter_file).is_file() {
+            return Err(format!("IP filter file not found: {}", s.ip_filter_file));
+        }
         Ok(s)
     }
 }
@@ -229,12 +257,32 @@ pub enum TorrentOpt {
     Ratio(String),
     SeedMinutes(String),
     UserAgent(String),
+    ActiveDl(String),
+    ActiveSeeds(String),
+    ActiveLimit(String),
+    ProxyMode(crate::constants::ProxyMode),
+    ProxyHost(String),
+    ProxyPort(String),
+    ProxyUser(String),
+    ProxyPassword(String),
+    ProxyPeers(bool),
+    IpFilter(String),
 }
 
 impl TorrentDraft {
     pub fn apply(&mut self, m: TorrentOpt) {
         match m {
             TorrentOpt::Port(v) => self.port = v,
+            TorrentOpt::ActiveDl(v) => self.active_dl = v,
+            TorrentOpt::ActiveSeeds(v) => self.active_seeds = v,
+            TorrentOpt::ActiveLimit(v) => self.active_limit = v,
+            TorrentOpt::ProxyMode(m) => self.s.proxy_mode = m,
+            TorrentOpt::ProxyHost(v) => self.s.proxy_host = v,
+            TorrentOpt::ProxyPort(v) => self.proxy_port = v,
+            TorrentOpt::ProxyUser(v) => self.s.proxy_user = v,
+            TorrentOpt::ProxyPassword(v) => self.proxy_password = v,
+            TorrentOpt::ProxyPeers(b) => self.s.proxy_peers = b,
+            TorrentOpt::IpFilter(v) => self.s.ip_filter_file = v,
             TorrentOpt::RandomPort(b) => self.s.random_port = b,
             TorrentOpt::MaxConn(v) => self.max_conn = v,
             TorrentOpt::MaxPeers(v) => self.max_peers = v,
@@ -336,6 +384,41 @@ impl IcedApp {
                 .width(Length::FillPortion(1)),
             ],
             horizontal_rule(1),
+            heading("Queue"),
+            field("Active downloads", inp(&t.active_dl, TorrentOpt::ActiveDl, 70.0), "0 = no limit"),
+            field("Active uploads (seeding)", inp(&t.active_seeds, TorrentOpt::ActiveSeeds, 70.0), "0 = no limit"),
+            field("Active torrents in total", inp(&t.active_limit, TorrentOpt::ActiveLimit, 70.0), "extra torrents wait their turn"),
+            heading("Proxy for torrents"),
+            row![
+                text("Proxy").size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+                pick_list(
+                    &[crate::constants::ProxyMode::None, crate::constants::ProxyMode::Socks5, crate::constants::ProxyMode::Http][..],
+                    Some(if t.s.proxy_mode == crate::constants::ProxyMode::System { crate::constants::ProxyMode::None } else { t.s.proxy_mode }),
+                    |m| Message::OptTorrent(TorrentOpt::ProxyMode(m))
+                )
+                .text_size(11.5),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            field("Address", inp(&t.s.proxy_host, TorrentOpt::ProxyHost, 220.0), ""),
+            field("Port", inp(&t.proxy_port, TorrentOpt::ProxyPort, 80.0), ""),
+            field("User name", inp(&t.s.proxy_user, TorrentOpt::ProxyUser, 160.0), "optional"),
+            row![
+                text("Password").size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+                text_input("unchanged", &t.proxy_password)
+                    .secure(true)
+                    .on_input(|v| Message::OptTorrent(TorrentOpt::ProxyPassword(v)))
+                    .padding([4, 8])
+                    .size(12)
+                    .width(Length::Fixed(160.0))
+                    .style(input_style(p)),
+                text("stored in the system keychain").size(10.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            check("Send peer connections through the proxy too", t.s.proxy_peers, TorrentOpt::ProxyPeers),
+            heading("IP filter"),
+            field("Filter file (.dat / .p2p)", inp(&t.s.ip_filter_file, TorrentOpt::IpFilter, 300.0), "blocked addresses can't connect"),
             heading("Trackers"),
             check("Announce to all trackers and tiers", t.s.announce_to_all_trackers, TorrentOpt::AnnounceAll),
             check("Check HTTPS tracker certificates", t.s.validate_https_trackers, TorrentOpt::ValidateHttps),
@@ -448,6 +531,54 @@ impl IcedApp {
                 .on_toggle(move |b| Message::TorrentSequential(id, b))
                 .size(14)
                 .text_size(11.5),
+            checkbox("Download first and last pieces first (preview)", d.first_last_pieces)
+                .on_toggle(move |b| Message::TorrentFirstLast(id, b))
+                .size(14)
+                .text_size(11.5),
+            checkbox("Super seeding (when sharing a new torrent)", d.super_seeding)
+                .on_toggle(move |b| Message::TorrentSuperSeeding(id, b))
+                .size(14)
+                .text_size(11.5),
+            horizontal_rule(1),
+            row![
+                text("Limits (KB/s, 0 = none)").size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
+                text("down").size(11.5),
+                text_input("0", &self.torrent_dl_limit)
+                    .on_input(Message::TorrentLimitDl)
+                    .padding([3, 6])
+                    .size(12)
+                    .width(Length::Fixed(70.0))
+                    .style(input_style(self.palette)),
+                text("up").size(11.5),
+                text_input("0", &self.torrent_ul_limit)
+                    .on_input(Message::TorrentLimitUl)
+                    .on_submit(Message::TorrentApplyLimits(id))
+                    .padding([3, 6])
+                    .size(12)
+                    .width(Length::Fixed(70.0))
+                    .style(input_style(self.palette)),
+                button(text("Apply").size(11)).padding([3, 10]).on_press(Message::TorrentApplyLimits(id)).style(secondary_button(self.palette)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            row![
+                text("Move files to").size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
+                text_input(&d.extra.save_path, &self.torrent_move_to)
+                    .on_input(Message::TorrentMoveTo)
+                    .on_submit(Message::TorrentMove(id))
+                    .padding([3, 6])
+                    .size(12)
+                    .style(input_style(self.palette)),
+                button(text("Move").size(11)).padding([3, 10]).on_press(Message::TorrentMove(id)).style(secondary_button(self.palette)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            row![
+                button(text("Force start").size(11)).padding([3, 10]).on_press(Message::TorrentForceStart(id)).style(secondary_button(self.palette)),
+                text(if d.queued { "In the torrent queue" } else { "Not queued" }).size(11).color(self.palette.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         ]
         .spacing(4)
         .into()
@@ -550,8 +681,19 @@ impl IcedApp {
 
     fn torrent_peers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
+        let add = row![
+            text_input("Add a peer: 203.0.113.5:6881 or [2001:db8::1]:6881", &self.torrent_peer)
+                .on_input(Message::TorrentPeerInput)
+                .on_submit(Message::TorrentConnectPeer)
+                .padding([3, 6])
+                .size(12)
+                .style(input_style(p)),
+            button(text("Connect").size(11)).padding([3, 10]).on_press(Message::TorrentConnectPeer).style(secondary_button(p)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
         if d.peers.is_empty() {
-            return text("Not connected to any peers yet.").size(12).color(p.muted).into();
+            return column![add, text("Not connected to any peers yet.").size(12).color(p.muted)].spacing(8).into();
         }
         let h = |s: &'static str, w: Length| text(s).size(11).color(p.muted).width(w);
         let mut col = column![row![

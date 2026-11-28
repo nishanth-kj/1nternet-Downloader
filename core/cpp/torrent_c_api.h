@@ -77,6 +77,16 @@ struct CTorrentSessionSettings {
     int32_t announce_all_trackers;
     int32_t validate_https_trackers;
     char user_agent[128];
+    int32_t active_downloads;
+    int32_t active_seeds;
+    int32_t active_limit;
+    int32_t proxy_type;      // 0 none, 1 SOCKS5, 2 HTTP
+    int32_t proxy_port;
+    int32_t proxy_peers;
+    char proxy_host[256];
+    char proxy_user[128];
+    char proxy_password[128];
+    char ip_filter_file[520];
 };
 #pragma pack(pop)
 
@@ -110,6 +120,17 @@ int32_t idr_torrent_is_sequential(int32_t id);
 void idr_torrent_add_tracker(int32_t id, const char* url);
 void idr_torrent_force_recheck(int32_t id);
 void idr_torrent_force_reannounce(int32_t id);
+// Per-torrent limits in KB/s (0 = no limit).
+void idr_torrent_set_limits(int32_t id, int32_t download_kbps, int32_t upload_kbps);
+int32_t idr_torrent_get_limits(int32_t id, int32_t* download_kbps, int32_t* upload_kbps);
+void idr_torrent_force_start(int32_t id);
+void idr_torrent_set_super_seeding(int32_t id, int32_t on);
+void idr_torrent_set_first_last(int32_t id, int32_t on);
+// bit 0 = super seeding, bit 1 = first/last pieces first, bit 2 = queued. -1 if unknown.
+int32_t idr_torrent_flags(int32_t id);
+// Returns 1 if the address was valid and a connection was started.
+int32_t idr_torrent_connect_peer(int32_t id, const char* ip, int32_t port);
+void idr_torrent_move_storage(int32_t id, const char* new_dir);
 
 // trackers / web_seeds: newline-separated lists (may be empty). Returns 1 on success;
 // otherwise 0 and an error message in err.

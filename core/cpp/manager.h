@@ -97,6 +97,19 @@ struct TorrentSessionSettings {
     bool announceToAllTrackers{false};
     bool validateHttpsTrackers{true};
     std::string userAgent{"1nternet Downloader"};
+    // Queue: how many torrents may be active at once (0 = no queue, all run).
+    int activeDownloads{0};
+    int activeSeeds{0};
+    int activeLimit{0};
+    // Proxy for torrent traffic: 0 = none, 1 = SOCKS5, 2 = HTTP.
+    int proxyType{0};
+    std::string proxyHost;
+    int proxyPort{0};
+    std::string proxyUser;
+    std::string proxyPassword;
+    bool proxyPeers{true}; // also send peer connections through the proxy
+    // IP filter file (.dat eMule format or .p2p); empty = no filter.
+    std::string ipFilterFile;
 };
 
 // Builds a .torrent file from a file or folder. Returns an empty string on success,
@@ -148,6 +161,19 @@ public:
     void AddTracker(const std::string& url);
     void ForceRecheck();
     void ForceReannounce();
+
+    // Per-torrent speed limits in KB/s (0 = no limit).
+    void SetLimits(int downloadKBps, int uploadKBps);
+    void GetLimits(int& downloadKBps, int& uploadKBps) const;
+    // Starts now, outside the queue.
+    void ForceStart();
+    void SetSuperSeeding(bool on);
+    // Downloads the first and last piece of every file first (preview while downloading).
+    void SetFirstLastPiecesFirst(bool on);
+    // bit 0 = super seeding, bit 1 = first/last pieces first, bit 2 = queued (auto-managed).
+    int GetFlags() const;
+    bool ConnectPeer(const std::string& ip, int port);
+    void MoveStorage(const std::string& newDir);
 
 private:
     friend class TorrentManager;
