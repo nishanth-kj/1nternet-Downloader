@@ -62,17 +62,31 @@ jobs:
           workspaces: core
           cache-on-failure: true
 
-      # libtorrent (with Boost and OpenSSL) takes ~30 min to build, so the installed
-      # tree is cached and vcpkg is skipped entirely on a cache hit.
+      # libtorrent with Boost and OpenSSL takes 20-40 min to compile, so CI downloads a
+      # prebuilt copy from the GitHub Release named in core/libtorrent-prebuilt.txt
+      # (about 30 MB, a few seconds). vcpkg below only runs if that download fails.
+      - name: Download prebuilt libtorrent
+        id: prebuilt
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = (Get-Content core/libtorrent-prebuilt.txt -Raw).Trim()
+          gh release download $tag --repo ${{ github.repository }} -p libtorrent-x64-windows.zip -D $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP/libtorrent-x64-windows.zip" -DestinationPath core/vcpkg_installed -Force
+          if (-not (Test-Path core/vcpkg_installed/x64-windows/lib/torrent-rasterbar.lib)) { throw "prebuilt archive is incomplete" }
+
       - name: Restore libtorrent from cache
         id: lt-cache
+        if: steps.prebuilt.outcome != 'success'
         uses: actions/cache/restore@v6
         with:
           path: core/vcpkg_installed
           key: libtorrent-${{ runner.os }}-x64-${{ env.VCPKG_COMMIT }}-${{ hashFiles('core/vcpkg.json', 'core/vcpkg-triplets/**') }}
 
       - name: Set up vcpkg
-        if: steps.lt-cache.outputs.cache-hit != 'true'
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgDirectory: ${{ runner.workspace }}/vcpkg
@@ -81,7 +95,7 @@ jobs:
       # Only libtorrent is needed (core/vcpkg.json). build.rs reads it from
       # core/vcpkg_installed/x64-windows and copies the runtime DLLs.
       - name: Install libtorrent
-        if: steps.lt-cache.outputs.cache-hit != 'true'
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           & "$env:VCPKG_ROOT/vcpkg" install `
@@ -92,7 +106,7 @@ jobs:
 
       # Saved right away, so a later build or test failure doesn't lose it.
       - name: Save libtorrent to cache
-        if: steps.lt-cache.outputs.cache-hit != 'true'
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: core/vcpkg_installed
@@ -109,7 +123,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$PWD\vcpkg_installed\x64-windows\bin;$env:PATH"
-          cargo test --locked
+          cargo test --release --locked
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
@@ -150,7 +164,7 @@ jobs:
 
       - name: Test
         working-directory: core
-        run: cargo test --locked
+        run: cargo test --release --locked
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
@@ -183,7 +197,7 @@ jobs:
 
       - name: Test
         working-directory: core
-        run: cargo test --locked
+        run: cargo test --release --locked
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
