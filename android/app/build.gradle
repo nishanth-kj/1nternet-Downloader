@@ -9,26 +9,17 @@ plugins {
 def vcpkgRoot = System.getenv("VCPKG_ROOT")
 def ndkHome = System.getenv("ANDROID_NDK_HOME") ?: "${System.getenv("ANDROID_HOME")}/ndk/27.0.12077973"
 
-// Load unified root .version file (single active VERSION, others optional/commented)
-def versionProps = new Properties()
+// Root .version holds just the version number, e.g. "0.1.0".
+// MAJOR is the sprint number; versionCode = MAJOR*10000 + MINOR*100 + PATCH.
 def versionFile = file("${rootDir}/../.version")
-if (versionFile.exists()) {
-    versionFile.withInputStream { versionProps.load(it) }
-}
-def appVersion = versionProps.getProperty("VERSION") ?: versionProps.getProperty("version") ?: "0.1.0"
-def appVersionCode = 1
+def appVersion = versionFile.exists()
+    ? (versionFile.readLines().collect { it.trim() }.find { it && !it.startsWith('#') } ?: "0.1.0").replaceFirst(/^VERSION=/, '').trim()
+    : "0.1.0"
 def parts = appVersion.tokenize('.')
-def appSprintRaw = versionProps.getProperty("SPRINT") ?: versionProps.getProperty("MAJOR") ?: (parts.size() > 0 ? parts[0] : "0")
-def appSprint = appSprintRaw.contains('=') ? appSprintRaw.substring(appSprintRaw.lastIndexOf('=') + 1).trim() : appSprintRaw.trim()
-if (versionProps.getProperty("VERSION_CODE")) {
-    appVersionCode = versionProps.getProperty("VERSION_CODE").toInteger()
-} else {
-    if (parts.size() >= 3) {
-        appVersionCode = parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger()
-    } else if (parts.size() == 2) {
-        appVersionCode = parts[0].toInteger() * 10000 + parts[1].toInteger() * 100
-    }
-}
+def appSprint = parts.size() > 0 ? parts[0] : "0"
+def appVersionCode = parts.size() >= 3
+    ? parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger()
+    : 1
 
 android {
     namespace 'com.nishanth_kj.internetdownloader'
