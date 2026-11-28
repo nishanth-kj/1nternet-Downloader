@@ -61,3 +61,11 @@ The APK is written to `android/app/build/outputs/apk/`.
 - **Ad blocker** (Settings › Browser, on by default): requests to a short list of
   well-known ad/tracking domains (`BrowserGuard`) get an empty response.
 - **Desktop site** (Settings › Browser): desktop user agent and wide viewport.
+
+## Video streams (HLS)
+
+`HlsEngine` downloads `.m3u8` links (shared, opened, or picked from the browser's Media
+list): best variant of a master playlist, `#EXT-X-MAP` init section, segments fetched 4
+at a time (3 tries each) and written in order to `<name>.ts`. Encrypted streams are
+refused; DASH (`.mpd`) isn't supported yet. Pause stops it; resume starts over. Streams
+appear in the list (ids above 200000) and in the notification.
