@@ -93,6 +93,27 @@ impl QueueServiceImpl {
                 .ok();
         }
         {
+            // RSS feeds (Options › RSS): checked every refresh period.
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("rss".into())
+                .spawn(move || {
+                    let mut last: Option<std::time::Instant> = None;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(30));
+                        let Some(qm) = weak.upgrade() else { break };
+                        let rss = qm.settings.read().rss.clone();
+                        let due = last.is_none_or(|t| t.elapsed().as_secs() >= u64::from(rss.refresh_minutes.max(5)) * 60);
+                        if rss.enabled && !rss.feeds.is_empty() && due {
+                            last = Some(std::time::Instant::now());
+                            let qm2 = Arc::clone(&qm);
+                            crate::services::spawn(async move { qm2.check_feeds().await });
+                        }
+                    }
+                })
+                .ok();
+        }
+        {
             // Remove old finished downloads from the list (Options › Files).
             let weak = Arc::downgrade(&qm);
             std::thread::Builder::new()
@@ -517,6 +538,54 @@ impl QueueServiceImpl {
                     tracing::warn!("Watched folder: couldn't add {}: {}", src, e);
                 }
             });
+        }
+    }
+
+    /// Checks every RSS feed once and adds new items that pass its rule. A feed with no
+    /// rule only records its current items on the first check (so adding a feed doesn't
+    /// download its whole history); after that, new items are added.
+    pub async fn check_feeds(self: &Arc<Self>) {
+        use crate::services::{RssRule, RssServiceImpl, RssServiceTrait};
+        let path = crate::config::Config::app_data_dir().join("rss_seen.json");
+        let mut seen: std::collections::HashMap<String, Vec<String>> = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let settings = self.settings.read().clone();
+        let Ok(client) = NetworkServiceImpl::with_settings(&settings) else { return };
+        for feed in settings.rss.feeds.iter().filter(|f| !f.url.trim().is_empty()) {
+            let xml = match client.fetch_text(feed.url.trim()).await {
+                Ok(x) => x,
+                Err(e) => {
+                    tracing::warn!("RSS: couldn't read {}: {}", feed.url, e);
+                    continue;
+                }
+            };
+            let items = RssServiceImpl.parse(&xml);
+            let rule = RssRule { must_contain: feed.must_contain.clone(), must_not_contain: feed.must_not_contain.clone() };
+            let first_check = !seen.contains_key(&feed.url);
+            let known = seen.entry(feed.url.clone()).or_default();
+            for item in items {
+                if known.contains(&item.id) {
+                    continue;
+                }
+                known.push(item.id.clone());
+                let skip_history = first_check && rule.must_contain.trim().is_empty();
+                if !skip_history && RssServiceImpl.matches(&rule, &item) {
+                    info!("RSS: adding \"{}\" from {}", item.title, feed.url);
+                    if let Err(e) = self.add_download(&item.url, None, true).await {
+                        tracing::warn!("RSS: couldn't add {}: {}", item.url, e);
+                    }
+                }
+            }
+            // Keep the most recent ids only.
+            if known.len() > 2000 {
+                let cut = known.len() - 2000;
+                known.drain(..cut);
+            }
+        }
+        if let Ok(json) = serde_json::to_string(&seen) {
+            let _ = std::fs::write(&path, json);
         }
     }
 

@@ -93,6 +93,7 @@ pub enum OptionsTab {
     Proxy,
     Logins,
     Scheduler,
+    Rss,
     Files,
     Notifications,
     Torrent,
@@ -160,6 +161,11 @@ pub struct OptionsDraft {
     pub login_user: String,
     pub login_pass: String,
     pub scheduler: crate::config::SchedulerSettings,
+    pub rss: crate::config::RssSettings,
+    pub rss_refresh: String,
+    pub rss_new_url: String,
+    pub rss_new_contains: String,
+    pub rss_new_not: String,
     /// (category label, folder); empty folder = the default download folder.
     pub category_folders: Vec<(&'static str, String)>,
     pub move_finished_to: String,
@@ -266,6 +272,14 @@ pub enum Message {
     OptSpeedMode(crate::constants::SpeedMode),
     OptUserAgent(String),
     SchedEnabled(bool),
+    RssEnabled(bool),
+    RssRefresh(String),
+    RssNewUrl(String),
+    RssNewContains(String),
+    RssNewNot(String),
+    RssAdd,
+    RssRemove(usize),
+    RssCheckNow,
     OptCategoryFolder(usize, String),
     OptMoveFinishedTo(String),
     OptRunOnFinish(String),
@@ -1153,6 +1167,11 @@ impl IcedApp {
                     login_user: String::new(),
                     login_pass: String::new(),
                     scheduler: s.scheduler.clone(),
+                    rss: s.rss.clone(),
+                    rss_refresh: s.rss.refresh_minutes.to_string(),
+                    rss_new_url: String::new(),
+                    rss_new_contains: String::new(),
+                    rss_new_not: String::new(),
                     category_folders: crate::utils::file_category::FileCategory::ALL
                         .iter()
                         .map(|c| (c.label(), s.category_folders.get(c.label()).cloned().unwrap_or_default()))
@@ -1206,6 +1225,38 @@ impl IcedApp {
             Message::OptSpeedMode(m) => self.options.speed_mode = m,
             Message::OptUserAgent(v) => self.options.user_agent = v,
             Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
+            Message::RssEnabled(b) => self.options.rss.enabled = b,
+            Message::RssRefresh(v) => self.options.rss_refresh = v,
+            Message::RssNewUrl(v) => self.options.rss_new_url = v,
+            Message::RssNewContains(v) => self.options.rss_new_contains = v,
+            Message::RssNewNot(v) => self.options.rss_new_not = v,
+            Message::RssAdd => {
+                let url = self.options.rss_new_url.trim().to_string();
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    self.options.error = Some("Enter the feed's http(s) address.".into());
+                } else {
+                    self.options.rss.feeds.retain(|f| f.url != url);
+                    self.options.rss.feeds.push(crate::config::RssFeed {
+                        url,
+                        must_contain: self.options.rss_new_contains.trim().to_string(),
+                        must_not_contain: self.options.rss_new_not.trim().to_string(),
+                    });
+                    self.options.rss_new_url.clear();
+                    self.options.rss_new_contains.clear();
+                    self.options.rss_new_not.clear();
+                    self.options.error = None;
+                }
+            }
+            Message::RssRemove(i) => {
+                if i < self.options.rss.feeds.len() {
+                    self.options.rss.feeds.remove(i);
+                }
+            }
+            Message::RssCheckNow => {
+                let qm = Arc::clone(&self.queue_manager);
+                crate::services::spawn(async move { qm.check_feeds().await });
+                self.set_note("Checking RSS feeds…");
+            }
             Message::OptCategoryFolder(i, v) => {
                 if let Some(e) = self.options.category_folders.get_mut(i) {
                     e.1 = v;
@@ -1816,6 +1867,9 @@ impl IcedApp {
             return Err("Set a start or stop time for the scheduler.".into());
         }
         s.scheduler = sch;
+        let mut rss = o.rss.clone();
+        rss.refresh_minutes = parse("RSS check interval (minutes)", &o.rss_refresh, 5, 1440)?;
+        s.rss = rss;
         s.category_folders = o
             .category_folders
             .iter()
