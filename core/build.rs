@@ -12,31 +12,15 @@ fn main() {
             .expect("failed to compile app.rc");
     }
 
-    // Read and parse root .version file
-    let version_path = std::path::Path::new("../.version");
-    let mut version = "0.1.0".to_string();
+    // Root .version holds just the version number, e.g. "0.1.0".
+    // MAJOR is the sprint number; the version code is MAJOR*10000 + MINOR*100 + PATCH.
+    let version = std::fs::read_to_string("../.version")
+        .ok()
+        .and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string))
+        .map(|l| l.trim_start_matches("VERSION=").trim().to_string())
+        .unwrap_or_else(|| "0.1.0".to_string());
     let mut version_code = "1".to_string();
     let mut sprint = "0".to_string();
-
-    if let Ok(content) = std::fs::read_to_string(version_path) {
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some((k, v)) = line.split_once('=') {
-                let key = k.trim().to_uppercase();
-                let raw_val = v.trim().trim_matches('"').trim_matches('\'');
-                let val = raw_val.rsplit_once('=').map(|(_, v)| v.trim()).unwrap_or(raw_val).to_string();
-                match key.as_str() {
-                    "VERSION" => version = val,
-                    "VERSION_CODE" => version_code = val,
-                    "SPRINT" | "MAJOR" => sprint = val,
-                    _ => {}
-                }
-            }
-        }
-    }
 
     let parts: Vec<&str> = version.split('.').collect();
     if !parts.is_empty() && sprint == "0" {
