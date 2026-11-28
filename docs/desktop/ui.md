@@ -77,3 +77,15 @@ value under `HKCU\…\Run`, not in `ui.json`.
 - Use the style helpers in `view.rs` (`flat_button`, `primary_button`,
   `secondary_button`, `input_style`, `panel`) so new widgets follow the theme.
 - Don't use the accent colour for anything other than download progress.
+
+## Automation, statistics, export
+
+- **Run a program when a download finishes** (Options › Notifications): `%f` file path,
+  `%n` file name, `%u` address. Runs once per download, torrents included (not again for
+  torrents that were already finished when the app started).
+- **Watched folder** (Options › Torrent): `.torrent` files dropped there are copied into
+  the app's `torrents/watched/` folder and added; the original becomes `.torrent.added`.
+- **Statistics** (Help menu): web bytes and finished downloads this session and all time
+  (`stats.json`), torrent totals, and the list's state.
+- **Export / import** (File menu): the download list (imported ones wait, already-listed
+  addresses are skipped) and all settings in one JSON file (passwords stay in the keychain).

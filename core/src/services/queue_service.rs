@@ -52,4 +52,7 @@ pub(crate) struct TorrentEntry {
     pub(crate) fallback_name: String,
     pub(crate) last_status: Option<DownloadStatus>,
     pub(crate) load_error: Option<String>,
+    /// True until "when a download finishes" has run for it (false if it was already
+    /// finished when loaded at startup).
+    pub(crate) announce_finish: bool,
 }
