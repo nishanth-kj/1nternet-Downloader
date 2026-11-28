@@ -1,0 +1,339 @@
+//! Operating-system integration, done by the app itself on every OS:
+//! `idr://` link handler, start at login, opening files and folders, light/dark mode.
+//!
+//! | Feature          | Windows                         | macOS                        | Linux                                |
+//! |------------------|---------------------------------|------------------------------|--------------------------------------|
+//! | `idr://` handler | `HKCU\Software\Classes\idr`     | app bundle `Info.plist`      | `.desktop` file + `xdg-mime`         |
+//! | Start at login   | `HKCU\...\CurrentVersion\Run`   | `~/Library/LaunchAgents`     | `~/.config/autostart`                |
+//! | Open / reveal    | `explorer`                      | `open` / `open -R`           | `xdg-open` (folder for reveal)       |
+//! | Dark mode        | `AppsUseLightTheme`             | `dark-light`                 | `dark-light`                         |
+
+use std::path::{Path, PathBuf};
+
+const APP_NAME: &str = "1nternet Downloader";
+/// Reverse-DNS id used for the macOS LaunchAgent and the Linux .desktop files.
+#[cfg_attr(windows, allow(dead_code))]
+const APP_ID: &str = "io.github.nishanth_kj.1idm";
+
+fn current_exe() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| format!("can't find the app's own path: {}", e))
+}
+
+#[cfg(target_os = "macos")]
+fn home() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf())
+}
+
+#[cfg(windows)]
+fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()
+}
+
+#[cfg(windows)]
+fn reg_ok(args: &[&str]) -> Result<(), String> {
+    let out = reg(args).map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+// ---- idr:// link handler -------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+fn desktop_entry_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|d| d.data_dir().join("applications"))
+}
+
+/// True when `idr://` links open this executable.
+pub fn url_handler_registered() -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(exe) = current_exe() else { return false };
+        reg(&["query", r"HKCU\Software\Classes\idr\shell\open\command", "/ve"])
+            .map(|o| {
+                o.status.success()
+                    && String::from_utf8_lossy(&o.stdout)
+                        .to_lowercase()
+                        .contains(&exe.to_string_lossy().to_lowercase())
+            })
+            .unwrap_or(false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(exe) = current_exe() else { return false };
+        desktop_entry_dir()
+            .map(|d| d.join(format!("{}.desktop", APP_ID)))
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|s| s.contains(&*exe.to_string_lossy()))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Declared by the app bundle's Info.plist; nothing to register at runtime.
+        true
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        false
+    }
+}
+
+/// Makes `idr://` links (sent by the browser extension) open this executable.
+pub fn register_url_handler() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let exe = current_exe()?;
+        let key = r"HKCU\Software\Classes\idr";
+        reg_ok(&["add", key, "/ve", "/d", "URL:1nternet Downloader Protocol", "/f"])?;
+        reg_ok(&["add", key, "/v", "URL Protocol", "/d", "", "/f"])?;
+        reg_ok(&["add", &format!(r"{}\DefaultIcon", key), "/ve", "/d", &format!("\"{}\",0", exe.display()), "/f"])?;
+        reg_ok(&[
+            "add",
+            &format!(r"{}\shell\open\command", key),
+            "/ve",
+            "/d",
+            &format!("\"{}\" \"%1\"", exe.display()),
+            "/f",
+        ])
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let exe = current_exe()?;
+        let dir = desktop_entry_dir().ok_or("no XDG data directory")?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = format!("{}.desktop", APP_ID);
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{exe}\" %u\nTerminal=false\n\
+             NoDisplay=true\nMimeType=x-scheme-handler/idr;\nCategories=Network;FileTransfer;\n",
+            name = APP_NAME,
+            exe = exe.display()
+        );
+        std::fs::write(dir.join(&file), entry).map_err(|e| e.to_string())?;
+        // Best effort: not every desktop ships xdg-mime / update-desktop-database.
+        let _ = std::process::Command::new("xdg-mime").args(["default", &file, "x-scheme-handler/idr"]).status();
+        let _ = std::process::Command::new("update-desktop-database").arg(&dir).status();
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err("not supported on this operating system".into())
+    }
+}
+
+/// Registers the handler when it's missing or points at another copy. Logs, never fails.
+pub fn ensure_url_handler() {
+    if !url_handler_registered() {
+        match register_url_handler() {
+            Ok(()) => tracing::info!("Registered the idr:// link handler"),
+            Err(e) => tracing::warn!("Couldn't register the idr:// link handler: {}", e),
+        }
+    }
+}
+
+// ---- start at login --------------------------------------------------------------------
+
+#[cfg(windows)]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[cfg(target_os = "linux")]
+fn autostart_file() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|d| d.config_dir().join("autostart").join(format!("{}.desktop", APP_ID)))
+}
+
+#[cfg(target_os = "macos")]
+fn launch_agent_file() -> Option<PathBuf> {
+    home().map(|h| h.join("Library/LaunchAgents").join(format!("{}.plist", APP_ID)))
+}
+
+pub fn autostart_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        reg(&["query", RUN_KEY, "/v", APP_NAME]).map(|o| o.status.success()).unwrap_or(false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        autostart_file().is_some_and(|p| p.is_file())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        launch_agent_file().is_some_and(|p| p.is_file())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        false
+    }
+}
+
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if on {
+            let exe = current_exe()?;
+            reg_ok(&["add", RUN_KEY, "/v", APP_NAME, "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"])
+        } else {
+            reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = autostart_file().ok_or("no XDG config directory")?;
+        if on {
+            let exe = current_exe()?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            let entry = format!(
+                "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+                APP_NAME,
+                exe.display()
+            );
+            std::fs::write(&path, entry).map_err(|e| e.to_string())
+        } else {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let path = launch_agent_file().ok_or("no home directory")?;
+        if on {
+            let exe = current_exe()?;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            let plist = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\"><dict>\n\
+                 <key>Label</key><string>{id}</string>\n\
+                 <key>ProgramArguments</key><array><string>{exe}</string></array>\n\
+                 <key>RunAtLoad</key><true/>\n\
+                 </dict></plist>\n",
+                id = APP_ID,
+                exe = exe.display()
+            );
+            std::fs::write(&path, plist).map_err(|e| e.to_string())
+        } else {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = on;
+        Err("not supported on this operating system".into())
+    }
+}
+
+// ---- opening files ---------------------------------------------------------------------
+
+/// Opens a file with its default app, or shows it in the file manager (`reveal`).
+pub fn open_path(path: &Path, reveal: bool) {
+    let result = {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let mut cmd = std::process::Command::new("explorer.exe");
+            if reveal {
+                cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+            } else {
+                cmd.raw_arg(format!("\"{}\"", path.display()));
+            }
+            cmd.spawn()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let mut cmd = std::process::Command::new("open");
+            if reveal {
+                cmd.arg("-R");
+            }
+            cmd.arg(path).spawn()
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            // xdg-open has no "select this file"; open its folder instead.
+            let target = if reveal { path.parent().unwrap_or(path) } else { path };
+            std::process::Command::new("xdg-open").arg(target).spawn()
+        }
+    };
+    if let Err(e) = result {
+        tracing::warn!("Couldn't open {}: {}", path.display(), e);
+    }
+}
+
+// ---- sounds ---------------------------------------------------------------------------
+
+/// Plays a sound file without blocking; an empty path plays the system's default sound.
+pub fn play_sound(file: &str) {
+    let file = file.trim().to_string();
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        let result = {
+            use std::os::windows::process::CommandExt;
+            let script = if file.is_empty() {
+                "[System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 800".to_string()
+            } else {
+                format!("(New-Object Media.SoundPlayer '{}').PlaySync()", file.replace('\'', "''"))
+            };
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .creation_flags(0x0800_0000)
+                .status()
+        };
+        #[cfg(target_os = "macos")]
+        let result = std::process::Command::new("afplay")
+            .arg(if file.is_empty() { "/System/Library/Sounds/Glass.aiff" } else { file.as_str() })
+            .status();
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let result = if file.is_empty() {
+            std::process::Command::new("canberra-gtk-play").args(["-i", "complete"]).status()
+        } else {
+            std::process::Command::new("paplay").arg(&file).status()
+        };
+        if let Err(e) = result {
+            tracing::debug!("Couldn't play a sound: {}", e);
+        }
+    });
+}
+
+// ---- light / dark ----------------------------------------------------------------------
+
+/// True when the OS is set to dark mode for apps.
+pub fn system_prefers_dark() -> bool {
+    #[cfg(windows)]
+    {
+        // AppsUseLightTheme = 0 means dark.
+        reg(&[
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "AppsUseLightTheme",
+        ])
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("0x0"))
+        .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        matches!(dark_light::detect(), dark_light::Mode::Dark)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_id_is_reverse_dns() {
+        assert!(super::APP_ID.split('.').count() >= 3);
+    }
+}

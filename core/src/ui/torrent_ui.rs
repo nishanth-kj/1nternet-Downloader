@@ -408,7 +408,7 @@ impl IcedApp {
             button(text("Close").size(12)).padding([5, 18]).on_press(Message::CloseDialog).style(primary_button(p)),
         ]
         .spacing(8);
-        self.dialog_frame(format!("Torrent — {}", name), 780.0, body.into(), footer.into())
+        self.dialog_frame_icon("", format!("Torrent — {}", name), 780.0, body.into(), footer.into())
     }
 
     fn kv<'a>(&self, k: &'static str, v: String) -> Element<'a, Message> {

@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use idm_lib::config::Config;
-use idm_lib::service::{decode_idr_url, get_runtime, spawn, windows, QueueManager};
+use idm_lib::service::{decode_idr_url, get_runtime, platform, single_instance, spawn, QueueManager};
 use idm_lib::ui::IcedApp;
 use std::sync::Arc;
 use tracing::info;
@@ -25,10 +25,10 @@ fn main() -> anyhow::Result<()> {
     }
 
     // 2. Windows Single-Instance Guard & IPC Handoff
-    if windows::another_instance_is_running() {
+    if single_instance::another_instance_is_running() {
         if let Some(ref url) = forwarded_url {
             println!("Another instance is running. Forwarding URL: {}", url);
-            if windows::send_url_to_running_instance(url) {
+            if single_instance::send_url_to_running_instance(url) {
                 println!("Successfully forwarded URL to active instance.");
             } else {
                 eprintln!("Failed to send URL to running instance via named pipe");
@@ -65,13 +65,16 @@ fn main() -> anyhow::Result<()> {
     let conn = Arc::new(std::sync::Mutex::new(db_conn));
     info!("Initialized SQLite database connection from utils and schema from model");
 
+    // Make idr:// links from the browser extension open this copy of the app.
+    platform::ensure_url_handler();
+
     // 5. Initialize Core Download Queue
     let queue_manager = QueueManager::new(conn, settings);
     info!("Initialized Core QueueManager and FIFO Scheduler");
 
     // 6. Start IPC Pipe Server to receive links from browser extensions
     let qm_ipc = Arc::clone(&queue_manager);
-    windows::start_server(move |url: String| {
+    single_instance::start_server(move |url: String| {
         let qm = Arc::clone(&qm_ipc);
         if let Some(clean_url) = decode_idr_url(&url) {
             info!("Received URL from IPC named pipe: {}", clean_url);

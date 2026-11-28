@@ -2,7 +2,7 @@
 
 use crate::model::{DownloadSnapshot, DownloadStatus};
 use crate::ui::app::{search_input_id, DetailsTab, Dialog, Filter, IcedApp, MenuKind, Message};
-use crate::ui::format::{self, FileCategory};
+use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::prefs::Column;
 use crate::ui::theme::Palette;
 use iced::widget::{
@@ -245,6 +245,7 @@ impl IcedApp {
         let any_sel = !sel.is_empty();
         let any_done = self.downloads.iter().any(|d| d.status == DownloadStatus::Completed);
 
+        let overlay_open = self.dialog.is_some() || self.menu.is_some() || self.context_menu.is_some();
         let tool = |glyph: &'static str, label: &'static str, tip: &'static str, msg: Option<Message>, _color: Color| {
             let b = button(
                 column![
@@ -258,12 +259,17 @@ impl IcedApp {
             .padding([4, 2])
             .on_press_maybe(msg)
             .style(flat_button(p, false));
+            // Tooltips draw above everything, so hide them while a dialog or menu is open.
+            if overlay_open {
+                return Element::from(b);
+            }
             tooltip(b, container(text(tip).size(10.5)).padding(6).style(move |_t| container::Style {
                 background: Some(Background::Color(p.panel)),
                 text_color: Some(p.text),
                 border: Border { color: p.border, width: 1.0, radius: 3.0.into() },
                 ..Default::default()
             }), tooltip::Position::Bottom)
+            .into()
         };
         let sep = || container(vertical_rule(1)).height(Length::Fixed(30.0)).padding([0, 6]);
 
@@ -452,6 +458,7 @@ impl IcedApp {
                 Column::Added => cell(format::datetime(meta.map(|m| m.added_at)), w, p.muted),
                 Column::SavePath => cell(format::short_folder(&d.destination), w, p.muted),
                 Column::Url => cell(&d.url, w, p.muted),
+                Column::Priority => cell(self.queue_manager.priority(d.id).to_string(), w, p.muted),
             };
             r = r.push(el);
         }
@@ -662,6 +669,13 @@ impl IcedApp {
                 sep(),
                 text(format!("{} active", active)).size(11.5).color(p.muted),
                 sep(),
+                text(match self.settings.effective_limit_bytes() {
+                    0 => "No speed limit".to_string(),
+                    b => format!("Limit {}/s", format::bytes(b)),
+                })
+                .size(11.5)
+                .color(p.muted),
+                sep(),
                 row![
                     icon("\u{E896}", 11.0, p.accent),
                     text(if speed > 0.0 { format::rate(speed) } else { "0 B/s".into() }).size(11.5).color(p.accent)
@@ -713,18 +727,42 @@ impl IcedApp {
                 Separator,
                 item("Remove…", "Del", any.then_some(Message::RequestDeleteSelected)),
                 item("Download window / properties", "Enter", any.then_some(Message::ShowProperties)),
+                Separator,
+                Heading("Priority".into()),
+                check_priority(self, crate::service::Priority::High, any),
+                check_priority(self, crate::service::Priority::Normal, any),
+                check_priority(self, crate::service::Priority::Low, any),
             ],
-            MenuKind::Downloads => vec![
+            MenuKind::Downloads => {
+                let mut v = vec![
                 item("Resume all", "", Some(Message::ResumeAll)),
                 item("Pause all", "", Some(Message::PauseAll)),
                 Separator,
+                Heading("Speed mode".into()),
+                ];
+                for m in crate::config::SpeedMode::ALL {
+                    v.push(Item {
+                        label: if m == crate::config::SpeedMode::Custom {
+                            format!("Custom ({} KB/s)", self.settings.speed_limit_k_bps.max(0))
+                        } else {
+                            m.to_string()
+                        },
+                        shortcut: String::new(),
+                        msg: Some(Message::SetSpeedMode(m)),
+                        checked: Some(self.settings.speed_mode == m),
+                    });
+                }
+                v.push(Separator);
+                v.extend(vec![
                 item("Remove all completed…", "", Some(Message::RequestDeleteCompleted)),
                 Separator,
                 item("Find", "Ctrl+F", Some(Message::FocusSearch)),
                 item("Select all", "Ctrl+A", Some(Message::SelectAll)),
                 Separator,
                 item("Options…", "Ctrl+O", Some(Message::OpenOptions)),
-            ],
+                ]);
+                v
+            }
             MenuKind::Torrent => {
                 let torrent = sel.first().filter(|d| d.is_torrent && sel.len() == 1);
                 let tid = torrent.map(|d| d.id);
@@ -844,3 +882,14 @@ pub(super) enum MenuEntry {
     Separator,
 }
 
+
+/// A checkable Priority entry for the File / context menu.
+fn check_priority(app: &IcedApp, prio: crate::service::Priority, enabled: bool) -> MenuEntry {
+    let current = app.selected.first().map(|id| app.queue_manager.priority(*id));
+    MenuEntry::Item {
+        label: prio.to_string(),
+        shortcut: String::new(),
+        msg: enabled.then_some(Message::SetPriority(prio)),
+        checked: Some(current == Some(prio)),
+    }
+}

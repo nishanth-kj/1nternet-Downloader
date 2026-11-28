@@ -23,6 +23,13 @@
 5. **Limits aren't enforced.** Simultaneous downloads and the speed limit are saved but
    ignored.
 
+## Cross-platform gaps
+
+- Linux has no tray icon yet (`tray-icon` needs a GTK main loop); closing the window exits.
+- macOS: `idr://` is declared in the app bundle's `Info.plist`, but the app doesn't yet
+  receive macOS "open URL" events, so links reach it only when it isn't already running.
+- No installers yet (Windows MSI/setup, macOS `.app`/`.dmg`, Linux AppImage/deb).
+
 ## Tooling to update
 
 - `core/tests/e2e/README.md` describes the C++ app (it needs the owner's OK to change).
