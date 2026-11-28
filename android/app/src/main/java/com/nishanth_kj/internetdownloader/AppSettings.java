@@ -15,6 +15,7 @@ public final class AppSettings {
     public static final String RENAME_DUPLICATES = "rename_duplicates";
     public static final String PROGRESS_NOTIFICATION = "progress_notification";
     public static final String NOTIFY_FINISHED = "notify_finished";
+    public static final String REMOVE_AFTER_DAYS = "remove_after_days";
     public static final String BLOCK_ADS = "block_ads";
     public static final String DESKTOP_SITE = "desktop_site";
 
@@ -57,6 +58,11 @@ public final class AppSettings {
     /** Built-in browser: ask sites for their desktop version. */
     public boolean desktopSite() {
         return prefs.getBoolean(DESKTOP_SITE, false);
+    }
+
+    /** Remove finished downloads from the list after this many days (0 = never). */
+    public int removeAfterDays() {
+        return Math.max(0, prefs.getInt(REMOVE_AFTER_DAYS, 0));
     }
 
     public SharedPreferences raw() {
