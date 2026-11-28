@@ -7,8 +7,8 @@ folder unpacked in Developer mode.
 
 ## Rules
 
-- **Edit `chrome/` first, then copy.** `popup.js`, `content.js`, `popup.html` and
-  `popup.css` are identical everywhere. `background.js` differs only in the header
+- **Edit `chrome/` first, then copy.** `popup.js`, `content.js`, `popup.html`,
+  `popup.css`, `options.html` and `options.js` are identical everywhere. `background.js` differs only in the header
   comments of `firefox/` and `safari/`. CI fails on any other drift.
 - Manifests differ on purpose (Firefox uses `background.scripts` and a `gecko` id);
   edit each one. They all need `scripting`, `webRequest` and `<all_urls>`.
