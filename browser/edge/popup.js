@@ -306,3 +306,8 @@ function extractMediaUrls() {
   });
   return [...out].slice(0, 200);
 }
+
+document.getElementById("optionsLink").addEventListener("click", (e) => {
+  e.preventDefault();
+  chrome.runtime.openOptionsPage();
+});

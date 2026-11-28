@@ -5,6 +5,27 @@
 // and hands the chosen one to the desktop app. Runs in every frame; all UI lives in a
 // closed shadow root so page styles can't affect it (and it can't affect the page).
 
+// Alt / Shift held while clicking a link: Alt keeps the download in the browser, Shift
+// sends it to the app even when sending is off (see the Options page).
+(() => {
+  if (window.__idrClickKeys) return;
+  window.__idrClickKeys = true;
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!e.altKey && !e.shiftKey) return;
+      const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      try {
+        chrome.runtime.sendMessage({ type: "idr_click_keys", alt: e.altKey, shift: e.shiftKey });
+      } catch (_) {
+        // extension reloaded; nothing to do
+      }
+    },
+    true
+  );
+})();
+
 (() => {
   if (window.__idrVideoButton) return;
   window.__idrVideoButton = true;
