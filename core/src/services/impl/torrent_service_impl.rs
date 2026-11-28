@@ -6,89 +6,26 @@
 //! support is unavailable instead of failing to link.
 
 use crate::exception::{IdmException, NetworkException, Result};
-use crate::service::torrent::{TorrentService, TorrentSnapshot, TorrentStatus};
+use crate::constants::{TorrentStatus, TrackerState};
+use crate::services::{
+    TorrentDetails, TorrentExtra, TorrentFileEntry, TorrentPeerEntry, TorrentServiceTrait, TorrentSnapshot,
+    TorrentTask, TorrentTrackerEntry,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{info, warn};
+use std::os::raw::c_char;
+// C bindings for the libtorrent bridge (`cpp/torrent_c_api.h`). The `#[repr(C)]` structs
+// mirror that header one-to-one.
 
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentSnapshot {
-    name: [std::os::raw::c_char; 256],
-    total_bytes: u64,
-    downloaded_bytes: u64,
-    uploaded_bytes: u64,
-    download_speed: f64,
-    upload_speed: f64,
-    peers: u32,
-    seeds: u32,
-    status: i32,
-}
-
-#[cfg(idr_libtorrent)]
-mod ffi {
-    use super::CTorrentSnapshot;
-    use std::os::raw::c_char;
-
-    extern "C" {
-        pub fn idr_torrent_add(source: *const c_char, destination_dir: *const c_char, auto_start: i32) -> i32;
-        pub fn idr_torrent_get_snapshot(id: i32, out: *mut CTorrentSnapshot) -> i32;
-        pub fn idr_torrent_pause(id: i32);
-        pub fn idr_torrent_resume(id: i32);
-        pub fn idr_torrent_remove_files(id: i32, delete_files: i32);
-        pub fn idr_torrent_error(id: i32, buf: *mut c_char, buf_len: i32) -> i32;
-    }
-}
-
-#[allow(dead_code)]
-fn unavailable() -> IdmException {
-    IdmException::Network(NetworkException::ConnectionFailed(
-        "torrent support isn't included in this build (libtorrent wasn't found when it was compiled)".into(),
-    ))
-}
-
-/// Thin handle to one torrent inside the libtorrent session.
-pub struct TorrentTask {
-    pub id: i64,
-    pub source: String,
-    pub destination_dir: PathBuf,
-}
-
-impl TorrentTask {
-    pub fn get_snapshot(&self) -> TorrentSnapshot {
-        TorrentManager::snapshot(self.id as i32).unwrap_or(TorrentSnapshot {
-            name: self.source.clone(),
-            total_bytes: 0,
-            downloaded_bytes: 0,
-            uploaded_bytes: 0,
-            download_speed: 0.0,
-            upload_speed: 0.0,
-            peers: 0,
-            seeds: 0,
-            status: TorrentStatus::Error,
-        })
-    }
-
-    pub fn pause(&self) {
-        TorrentManager::pause(self.id as i32);
-    }
-
-    pub fn resume(&self) {
-        TorrentManager::resume(self.id as i32);
-    }
-
-    pub fn remove(&self) {
-        TorrentManager::remove(self.id as i32, false);
-    }
-}
 
 /// Entry point for torrent operations. libtorrent keeps one process-wide session,
 /// created on first use (so the app opens no BitTorrent ports until a torrent is added).
-pub struct TorrentManager {
+pub struct TorrentServiceImpl {
     _private: (),
 }
 
-impl TorrentManager {
+impl TorrentServiceImpl {
     pub fn new() -> Self {
         Self { _private: () }
     }
@@ -256,251 +193,29 @@ impl TorrentManager {
     }
 }
 
-fn sha2_digest(bytes: &[u8]) -> u128 {
+pub(crate) fn sha2_digest(bytes: &[u8]) -> u128 {
     use sha2::{Digest, Sha256};
     let d = Sha256::digest(bytes);
     u128::from_be_bytes(d[..16].try_into().unwrap_or([0; 16]))
 }
 
-impl Default for TorrentManager {
+impl Default for TorrentServiceImpl {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl TorrentService for TorrentManager {
+impl TorrentServiceTrait for TorrentServiceImpl {
     fn is_torrent_url(&self, url: &str) -> bool {
-        TorrentManager::is_torrent_url(url)
+        TorrentServiceImpl::is_torrent_url(url)
     }
 
     fn add_torrent(&self, source: &str, destination_dir: &Path) -> Result<Arc<TorrentTask>> {
-        TorrentManager::add_torrent(self, source, destination_dir)
+        TorrentServiceImpl::add_torrent(self, source, destination_dir)
     }
 }
 
-
-// ---------------------------------------------------------------------------------------
-// Details, per-torrent actions, session settings, fast-resume and the torrent creator.
-// ---------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Default)]
-pub struct TorrentFileEntry {
-    pub index: i32,
-    pub path: String,
-    pub size: u64,
-    pub done: u64,
-    /// 0 = skip, 1..7 (4 = normal, 7 = top).
-    pub priority: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrackerState {
-    NotContacted,
-    Working,
-    Updating,
-    Error,
-}
-
-#[derive(Debug, Clone)]
-pub struct TorrentTrackerEntry {
-    pub url: String,
-    pub tier: i32,
-    pub state: TrackerState,
-    pub seeds: i32,
-    pub peers: i32,
-    pub downloaded: i32,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct TorrentPeerEntry {
-    pub address: String,
-    pub client: String,
-    pub down_speed: f64,
-    pub up_speed: f64,
-    pub progress: f32,
-    pub downloaded: u64,
-    pub uploaded: u64,
-    pub is_seed: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct TorrentExtra {
-    pub all_time_upload: u64,
-    pub all_time_download: u64,
-    pub seeding_seconds: i64,
-    pub active_seconds: i64,
-    pub num_pieces: i32,
-    pub pieces_have: i32,
-    pub piece_length: i32,
-    pub info_hash: String,
-    pub save_path: String,
-}
-
-/// Everything the torrent details window shows, read in one go.
-#[derive(Debug, Clone, Default)]
-pub struct TorrentDetails {
-    pub extra: TorrentExtra,
-    pub files: Vec<TorrentFileEntry>,
-    pub trackers: Vec<TorrentTrackerEntry>,
-    pub peers: Vec<TorrentPeerEntry>,
-    /// One byte per piece: 1 = downloaded.
-    pub pieces: Vec<u8>,
-    pub upload_speed: f64,
-    pub uploaded: u64,
-    pub sequential: bool,
-}
-
-impl TorrentDetails {
-    /// Upload divided by download (all time). 0 when nothing was downloaded yet.
-    pub fn ratio(&self) -> f64 {
-        if self.extra.all_time_download == 0 {
-            0.0
-        } else {
-            self.extra.all_time_upload as f64 / self.extra.all_time_download as f64
-        }
-    }
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentFile {
-    index: i32,
-    priority: i32,
-    size: u64,
-    done: u64,
-    path: [c_char; 520],
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentTracker {
-    tier: i32,
-    status: i32,
-    seeds: i32,
-    peers: i32,
-    downloaded: i32,
-    url: [c_char; 520],
-    message: [c_char; 256],
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentPeer {
-    down_speed: f64,
-    up_speed: f64,
-    progress: f32,
-    is_seed: i32,
-    downloaded: u64,
-    uploaded: u64,
-    address: [c_char; 64],
-    client: [c_char; 96],
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentExtra {
-    all_time_upload: u64,
-    all_time_download: u64,
-    seeding_seconds: i64,
-    active_seconds: i64,
-    num_pieces: i32,
-    pieces_have: i32,
-    piece_length: i32,
-    info_hash: [c_char; 72],
-    save_path: [c_char; 520],
-    comment: [c_char; 256],
-    creator: [c_char; 128],
-}
-
-#[repr(C)]
-#[allow(dead_code)]
-struct CTorrentSessionSettings {
-    listen_port: i32,
-    random_port: i32,
-    dht: i32,
-    lsd: i32,
-    pex: i32,
-    utp: i32,
-    upnp: i32,
-    natpmp: i32,
-    encryption: i32,
-    max_connections: i32,
-    max_peers_per_torrent: i32,
-    download_limit_kbps: i32,
-    upload_limit_kbps: i32,
-    announce_all_trackers: i32,
-    validate_https_trackers: i32,
-    user_agent: [c_char; 128],
-}
-
-use std::os::raw::c_char;
-
-#[cfg(idr_libtorrent)]
-mod ffi2 {
-    use super::*;
-    extern "C" {
-        pub fn idr_torrent_files(id: i32, out: *mut CTorrentFile, max: i32) -> i32;
-        pub fn idr_torrent_trackers(id: i32, out: *mut CTorrentTracker, max: i32) -> i32;
-        pub fn idr_torrent_peers(id: i32, out: *mut CTorrentPeer, max: i32) -> i32;
-        pub fn idr_torrent_pieces(id: i32, out: *mut u8, max: i32) -> i32;
-        pub fn idr_torrent_extra(id: i32, out: *mut CTorrentExtra) -> i32;
-        pub fn idr_torrent_set_file_priority(id: i32, index: i32, priority: i32);
-        pub fn idr_torrent_set_resume_dir(dir: *const c_char);
-        pub fn idr_torrent_save_resume(timeout_ms: i32) -> i32;
-        pub fn idr_torrent_apply_settings(settings: *const CTorrentSessionSettings);
-        pub fn idr_torrent_set_sequential(id: i32, on: i32);
-        pub fn idr_torrent_is_sequential(id: i32) -> i32;
-        pub fn idr_torrent_add_tracker(id: i32, url: *const c_char);
-        pub fn idr_torrent_force_recheck(id: i32);
-        pub fn idr_torrent_force_reannounce(id: i32);
-        pub fn idr_torrent_create(
-            source_path: *const c_char,
-            output_file: *const c_char,
-            trackers: *const c_char,
-            web_seeds: *const c_char,
-            comment: *const c_char,
-            piece_size_kib: i32,
-            is_private: i32,
-            err: *mut c_char,
-            err_len: i32,
-        ) -> i32;
-    }
-}
-
-fn cstr_field(buf: &[c_char]) -> String {
-    let bytes: Vec<u8> = buf.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
-#[cfg_attr(not(idr_libtorrent), allow(dead_code))]
-fn to_cstring(s: &str) -> std::ffi::CString {
-    std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()
-}
-
-/// Reads a variable-length list from the C API: ask once, grow the buffer if needed.
-#[cfg(idr_libtorrent)]
-fn read_list<T>(id: i32, call: unsafe extern "C" fn(i32, *mut T, i32) -> i32) -> Vec<T> {
-    let mut cap: usize = 64;
-    loop {
-        let mut buf: Vec<T> = Vec::with_capacity(cap);
-        // SAFETY: the callee writes at most `cap` entries into the buffer and returns the
-        // total count; we only expose min(total, cap) initialised entries.
-        let total = unsafe { call(id, buf.as_mut_ptr(), cap as i32) };
-        if total < 0 {
-            return Vec::new();
-        }
-        let total = total as usize;
-        if total <= cap {
-            // SAFETY: entries 0..total were written by the callee.
-            unsafe { buf.set_len(total) };
-            return buf;
-        }
-        cap = total;
-    }
-}
-
-impl TorrentManager {
+impl TorrentServiceImpl {
     pub fn details(id: i32) -> Option<TorrentDetails> {
         #[cfg(idr_libtorrent)]
         {
@@ -531,12 +246,7 @@ impl TorrentManager {
                 .map(|t| TorrentTrackerEntry {
                     url: cstr_field(&t.url),
                     tier: t.tier,
-                    state: match t.status {
-                        1 => TrackerState::Working,
-                        2 => TrackerState::Updating,
-                        3 => TrackerState::Error,
-                        _ => TrackerState::NotContacted,
-                    },
+                    state: TrackerState::from_code(t.status).unwrap_or(TrackerState::NotContacted),
                     seeds: t.seeds,
                     peers: t.peers,
                     downloaded: t.downloaded,
@@ -728,5 +438,177 @@ impl TorrentManager {
             let _ = (source, output, trackers, web_seeds, comment, piece_size_kib, is_private);
             Err(unavailable().to_string())
         }
+    }
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentSnapshot {
+    pub(crate) name: [std::os::raw::c_char; 256],
+    pub(crate) total_bytes: u64,
+    pub(crate) downloaded_bytes: u64,
+    pub(crate) uploaded_bytes: u64,
+    pub(crate) download_speed: f64,
+    pub(crate) upload_speed: f64,
+    pub(crate) peers: u32,
+    pub(crate) seeds: u32,
+    pub(crate) status: i32,
+}
+
+#[cfg(idr_libtorrent)]
+pub(crate) mod ffi {
+    use super::CTorrentSnapshot;
+    use std::os::raw::c_char;
+
+    extern "C" {
+        pub fn idr_torrent_add(source: *const c_char, destination_dir: *const c_char, auto_start: i32) -> i32;
+        pub fn idr_torrent_get_snapshot(id: i32, out: *mut CTorrentSnapshot) -> i32;
+        pub fn idr_torrent_pause(id: i32);
+        pub fn idr_torrent_resume(id: i32);
+        pub fn idr_torrent_remove_files(id: i32, delete_files: i32);
+        pub fn idr_torrent_error(id: i32, buf: *mut c_char, buf_len: i32) -> i32;
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn unavailable() -> IdmException {
+    IdmException::Network(NetworkException::ConnectionFailed(
+        "torrent support isn't included in this build (libtorrent wasn't found when it was compiled)".into(),
+    ))
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentFile {
+    pub(crate) index: i32,
+    pub(crate) priority: i32,
+    pub(crate) size: u64,
+    pub(crate) done: u64,
+    pub(crate) path: [c_char; 520],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentTracker {
+    pub(crate) tier: i32,
+    pub(crate) status: i32,
+    pub(crate) seeds: i32,
+    pub(crate) peers: i32,
+    pub(crate) downloaded: i32,
+    pub(crate) url: [c_char; 520],
+    pub(crate) message: [c_char; 256],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentPeer {
+    pub(crate) down_speed: f64,
+    pub(crate) up_speed: f64,
+    pub(crate) progress: f32,
+    pub(crate) is_seed: i32,
+    pub(crate) downloaded: u64,
+    pub(crate) uploaded: u64,
+    pub(crate) address: [c_char; 64],
+    pub(crate) client: [c_char; 96],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentExtra {
+    pub(crate) all_time_upload: u64,
+    pub(crate) all_time_download: u64,
+    pub(crate) seeding_seconds: i64,
+    pub(crate) active_seconds: i64,
+    pub(crate) num_pieces: i32,
+    pub(crate) pieces_have: i32,
+    pub(crate) piece_length: i32,
+    pub(crate) info_hash: [c_char; 72],
+    pub(crate) save_path: [c_char; 520],
+    pub(crate) comment: [c_char; 256],
+    pub(crate) creator: [c_char; 128],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct CTorrentSessionSettings {
+    pub(crate) listen_port: i32,
+    pub(crate) random_port: i32,
+    pub(crate) dht: i32,
+    pub(crate) lsd: i32,
+    pub(crate) pex: i32,
+    pub(crate) utp: i32,
+    pub(crate) upnp: i32,
+    pub(crate) natpmp: i32,
+    pub(crate) encryption: i32,
+    pub(crate) max_connections: i32,
+    pub(crate) max_peers_per_torrent: i32,
+    pub(crate) download_limit_kbps: i32,
+    pub(crate) upload_limit_kbps: i32,
+    pub(crate) announce_all_trackers: i32,
+    pub(crate) validate_https_trackers: i32,
+    pub(crate) user_agent: [c_char; 128],
+}
+
+#[cfg(idr_libtorrent)]
+pub(crate) mod ffi2 {
+    use super::*;
+    extern "C" {
+        pub fn idr_torrent_files(id: i32, out: *mut CTorrentFile, max: i32) -> i32;
+        pub fn idr_torrent_trackers(id: i32, out: *mut CTorrentTracker, max: i32) -> i32;
+        pub fn idr_torrent_peers(id: i32, out: *mut CTorrentPeer, max: i32) -> i32;
+        pub fn idr_torrent_pieces(id: i32, out: *mut u8, max: i32) -> i32;
+        pub fn idr_torrent_extra(id: i32, out: *mut CTorrentExtra) -> i32;
+        pub fn idr_torrent_set_file_priority(id: i32, index: i32, priority: i32);
+        pub fn idr_torrent_set_resume_dir(dir: *const c_char);
+        pub fn idr_torrent_save_resume(timeout_ms: i32) -> i32;
+        pub fn idr_torrent_apply_settings(settings: *const CTorrentSessionSettings);
+        pub fn idr_torrent_set_sequential(id: i32, on: i32);
+        pub fn idr_torrent_is_sequential(id: i32) -> i32;
+        pub fn idr_torrent_add_tracker(id: i32, url: *const c_char);
+        pub fn idr_torrent_force_recheck(id: i32);
+        pub fn idr_torrent_force_reannounce(id: i32);
+        pub fn idr_torrent_create(
+            source_path: *const c_char,
+            output_file: *const c_char,
+            trackers: *const c_char,
+            web_seeds: *const c_char,
+            comment: *const c_char,
+            piece_size_kib: i32,
+            is_private: i32,
+            err: *mut c_char,
+            err_len: i32,
+        ) -> i32;
+    }
+}
+
+pub(crate) fn cstr_field(buf: &[c_char]) -> String {
+    let bytes: Vec<u8> = buf.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg_attr(not(idr_libtorrent), allow(dead_code))]
+pub(crate) fn to_cstring(s: &str) -> std::ffi::CString {
+    std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+/// Reads a variable-length list from the C API: ask once, grow the buffer if needed.
+#[cfg(idr_libtorrent)]
+pub(crate) fn read_list<T>(id: i32, call: unsafe extern "C" fn(i32, *mut T, i32) -> i32) -> Vec<T> {
+    let mut cap: usize = 64;
+    loop {
+        let mut buf: Vec<T> = Vec::with_capacity(cap);
+        // SAFETY: the callee writes at most `cap` entries into the buffer and returns the
+        // total count; we only expose min(total, cap) initialised entries.
+        let total = unsafe { call(id, buf.as_mut_ptr(), cap as i32) };
+        if total < 0 {
+            return Vec::new();
+        }
+        let total = total as usize;
+        if total <= cap {
+            // SAFETY: entries 0..total were written by the callee.
+            unsafe { buf.set_len(total) };
+            return buf;
+        }
+        cap = total;
     }
 }

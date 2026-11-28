@@ -1,7 +1,7 @@
 use idm_lib::config::Settings;
 use idm_lib::model::database::init_schema;
 use idm_lib::model::DownloadStatus;
-use idm_lib::service::QueueManager;
+use idm_lib::services::QueueServiceImpl;
 use idm_lib::utils::connect_sqlite;
 use std::sync::{Arc, Mutex};
 
@@ -24,7 +24,7 @@ async fn test_queue_manager_with_native_database_queries() {
     let mut settings = Settings::default();
     settings.download_dir = temp_dir.to_string_lossy().to_string();
 
-    let qm = QueueManager::new(Arc::clone(&conn), settings.clone());
+    let qm = QueueServiceImpl::new(Arc::clone(&conn), settings.clone());
 
     // 1. Add download into queue (auto_start = false for predictable state)
     let download_id = qm

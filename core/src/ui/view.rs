@@ -1,6 +1,7 @@
 //! Main window layout: menu bar, toolbar, category tree, download list, details and status bar.
 
-use crate::model::{DownloadSnapshot, DownloadStatus};
+use crate::model::DownloadStatus;
+use crate::services::DownloadSnapshot;
 use crate::ui::app::{search_input_id, DetailsTab, Dialog, Filter, IcedApp, MenuKind, Message};
 use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::prefs::Column;
@@ -752,9 +753,9 @@ impl IcedApp {
                 item("Download window / properties", "Enter", any.then_some(Message::ShowProperties)),
                 Separator,
                 Heading("Priority".into()),
-                check_priority(self, crate::service::Priority::High, any),
-                check_priority(self, crate::service::Priority::Normal, any),
-                check_priority(self, crate::service::Priority::Low, any),
+                check_priority(self, crate::constants::Priority::High, any),
+                check_priority(self, crate::constants::Priority::Normal, any),
+                check_priority(self, crate::constants::Priority::Low, any),
             ],
             MenuKind::Downloads => {
                 let mut v = vec![
@@ -765,9 +766,9 @@ impl IcedApp {
                 ];
                 v.insert(3, item("Scheduler…", "", Some(Message::OpenScheduler)));
                 v.insert(4, Separator);
-                for m in crate::config::SpeedMode::ALL {
+                for &m in crate::constants::SpeedMode::ALL {
                     v.push(Item {
-                        label: if m == crate::config::SpeedMode::Custom {
+                        label: if m == crate::constants::SpeedMode::Custom {
                             format!("Custom ({} KB/s)", self.settings.speed_limit_k_bps.max(0))
                         } else {
                             m.to_string()
@@ -909,7 +910,7 @@ pub(super) enum MenuEntry {
 
 
 /// A checkable Priority entry for the File / context menu.
-fn check_priority(app: &IcedApp, prio: crate::service::Priority, enabled: bool) -> MenuEntry {
+fn check_priority(app: &IcedApp, prio: crate::constants::Priority, enabled: bool) -> MenuEntry {
     let current = app.selected.first().map(|id| app.queue_manager.priority(*id));
     MenuEntry::Item {
         label: prio.to_string(),

@@ -1,13 +1,25 @@
 pub mod category;
 pub mod download_status;
 pub mod error_status;
+pub mod file_exists_action;
 pub mod http_status;
+pub mod priority;
+pub mod proxy_mode;
+pub mod speed_mode;
 pub mod status;
 pub mod torrent_status;
+pub mod tracker_state;
+pub mod when_done;
 
 pub use category::*;
 pub use download_status::*;
 pub use error_status::*;
+pub use file_exists_action::*;
 pub use http_status::*;
+pub use priority::*;
+pub use proxy_mode::*;
+pub use speed_mode::*;
 pub use status::*;
 pub use torrent_status::*;
+pub use tracker_state::*;
+pub use when_done::*;

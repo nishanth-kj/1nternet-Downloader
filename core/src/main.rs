@@ -2,7 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use idm_lib::config::Config;
-use idm_lib::service::{decode_idr_url, get_runtime, platform, single_instance, spawn, QueueManager};
+
+use idm_lib::services::{decode_idr_url, get_runtime, single_instance, spawn, PlatformServiceImpl, PlatformServiceTrait, QueueServiceImpl};
 use idm_lib::ui::IcedApp;
 use std::sync::Arc;
 use tracing::info;
@@ -66,11 +67,11 @@ fn main() -> anyhow::Result<()> {
     info!("Initialized SQLite database connection from utils and schema from model");
 
     // Make idr:// links from the browser extension open this copy of the app.
-    platform::ensure_url_handler();
+    PlatformServiceImpl.ensure_url_handler();
 
     // 5. Initialize Core Download Queue
-    let queue_manager = QueueManager::new(conn, settings);
-    info!("Initialized Core QueueManager and FIFO Scheduler");
+    let queue_manager = QueueServiceImpl::new(conn, settings);
+    info!("Initialized Core QueueServiceImpl and FIFO Scheduler");
 
     // 6. Start IPC Pipe Server to receive links from browser extensions
     let qm_ipc = Arc::clone(&queue_manager);

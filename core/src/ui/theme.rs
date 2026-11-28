@@ -1,4 +1,5 @@
 use iced::Color;
+use crate::services::{PlatformServiceImpl, PlatformServiceTrait};
 use serde::{Deserialize, Serialize};
 
 /// Which visual style the main window uses.
@@ -42,7 +43,7 @@ impl std::fmt::Display for ThemeMode {
 
 /// True when the OS is in dark mode (see `service::platform`).
 pub fn system_prefers_dark() -> bool {
-    crate::service::platform::system_prefers_dark()
+    PlatformServiceImpl.system_prefers_dark()
 }
 
 /// Highlight colour for selection, progress bars, buttons and links.
