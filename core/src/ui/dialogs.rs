@@ -208,6 +208,16 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
+                self.label("Checksum"),
+                text_input("optional: MD5, SHA-1 or SHA-256 to verify the file", &a.checksum)
+                    .on_input(Message::AddChecksum)
+                    .padding([6, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
                 self.label(""),
                 column![
                     checkbox("Put it in a category subfolder (e.g. …\\Video)", a.category_subfolder)
@@ -1009,6 +1019,7 @@ impl IcedApp {
             button(text("Open").size(12)).padding([6, 12]).on_press_maybe(done.then_some(Message::OpenFile)).style(secondary_button(p)),
             button(text("Open folder").size(12)).padding([6, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
             button(text("Copy address").size(12)).padding([6, 12]).on_press(Message::CopyUrls).style(secondary_button(p)),
+            button(text("SHA-256").size(12)).padding([6, 12]).on_press_maybe(done.then_some(Message::ShowSha256(d.id))).style(secondary_button(p)),
             button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .spacing(8);
