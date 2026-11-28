@@ -281,6 +281,7 @@
             <Button android:id="@+id/menuPauseAll" android:layout_width="match_parent" android:layout_height="wrap_content" android:backgroundTint="@color/classic_panel" android:text="Pause All" android:textAlignment="textStart" android:textColor="@color/classic_text" />
             <Button android:id="@+id/menuResumeAll" android:layout_width="match_parent" android:layout_height="wrap_content" android:backgroundTint="@color/classic_panel" android:text="Resume All" android:textAlignment="textStart" android:textColor="@color/classic_text" />
             <Button android:id="@+id/menuClearCompleted" android:layout_width="match_parent" android:layout_height="wrap_content" android:backgroundTint="@color/classic_panel" android:text="Clear Completed" android:textAlignment="textStart" android:textColor="@color/classic_text" />
+            <Button android:id="@+id/menuSettings" android:layout_width="match_parent" android:layout_height="wrap_content" android:backgroundTint="@color/classic_panel" android:text="Settings" android:textAlignment="textStart" android:textColor="@color/classic_text" />
             <Button android:id="@+id/menuAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:backgroundTint="@color/classic_panel" android:text="About" android:textAlignment="textStart" android:textColor="@color/classic_text" />
         </LinearLayout>
     </ScrollView>
