@@ -110,6 +110,7 @@ pub enum Dialog {
     TorrentDetails(DownloadId),
     CreateTorrent,
     About,
+    Statistics,
 }
 
 /// Per-row facts the engine snapshot doesn't carry, tracked while the app runs.
@@ -162,6 +163,8 @@ pub struct OptionsDraft {
     /// (category label, folder); empty folder = the default download folder.
     pub category_folders: Vec<(&'static str, String)>,
     pub move_finished_to: String,
+    pub run_on_finish: String,
+    pub run_on_finish_args: String,
     pub remove_after_days: String,
     pub sounds: crate::config::SoundSettings,
     pub antivirus: crate::config::AntivirusSettings,
@@ -264,6 +267,17 @@ pub enum Message {
     SchedEnabled(bool),
     OptCategoryFolder(usize, String),
     OptMoveFinishedTo(String),
+    OptRunOnFinish(String),
+    OptRunOnFinishArgs(String),
+    OpenStatistics,
+    ExportList,
+    ExportListTo(Option<std::path::PathBuf>),
+    ImportList,
+    ImportListFrom(Option<std::path::PathBuf>),
+    ExportSettings,
+    ExportSettingsTo(Option<std::path::PathBuf>),
+    ImportSettings,
+    ImportSettingsFrom(Option<std::path::PathBuf>),
     OptRemoveAfterDays(String),
     OptSoundsEnabled(bool),
     /// 0 = finished, 1 = failed, 2 = all done
@@ -1142,6 +1156,8 @@ impl IcedApp {
                         .map(|c| (c.label(), s.category_folders.get(c.label()).cloned().unwrap_or_default()))
                         .collect(),
                     move_finished_to: s.automation.move_finished_to.clone(),
+                    run_on_finish: s.automation.run_on_finish.clone(),
+                    run_on_finish_args: if s.automation.run_on_finish_args.is_empty() { "\"%f\"".into() } else { s.automation.run_on_finish_args.clone() },
                     remove_after_days: s.automation.remove_finished_after_days.to_string(),
                     sounds: s.sounds.clone(),
                     antivirus: s.antivirus.clone(),
@@ -1193,6 +1209,114 @@ impl IcedApp {
                 }
             }
             Message::OptMoveFinishedTo(v) => self.options.move_finished_to = v,
+            Message::OptRunOnFinish(v) => self.options.run_on_finish = v,
+            Message::OptRunOnFinishArgs(v) => self.options.run_on_finish_args = v,
+            Message::OpenStatistics => {
+                self.close_overlays();
+                self.dialog = Some(Dialog::Statistics);
+            }
+            Message::ExportList | Message::ExportSettings => {
+                self.close_overlays();
+                let list = matches!(message, Message::ExportList);
+                let name = if list { "downloads.json" } else { "1idm-settings.json" };
+                return Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new()
+                            .set_file_name(name)
+                            .add_filter("JSON", &["json"])
+                            .save_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    move |p| if list { Message::ExportListTo(p) } else { Message::ExportSettingsTo(p) },
+                );
+            }
+            Message::ImportList | Message::ImportSettings => {
+                self.close_overlays();
+                let list = matches!(message, Message::ImportList);
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new().add_filter("JSON", &["json"]).pick_file().await.map(|f| f.path().to_path_buf())
+                    },
+                    move |p| if list { Message::ImportListFrom(p) } else { Message::ImportSettingsFrom(p) },
+                );
+            }
+            Message::ExportListTo(Some(path)) => {
+                let items: Vec<ExportedDownload> = self
+                    .downloads
+                    .iter()
+                    .map(|d| ExportedDownload {
+                        url: d.url.clone(),
+                        filename: d.filename.clone(),
+                        destination: d.destination.clone(),
+                        status: d.status.to_string(),
+                        total_bytes: d.total_bytes,
+                    })
+                    .collect();
+                let n = items.len();
+                match serde_json::to_string_pretty(&items).map_err(|e| e.to_string()).and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string())) {
+                    Ok(()) => self.set_note(format!("Exported {} downloads to {}", n, path.display())),
+                    Err(e) => self.set_note(format!("Couldn't export: {}", e)),
+                }
+            }
+            Message::ImportListFrom(Some(path)) => {
+                let parsed: Result<Vec<ExportedDownload>, String> = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()));
+                match parsed {
+                    Ok(items) => {
+                        let known: std::collections::HashSet<String> = self.downloads.iter().map(|d| d.url.clone()).collect();
+                        let new: Vec<ExportedDownload> = items.into_iter().filter(|i| !i.url.is_empty() && !known.contains(&i.url)).collect();
+                        let n = new.len();
+                        let qm = Arc::clone(&self.queue_manager);
+                        crate::services::spawn(async move {
+                            for i in new {
+                                let dir = std::path::Path::new(&i.destination).parent().map(|p| p.to_path_buf());
+                                // Imported downloads wait; the user starts them.
+                                let _ = qm.add_download(&i.url, dir, false).await;
+                            }
+                        });
+                        self.set_note(format!("Importing {} downloads (already listed ones are skipped)", n));
+                    }
+                    Err(e) => self.set_note(format!("Couldn't read that file: {}", e)),
+                }
+            }
+            Message::ExportSettingsTo(Some(path)) => {
+                let bundle = SettingsBundle {
+                    settings: self.settings.clone(),
+                    ui: self.prefs.clone(),
+                    torrent: self.queue_manager.torrent_settings(),
+                };
+                match serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string()).and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string())) {
+                    Ok(()) => self.set_note(format!("Settings exported to {} (passwords are not included)", path.display())),
+                    Err(e) => self.set_note(format!("Couldn't export settings: {}", e)),
+                }
+            }
+            Message::ImportSettingsFrom(Some(path)) => {
+                let parsed: Result<SettingsBundle, String> = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()));
+                match parsed {
+                    Ok(b) => {
+                        let mut s = b.settings;
+                        s.normalize();
+                        let to_save = s.clone();
+                        if let Err(e) = Config::load().update(|x| *x = to_save) {
+                            self.set_note(format!("Couldn't apply the settings: {}", e));
+                        } else if let Err(e) = self.queue_manager.update_torrent_settings(b.torrent) {
+                            self.set_note(format!("Couldn't apply torrent settings: {}", e));
+                        } else {
+                            self.queue_manager.update_settings(s.clone());
+                            self.settings = s;
+                            self.prefs = b.ui;
+                            self.prefs.save();
+                            self.set_note("Settings imported");
+                        }
+                    }
+                    Err(e) => self.set_note(format!("Couldn't read that file: {}", e)),
+                }
+            }
+            Message::ExportListTo(None) | Message::ImportListFrom(None) | Message::ExportSettingsTo(None) | Message::ImportSettingsFrom(None) => {}
             Message::OptRemoveAfterDays(v) => self.options.remove_after_days = v,
             Message::OptSoundsEnabled(b) => self.options.sounds.enabled = b,
             Message::OptSoundFile(k, v) => match k {
@@ -1695,6 +1819,8 @@ impl IcedApp {
             .map(|(c, f)| (c.to_string(), f.trim().to_string()))
             .collect();
         s.automation = crate::config::AutomationSettings {
+            run_on_finish: o.run_on_finish.trim().to_string(),
+            run_on_finish_args: o.run_on_finish_args.trim().to_string(),
             move_finished_to: o.move_finished_to.trim().to_string(),
             remove_finished_after_days: if o.remove_after_days.trim().is_empty() {
                 0
@@ -1915,4 +2041,22 @@ mod peer_tests {
         assert_eq!(super::parse_peer("example.com:80"), None);
         assert_eq!(super::parse_peer("1.2.3.4"), None);
     }
+}
+
+/// One download in an exported list.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ExportedDownload {
+    url: String,
+    filename: String,
+    destination: String,
+    status: String,
+    total_bytes: u64,
+}
+
+/// All settings in one file (passwords stay in the keychain).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SettingsBundle {
+    settings: Settings,
+    ui: crate::ui::prefs::UiPrefs,
+    torrent: crate::config::TorrentSettings,
 }

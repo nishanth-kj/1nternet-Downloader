@@ -77,6 +77,7 @@ pub(crate) fn quota_log() -> &'static parking_lot::Mutex<VecDeque<(Instant, u64)
 }
 
 pub(crate) fn record_quota(bytes: u64) {
+    crate::services::StatsServiceTrait::record_bytes(crate::services::StatsServiceImpl::global(), bytes);
     let mut log = quota_log().lock();
     let now = Instant::now();
     match log.back_mut() {

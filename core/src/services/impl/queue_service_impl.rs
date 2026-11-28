@@ -80,6 +80,19 @@ impl QueueServiceImpl {
                 .ok();
         }
         {
+            // Watched folder (Options › Torrent): add .torrent files dropped there.
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("watch-folder".into())
+                .spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    let Some(qm) = weak.upgrade() else { break };
+                    qm.scan_watch_folder();
+                    crate::services::StatsServiceTrait::save(crate::services::StatsServiceImpl::global());
+                })
+                .ok();
+        }
+        {
             // Remove old finished downloads from the list (Options › Files).
             let weak = Arc::downgrade(&qm);
             std::thread::Builder::new()
@@ -300,7 +313,7 @@ impl QueueServiceImpl {
         };
         self.torrents.write().insert(
             id,
-            TorrentEntry { lt_id, source, dest_dir, fallback_name, last_status: None, load_error: None },
+            TorrentEntry { lt_id, source, dest_dir, fallback_name, last_status: None, load_error: None, announce_finish: true },
         );
         info!("Torrent download #{} added (libtorrent #{})", id, lt_id);
         Ok(id)
@@ -323,6 +336,8 @@ impl QueueServiceImpl {
                 fallback_name: item.filename.clone(),
                 last_status: Some(item.status),
                 load_error,
+                // Already finished before this run: don't run "on finish" again.
+                announce_finish: item.status != DownloadStatus::Completed,
             },
         );
     }
@@ -361,6 +376,14 @@ impl QueueServiceImpl {
                 };
                 if status == DownloadStatus::Completed && t.lt_id >= 0 && snap.is_some() {
                     self.enforce_seeding_limits(t.lt_id, t.last_status != Some(DownloadStatus::Completed));
+                    // Once per torrent that wasn't already finished when it was loaded.
+                    if t.announce_finish {
+                        t.announce_finish = false;
+                        let a = self.settings.read().automation.clone();
+                        let path = t.dest_dir.join(&name).to_string_lossy().into_owned();
+                        run_on_finish(&a, &path, &name, &t.source);
+                        crate::services::StatsServiceTrait::record_completed(crate::services::StatsServiceImpl::global());
+                    }
                 }
                 if t.last_status != Some(status) {
                     t.last_status = Some(status);
@@ -433,6 +456,8 @@ impl QueueServiceImpl {
                     if av.enabled && !av.program.trim().is_empty() {
                         scan_file(&av, &snap.destination);
                     }
+                    run_on_finish(&automation, &snap.destination, &snap.filename, &snap.url);
+                    crate::services::StatsServiceTrait::record_completed(crate::services::StatsServiceImpl::global());
                 }
                 let _ = event_tx.send(snap.clone());
                 let is_terminal = matches!(snap.status, DownloadStatus::Completed | DownloadStatus::Error | DownloadStatus::Paused);
@@ -444,6 +469,41 @@ impl QueueServiceImpl {
                 }
             }
         });
+    }
+
+    /// Adds every new .torrent file in the watched folder. Each is copied into the app's
+    /// torrents folder first (so the download survives a restart), then the original is
+    /// renamed to .torrent.added so it isn't added twice.
+    fn scan_watch_folder(self: &Arc<Self>) {
+        let dir = self.torrent_settings.read().watch_folder.trim().to_string();
+        if dir.is_empty() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let store = crate::config::Config::app_data_dir().join("torrents").join("watched");
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.is_file() || p.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("torrent")) != Some(true) {
+                continue;
+            }
+            let _ = std::fs::create_dir_all(&store);
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let copy = store.join(format!("{}-{}", chrono::Utc::now().timestamp_millis(), name));
+            if std::fs::copy(&p, &copy).is_err() {
+                continue;
+            }
+            let mut done = p.clone().into_os_string();
+            done.push(".added");
+            let _ = std::fs::rename(&p, &done);
+            info!("Watched folder: adding {}", name);
+            let qm = Arc::clone(self);
+            let src = copy.to_string_lossy().into_owned();
+            crate::services::spawn(async move {
+                if let Err(e) = qm.add_download(&src, None, true).await {
+                    tracing::warn!("Watched folder: couldn't add {}: {}", src, e);
+                }
+            });
+        }
     }
 
     /// Removes finished downloads older than Options › Files › "remove after N days"
@@ -1029,4 +1089,28 @@ async fn move_finished(task: &DownloadServiceImpl, folder: &str) -> Option<PathB
         }
         Err(_) => None,
     }
+}
+
+/// Runs the user's "when a download finishes" program (detached).
+fn run_on_finish(a: &crate::config::AutomationSettings, path: &str, name: &str, url: &str) {
+    let program = a.run_on_finish.trim().to_string();
+    if program.is_empty() {
+        return;
+    }
+    let args: Vec<String> = split_args(&a.run_on_finish_args)
+        .into_iter()
+        .map(|x| x.replace("%f", path).replace("%n", name).replace("%u", url))
+        .collect();
+    std::thread::spawn(move || {
+        let mut cmd = std::process::Command::new(&program);
+        cmd.args(&args);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Err(e) = cmd.spawn() {
+            tracing::warn!("Couldn't run {}: {}", program, e);
+        }
+    });
 }
