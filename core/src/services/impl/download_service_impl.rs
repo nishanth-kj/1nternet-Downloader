@@ -179,6 +179,13 @@ impl DownloadServiceImpl {
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
         }
 
+        // Video streams (HLS playlists) take their own path: no probe, no ranges.
+        if crate::services::HlsServiceImpl.is_hls_url(&self.url) {
+            let res = self.run_hls().await;
+            self.finish(res).await;
+            return Ok(());
+        }
+
         let caps = match self.client.probe(&self.url).await {
             Ok(c) => c,
             Err(e) => {
@@ -211,6 +218,12 @@ impl DownloadServiceImpl {
             self.run_single_stream().await
         };
 
+        self.finish(res).await;
+        Ok(())
+    }
+
+    /// Records how a run ended (status, error message, leftover temp file) and tells listeners.
+    async fn finish(&self, res: Result<()>) {
         match res {
             Ok(_) => {
                 if !self.stop_requested.load(Ordering::SeqCst) {
@@ -233,8 +246,111 @@ impl DownloadServiceImpl {
         }
 
         let _ = self.snapshot_tx.send(self.get_snapshot());
+    }
+
+    /// Downloads an HLS stream: picks the best variant, fetches segments in parallel and
+    /// writes them in order to one .ts file, then converts it to .mp4 with FFmpeg when
+    /// that's installed (unless Options › Files says to keep .ts). Starts over on resume.
+    async fn run_hls(&self) -> Result<()> {
+        use crate::services::{HlsServiceImpl, HlsServiceTrait};
+        let hls = HlsServiceImpl;
+        let mut playlist_url = self.url.clone();
+        let mut text = self.client.fetch_text(&playlist_url).await?;
+        if let Some(variant) = hls.best_variant(&playlist_url, &text) {
+            info!("Download #{}: stream variant {}", self.id, variant);
+            playlist_url = variant;
+            text = self.client.fetch_text(&playlist_url).await?;
+        }
+        let playlist = hls.media_playlist(&playlist_url, &text)?;
+        let urls: Vec<String> = playlist.init.into_iter().chain(playlist.segments).collect();
+        let count = urls.len() as u64;
+        info!("Download #{}: {} stream segments", self.id, count);
+
+        let temp_path = self.destination().with_extension("idm_tmp");
+        let mut file = tokio::fs::File::create(&temp_path)
+            .await
+            .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+        self.downloaded_bytes.store(0, Ordering::SeqCst);
+        let mut speed_meter = SpeedMeterServiceImpl::new(0);
+        let parallel = (self.settings.max_segments as usize).clamp(1, 8);
+
+        let client = self.client.clone();
+        let mut segments = futures::stream::iter(urls.into_iter().map(move |u| {
+            let c = client.clone();
+            async move {
+                let mut last = None;
+                for attempt in 0..3u64 {
+                    match c.fetch_bytes(&u).await {
+                        Ok(b) => return Ok(b),
+                        Err(e) => {
+                            last = Some(e);
+                            tokio::time::sleep(std::time::Duration::from_millis(500 * (attempt + 1))).await;
+                        }
+                    }
+                }
+                Err(last.expect("at least one attempt"))
+            }
+        }))
+        .buffered(parallel);
+
+        let mut done = 0u64;
+        while let Some(seg) = segments.next().await {
+            if self.stop_requested.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let bytes = seg?;
+            RateLimiterServiceImpl::global().acquire(bytes.len()).await;
+            file.write_all(&bytes)
+                .await
+                .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+            done += 1;
+            let total = self.downloaded_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
+            // Size estimate from the average segment so far.
+            self.total_bytes.store(total / done * count, Ordering::Relaxed);
+            self.live_speed_bits.store(speed_meter.update(total).to_bits(), Ordering::Relaxed);
+            let _ = self.snapshot_tx.send(self.get_snapshot());
+        }
+        file.flush()
+            .await
+            .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+        drop(file);
+        self.total_bytes.store(self.downloaded_bytes.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.atomic_finalize(&temp_path).await?;
+
+        if !self.settings.automation.keep_streams_as_ts {
+            self.convert_to_mp4().await;
+        }
         Ok(())
     }
+
+    /// FFmpeg stream copy .ts -> .mp4 (no re-encoding). Keeps the .ts if FFmpeg is missing
+    /// or fails.
+    async fn convert_to_mp4(&self) {
+        let ts = self.destination();
+        let mp4 = ts.with_extension("mp4");
+        let (src, dst) = (ts.clone(), mp4.clone());
+        let ok = tokio::task::spawn_blocking(move || {
+            let mut cmd = std::process::Command::new("ffmpeg");
+            cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&src).args(["-c", "copy"]).arg(&dst);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            cmd.status().map(|s| s.success()).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+        if ok && mp4.is_file() {
+            let _ = tokio::fs::remove_file(&ts).await;
+            self.set_destination(mp4);
+            info!("Download #{}: converted to .mp4", self.id);
+        } else {
+            let _ = tokio::fs::remove_file(&mp4).await;
+            info!("Download #{}: kept .ts (FFmpeg not found or conversion failed)", self.id);
+        }
+    }
+
 
     async fn run_segmented(&self, total_bytes: u64) -> Result<()> {
         let temp_path = self.destination().with_extension("idm_tmp");

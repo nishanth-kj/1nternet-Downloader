@@ -164,6 +164,7 @@ pub struct OptionsDraft {
     pub category_folders: Vec<(&'static str, String)>,
     pub move_finished_to: String,
     pub run_on_finish: String,
+    pub keep_streams_as_ts: bool,
     pub run_on_finish_args: String,
     pub remove_after_days: String,
     pub sounds: crate::config::SoundSettings,
@@ -268,6 +269,7 @@ pub enum Message {
     OptCategoryFolder(usize, String),
     OptMoveFinishedTo(String),
     OptRunOnFinish(String),
+    OptKeepTs(bool),
     OptRunOnFinishArgs(String),
     OpenStatistics,
     ExportList,
@@ -1157,6 +1159,7 @@ impl IcedApp {
                         .collect(),
                     move_finished_to: s.automation.move_finished_to.clone(),
                     run_on_finish: s.automation.run_on_finish.clone(),
+                    keep_streams_as_ts: s.automation.keep_streams_as_ts,
                     run_on_finish_args: if s.automation.run_on_finish_args.is_empty() { "\"%f\"".into() } else { s.automation.run_on_finish_args.clone() },
                     remove_after_days: s.automation.remove_finished_after_days.to_string(),
                     sounds: s.sounds.clone(),
@@ -1210,6 +1213,7 @@ impl IcedApp {
             }
             Message::OptMoveFinishedTo(v) => self.options.move_finished_to = v,
             Message::OptRunOnFinish(v) => self.options.run_on_finish = v,
+            Message::OptKeepTs(b) => self.options.keep_streams_as_ts = b,
             Message::OptRunOnFinishArgs(v) => self.options.run_on_finish_args = v,
             Message::OpenStatistics => {
                 self.close_overlays();
@@ -1820,6 +1824,7 @@ impl IcedApp {
             .collect();
         s.automation = crate::config::AutomationSettings {
             run_on_finish: o.run_on_finish.trim().to_string(),
+            keep_streams_as_ts: o.keep_streams_as_ts,
             run_on_finish_args: o.run_on_finish_args.trim().to_string(),
             move_finished_to: o.move_finished_to.trim().to_string(),
             remove_finished_after_days: if o.remove_after_days.trim().is_empty() {

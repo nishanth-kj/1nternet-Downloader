@@ -2,6 +2,7 @@
 
 pub mod download_service_impl;
 pub mod fast_ops_service_impl;
+pub mod hls_service_impl;
 pub mod ipc_service_impl;
 pub mod network_service_impl;
 pub mod platform_service_impl;
@@ -15,6 +16,7 @@ pub mod torrent_service_impl;
 
 pub use download_service_impl::*;
 pub use fast_ops_service_impl::*;
+pub use hls_service_impl::*;
 pub use ipc_service_impl::*;
 pub use network_service_impl::*;
 pub use platform_service_impl::*;

@@ -70,6 +70,8 @@ pub struct AutomationSettings {
     pub run_on_finish: String,
     /// Its arguments: %f = file path, %n = file name, %u = address.
     pub run_on_finish_args: String,
+    /// Keep downloaded video streams (HLS) as .ts instead of converting them to .mp4.
+    pub keep_streams_as_ts: bool,
 }
 
 /// Start and stop downloads at set times on chosen days.
