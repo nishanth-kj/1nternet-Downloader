@@ -17,7 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  # The vcpkg installed tree is cached below; no binary-cache backend needed.
+  VCPKG_BINARY_SOURCES: "clear"
 
 jobs:
   build-android:
@@ -43,12 +44,9 @@ jobs:
       - name: Install NDK & CMake
         run: sdkmanager "ndk;27.0.12077973" "cmake;3.22.1"
 
-      - name: Export GitHub Actions cache for vcpkg
-        uses: actions/github-script@v9
-        with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+      # ANDROID_HOME is set by setup-android at runtime; derive the NDK path from it once.
+      - name: Export NDK path
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@v11
@@ -65,8 +63,6 @@ jobs:
           key: vcpkg-android-arm64-94a54119-${{ hashFiles('android/vcpkg-triplets/**') }}
 
       - name: Build libcurl for Android (arm64-v8a, API 24)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: |
           ${{ runner.workspace }}/vcpkg/vcpkg install curl:arm64-android --classic \
             --overlay-triplets=${{ github.workspace }}/android/vcpkg-triplets
@@ -75,7 +71,6 @@ jobs:
         working-directory: android
         env:
           VCPKG_ROOT: ${{ runner.workspace }}/vcpkg
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: ./gradlew assembleRelease --build-cache --parallel --stacktrace
 
       - name: Upload Android APK

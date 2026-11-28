@@ -40,28 +40,9 @@ impl std::fmt::Display for ThemeMode {
     }
 }
 
-/// Reads `AppsUseLightTheme` (0 = dark) from the current user's personalization settings.
-#[cfg(windows)]
+/// True when the OS is in dark mode (see `service::platform`).
 pub fn system_prefers_dark() -> bool {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-            "/v",
-            "AppsUseLightTheme",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains("0x0"))
-        .unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-pub fn system_prefers_dark() -> bool {
-    false
+    crate::service::platform::system_prefers_dark()
 }
 
 /// Highlight colour for selection, progress bars, buttons and links.

@@ -46,7 +46,8 @@ jobs:
     name: Build Windows (x64)
     runs-on: windows-latest
     env:
-      VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+      # Bump when the vcpkg commit or triplet changes, to start a fresh libtorrent cache.
+      VCPKG_COMMIT: 94a541197763a4f449a1b91478df48c0584a6256
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -58,29 +59,42 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+          cache-on-failure: true
 
-      - name: Export GitHub Actions cache for vcpkg
-        uses: actions/github-script@v9
+      # libtorrent (with Boost and OpenSSL) takes ~30 min to build, so the installed
+      # tree is cached and vcpkg is skipped entirely on a cache hit.
+      - name: Restore libtorrent from cache
+        id: lt-cache
+        uses: actions/cache/restore@v6
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: core/vcpkg_installed
+          key: libtorrent-${{ runner.os }}-x64-${{ env.VCPKG_COMMIT }}-${{ hashFiles('core/vcpkg.json') }}
 
       - name: Set up vcpkg
+        if: steps.lt-cache.outputs.cache-hit != 'true'
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgDirectory: ${{ runner.workspace }}/vcpkg
-          vcpkgGitCommitId: 94a541197763a4f449a1b91478df48c0584a6256
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
 
       # Only libtorrent is needed (core/vcpkg.json). build.rs reads it from
       # core/vcpkg_installed/x64-windows and copies the runtime DLLs.
       - name: Install libtorrent
+        if: steps.lt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           & "$env:VCPKG_ROOT/vcpkg" install `
             --x-manifest-root=core `
             --x-install-root=core/vcpkg_installed `
             --triplet x64-windows
+
+      # Saved right away, so a later build or test failure doesn't lose it.
+      - name: Save libtorrent to cache
+        if: steps.lt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: core/vcpkg_installed
+          key: ${{ steps.lt-cache.outputs.cache-primary-key }}
 
       - name: Build (release)
         working-directory: core
@@ -104,3 +118,73 @@ jobs:
             core/target/release/torrent-rasterbar.dll
             core/target/release/libssl-3-x64.dll
             core/target/release/libcrypto-3-x64.dll
+
+  build-linux:
+    name: Build Linux (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install libtorrent and build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          cache-on-failure: true
+
+      - name: Build (release)
+        working-directory: core
+        run: cargo build --release --locked
+
+      - name: Test
+        working-directory: core
+        run: cargo test --locked
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1nternet-Downloader-Linux-x64
+          path: core/target/release/1idm
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install libtorrent
+        run: brew install pkg-config libtorrent-rasterbar
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          cache-on-failure: true
+
+      - name: Build (release)
+        working-directory: core
+        run: cargo build --release --locked
+
+      - name: Test
+        working-directory: core
+        run: cargo test --locked
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1nternet-Downloader-macOS-arm64
+          path: core/target/release/1idm

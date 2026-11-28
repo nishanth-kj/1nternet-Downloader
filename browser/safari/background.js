@@ -1,7 +1,7 @@
 // background.js — Internet Downloader Universal Browser Extension
 //
-// Hands links off to the desktop app via the "idr://" custom protocol, which
-// InternetDownloader.exe registers with Windows (see core/scripts/register_protocol.ps1).
+// Hands links off to the desktop app via the "idr://" custom protocol, which the
+// desktop app registers with the OS itself (Windows, macOS, Linux).
 // Opening idr://<percent-encoded-url> in a background tab makes the OS launch (or
 // forward to an already-running) Internet Downloader with that URL, exactly like
 // clicking a magnet: or mailto: link — no native-messaging host install required.

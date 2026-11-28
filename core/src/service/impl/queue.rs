@@ -5,7 +5,8 @@ use crate::model::database::{downloads, segments};
 use crate::model::{DownloadId, DownloadItem, DownloadSnapshot, DownloadStatus};
 use crate::service::queue::QueueService;
 use crate::service::r#impl::download::DownloadTask;
-use crate::config::TorrentSettings;
+use crate::config::{FileExistsAction, TorrentSettings};
+use crate::service::r#impl::download::RateLimiter;
 use crate::service::r#impl::torrent::{TorrentDetails, TorrentManager};
 use crate::service::torrent::TorrentStatus;
 use parking_lot::RwLock;
@@ -21,6 +22,33 @@ struct ManagedTask {
     task: Arc<DownloadTask>,
     #[allow(dead_code)]
     handle: Option<JoinHandle<()>>,
+}
+
+/// Order in which queued downloads start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, serde::Serialize, serde::Deserialize)]
+pub enum Priority {
+    Low,
+    #[default]
+    Normal,
+    High,
+}
+
+impl Priority {
+    pub const ALL: [Priority; 3] = [Priority::High, Priority::Normal, Priority::Low];
+}
+
+impl std::fmt::Display for Priority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Priority::High => "High",
+            Priority::Normal => "Normal",
+            Priority::Low => "Low",
+        })
+    }
+}
+
+fn priorities_path() -> PathBuf {
+    crate::config::Config::app_data_dir().join("priorities.json")
 }
 
 /// MIME type stored in the downloads table to mark a row as a torrent.
@@ -44,6 +72,10 @@ pub struct QueueManager {
     tasks: Arc<RwLock<HashMap<DownloadId, ManagedTask>>>,
     torrents: Arc<RwLock<HashMap<DownloadId, TorrentEntry>>>,
     torrent_settings: Arc<RwLock<TorrentSettings>>,
+    priorities: Arc<RwLock<HashMap<DownloadId, Priority>>>,
+    /// Queued downloads the user asked to start; the queue starts them as slots free up.
+    /// Queued downloads not in this set were added with "Download later" and wait.
+    ready: Arc<RwLock<std::collections::HashSet<DownloadId>>>,
     settings: Arc<RwLock<Settings>>,
     event_tx: broadcast::Sender<DownloadSnapshot>,
 }
@@ -56,13 +88,33 @@ impl QueueManager {
             tasks: Arc::new(RwLock::new(HashMap::new())),
             torrents: Arc::new(RwLock::new(HashMap::new())),
             torrent_settings: Arc::new(RwLock::new(TorrentSettings::load())),
+            ready: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            priorities: Arc::new(RwLock::new(
+                std::fs::read_to_string(priorities_path())
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default(),
+            )),
             settings: Arc::new(RwLock::new(settings)),
             event_tx,
         });
 
+        RateLimiter::set_limit(qm.settings.read().effective_limit_bytes());
         TorrentManager::apply_settings(&qm.torrent_settings.read());
         TorrentManager::set_resume_dir(&crate::config::Config::app_data_dir().join("torrents").join("resume"));
         qm.load_history();
+        {
+            // Queue: start waiting downloads when a slot is free (simultaneous-download limit).
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("download-queue".into())
+                .spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                    let Some(qm) = weak.upgrade() else { break };
+                    qm.fill_free_slots();
+                })
+                .ok();
+        }
         if TorrentManager::available() {
             // Fast-resume: save changed torrents every 30 s so a crash loses little.
             let weak = Arc::downgrade(&qm);
@@ -105,6 +157,7 @@ impl QueueManager {
                 }
                 let dest = PathBuf::from(&item.destination);
                 if let Ok(task) = DownloadTask::new(item.id, item.url, dest, settings.clone()) {
+                    task.restore_state(item.status, item.downloaded_bytes, item.total_bytes);
                     tasks.insert(
                         item.id,
                         ManagedTask {
@@ -143,8 +196,19 @@ impl QueueManager {
             .map(|f| f.trim().to_string())
             .filter(|f| !f.is_empty() && !f.contains(['/', '\\', ':']) && f != "." && f != "..")
             .unwrap_or_else(|| crate::service::network::NetworkClient::extract_filename_from_url(url));
-        let dest_dir = destination.unwrap_or_else(|| PathBuf::from(&settings.download_dir));
-        let full_path = dest_dir.join(&filename);
+        // Options › Save to: a folder per category, else the default folder.
+        let dest_dir = destination.unwrap_or_else(|| {
+            let cat = crate::utils::file_category::FileCategory::from_filename(&filename);
+            settings
+                .category_folders
+                .get(cat.label())
+                .filter(|f| !f.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(&settings.download_dir))
+        });
+        let filename = if settings.add_date_to_names { with_date(&filename) } else { filename };
+        let full_path = self.free_path(dest_dir.join(&filename), settings.if_file_exists);
+        let filename = full_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(filename);
 
         let now = chrono::Utc::now().timestamp();
         let item = DownloadItem {
@@ -154,11 +218,7 @@ impl QueueManager {
             filename: filename.clone(),
             total_bytes: 0,
             downloaded_bytes: 0,
-            status: if auto_start {
-                DownloadStatus::Downloading
-            } else {
-                DownloadStatus::Queued
-            },
+            status: DownloadStatus::Queued,
             mime_type: None,
             checksum: None,
             created_at: now,
@@ -184,9 +244,18 @@ impl QueueManager {
         let event_tx_clone = self.event_tx.clone();
         let conn_clone = Arc::clone(&self.conn);
 
+        let settings_for_scan = Arc::clone(&self.settings);
         crate::service::spawn(async move {
             let mut last_saved = std::time::Instant::now();
+            let mut scanned = false;
             while let Ok(snap) = sub.recv().await {
+                if snap.status == DownloadStatus::Completed && !scanned {
+                    scanned = true;
+                    let av = settings_for_scan.read().antivirus.clone();
+                    if av.enabled && !av.program.trim().is_empty() {
+                        scan_file(&av, &snap.destination);
+                    }
+                }
                 let _ = event_tx_clone.send(snap.clone());
                 let is_terminal = snap.status == DownloadStatus::Completed
                     || snap.status == DownloadStatus::Error
@@ -208,21 +277,14 @@ impl QueueManager {
             }
         });
 
-        let mut handle = None;
+        task.mark_queued();
         if auto_start {
-            let task_clone = Arc::clone(&task);
-            handle = Some(crate::service::spawn(async move {
-                let _ = task_clone.run().await;
-            }));
+            self.ready.write().insert(id);
         }
-
-        self.tasks.write().insert(
-            id,
-            ManagedTask {
-                task,
-                handle,
-            },
-        );
+        self.tasks.write().insert(id, ManagedTask { task, handle: None });
+        if auto_start {
+            self.fill_free_slots();
+        }
 
         Ok(id)
     }
@@ -387,6 +449,112 @@ impl QueueManager {
         self.torrents.read().get(&id).map(|t| t.lt_id)
     }
 
+    /// Number of HTTP downloads currently transferring.
+    fn active_count(&self) -> usize {
+        self.tasks.read().values().filter(|m| m.task.status() == DownloadStatus::Downloading).count()
+    }
+
+    /// Starts queued downloads (highest priority first, then oldest) while slots are free.
+    /// True while the download quota (Options › Connection) is used up.
+    pub fn quota_exceeded(&self) -> bool {
+        let q = self.settings.read().quota.clone();
+        q.enabled
+            && q.megabytes > 0
+            && RateLimiter::bytes_within(std::time::Duration::from_secs(u64::from(q.hours.max(1)) * 3600))
+                >= q.megabytes * 1024 * 1024
+    }
+
+    pub fn fill_free_slots(self: &Arc<Self>) {
+        if self.quota_exceeded() {
+            return; // wait until the quota window frees up
+        }
+        let limit = self.settings.read().max_concurrent_downloads.max(1) as usize;
+        let mut free = limit.saturating_sub(self.active_count());
+        if free == 0 {
+            return;
+        }
+        let mut queued: Vec<(Priority, DownloadId)> = {
+            let pr = self.priorities.read();
+            let ready = self.ready.read();
+            self.tasks
+                .read()
+                .iter()
+                .filter(|(id, m)| m.task.status() == DownloadStatus::Queued && ready.contains(id))
+                .map(|(id, _)| (pr.get(id).copied().unwrap_or_default(), *id))
+                .collect()
+        };
+        queued.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, id) in queued {
+            if free == 0 {
+                break;
+            }
+            self.start_task(id);
+            free -= 1;
+        }
+    }
+
+    /// Runs one HTTP download now (no-op if it's already running).
+    fn start_task(self: &Arc<Self>, id: DownloadId) {
+        self.ready.write().remove(&id);
+        let task = {
+            let tasks = self.tasks.read();
+            let Some(m) = tasks.get(&id) else { return };
+            if m.handle.as_ref().is_some_and(|h| !h.is_finished()) {
+                return;
+            }
+            Arc::clone(&m.task)
+        };
+        task.resume();
+        if let Ok(conn) = self.conn.lock() {
+            let _ = downloads::update_download_status(&conn, id, DownloadStatus::Downloading);
+        }
+        let task_clone = Arc::clone(&task);
+        let handle = crate::service::spawn(async move {
+            let _ = task_clone.run().await;
+        });
+        if let Some(m) = self.tasks.write().get_mut(&id) {
+            m.handle = Some(handle);
+        }
+    }
+
+    /// "name.ext" -> "name (1).ext" until the path is free (when renaming is chosen).
+    fn free_path(&self, path: PathBuf, rule: FileExistsAction) -> PathBuf {
+        if rule == FileExistsAction::Overwrite {
+            return path;
+        }
+        let taken = |p: &PathBuf| {
+            p.exists() || self.tasks.read().values().any(|m| m.task.destination == *p)
+        };
+        if !taken(&path) {
+            return path;
+        }
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let dir = path.parent().map(PathBuf::from).unwrap_or_default();
+        (1..10_000)
+            .map(|n| dir.join(format!("{} ({}){}", stem, n, ext)))
+            .find(|p| !taken(p))
+            .unwrap_or(path)
+    }
+
+    pub fn priority(&self, id: DownloadId) -> Priority {
+        self.priorities.read().get(&id).copied().unwrap_or_default()
+    }
+
+    pub fn set_priority(&self, id: DownloadId, priority: Priority) {
+        {
+            let mut p = self.priorities.write();
+            if priority == Priority::Normal {
+                p.remove(&id);
+            } else {
+                p.insert(id, priority);
+            }
+        }
+        if let Ok(json) = serde_json::to_string(&*self.priorities.read()) {
+            let _ = std::fs::write(priorities_path(), json);
+        }
+    }
+
     /// Stops seeding when the user's limits are reached (or right away if seeding is off).
     fn enforce_seeding_limits(&self, lt_id: i32, just_finished: bool) {
         let ts = self.torrent_settings.read().clone();
@@ -476,6 +644,7 @@ impl QueueManager {
     /// Applies new settings to downloads added from now on (running tasks keep theirs).
     pub fn update_settings(&self, mut settings: Settings) {
         settings.normalize();
+        RateLimiter::set_limit(settings.effective_limit_bytes());
         *self.settings.write() = settings;
     }
 
@@ -545,19 +714,16 @@ impl QueueService for QueueManager {
         }
         let task_opt = self.tasks.read().get(&id).map(|m| Arc::clone(&m.task));
         if let Some(task) = task_opt {
-            task.resume();
+            if matches!(task.status(), DownloadStatus::Downloading | DownloadStatus::Completed) {
+                return;
+            }
+            // Through the queue, so the simultaneous-download limit holds.
+            task.mark_queued();
+            self.ready.write().insert(id);
             if let Ok(conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&conn, id, DownloadStatus::Downloading);
+                let _ = downloads::update_download_status(&conn, id, DownloadStatus::Queued);
             }
-
-            let task_clone = Arc::clone(&task);
-            let handle = crate::service::spawn(async move {
-                let _ = task_clone.run().await;
-            });
-
-            if let Some(m) = self.tasks.write().get_mut(&id) {
-                m.handle = Some(handle);
-            }
+            self.fill_free_slots();
         }
     }
 
@@ -641,4 +807,65 @@ fn torrent_display_name(source: &str, original: &str) -> String {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Torrent".to_string())
+}
+
+/// "report.pdf" -> "report 2026-11-28.pdf".
+fn with_date(name: &str) -> String {
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{} {}.{}", stem, date, ext),
+        _ => format!("{} {}", name, date),
+    }
+}
+
+/// Runs the configured virus scanner on a finished file (detached; result goes to the log).
+fn scan_file(av: &crate::config::AntivirusSettings, file: &str) {
+    let args: Vec<String> = split_args(&av.arguments).into_iter().map(|a| a.replace("%f", file)).collect();
+    let program = av.program.trim().to_string();
+    let file = file.to_string();
+    std::thread::spawn(move || {
+        let mut cmd = std::process::Command::new(&program);
+        cmd.args(&args);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // no console window
+        }
+        match cmd.output() {
+            Ok(out) if out.status.success() => info!("Virus scan passed: {}", file),
+            Ok(out) => tracing::warn!("Virus scan reported a problem ({}): {}", out.status, file),
+            Err(e) => tracing::warn!("Couldn't run the virus scanner {}: {}", program, e),
+        }
+    });
+}
+
+/// Splits a command line on spaces, keeping "quoted parts" together.
+fn split_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in s.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+#[cfg(test)]
+mod arg_tests {
+    #[test]
+    fn splits_quoted_args() {
+        assert_eq!(super::split_args(r#"-Scan -File "%f""#), vec!["-Scan", "-File", "%f"]);
+        assert_eq!(super::split_args(r#""a b" c"#), vec!["a b", "c"]);
+    }
 }

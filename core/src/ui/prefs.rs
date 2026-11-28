@@ -22,10 +22,11 @@ pub enum Column {
     Added,
     SavePath,
     Url,
+    Priority,
 }
 
 impl Column {
-    pub const ALL: [Column; 13] = [
+    pub const ALL: [Column; 14] = [
         Column::FileName,
         Column::Type,
         Column::Size,
@@ -39,6 +40,7 @@ impl Column {
         Column::Added,
         Column::SavePath,
         Column::Url,
+        Column::Priority,
     ];
 
     pub fn label(self) -> &'static str {
@@ -56,6 +58,7 @@ impl Column {
             Column::Added => "Added",
             Column::SavePath => "Save To",
             Column::Url => "URL",
+            Column::Priority => "Priority",
         }
     }
 
@@ -74,6 +77,7 @@ impl Column {
             Column::Added => Length::Fixed(118.0),
             Column::SavePath => Length::FillPortion(3),
             Column::Url => Length::FillPortion(4),
+            Column::Priority => Length::Fixed(70.0),
         }
     }
 

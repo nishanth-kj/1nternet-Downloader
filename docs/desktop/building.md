@@ -1,68 +1,85 @@
 # Building and running the desktop app
 
+The desktop app builds on **Windows, macOS and Linux** from the same code in `core/`.
+
 ## Requirements
 
-- Rust (stable, MSVC toolchain) and Visual Studio with the C++ workload. The C++
-  compiler builds the libtorrent bridge and `app.rc` (the exe icon).
-- For torrent support: libtorrent from vcpkg in `core/vcpkg_installed/x64-windows`,
-  or another vcpkg install tree named by `IDR_VCPKG_INSTALLED`. Without it the app
-  still builds and torrent adds report "torrent support isn't included in this build".
-  `cargo build` prints a warning when this happens.
+All systems: Rust (stable) and a C/C++ compiler (it builds `c/fast_ops.c` and the C++
+libtorrent bridge in `cpp/`).
 
-To create the vcpkg tree once, run `./scripts/build.ps1 -InstallDeps` in `core/` (it runs
-`vcpkg install` with `core/vcpkg.json`, which lists only libtorrent).
+Torrent support needs **libtorrent-rasterbar 2.x**:
+
+| OS | Install | Found by |
+| --- | --- | --- |
+| Windows | `vcpkg install --x-manifest-root=. --x-install-root=vcpkg_installed --triplet x64-windows` in `core/` (Visual Studio C++ workload) | `build.rs` reads `core/vcpkg_installed/x64-windows` (or `IDR_VCPKG_INSTALLED`) |
+| macOS | `brew install pkg-config libtorrent-rasterbar` | pkg-config |
+| Linux (Debian/Ubuntu) | `sudo apt install pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev` | pkg-config |
+
+Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
+report "torrent support isn't included in this build".
 
 ## Commands
 
-Run everything from `core/`.
+Run from `core/`:
 
-```powershell
+```sh
 cargo run                  # debug build, then start the app
-cargo build --release      # target\release\1idm.exe
+cargo build --release      # target/release/1idm(.exe)
 cargo test                 # unit tests (src/) and the suite in tests/
 cargo check                # type-check without linking (works while the app is running)
 ```
 
-`build.rs` does three things besides compiling Rust:
+`build.rs` also:
 
 1. Compiles `c/fast_ops.c`.
-2. Compiles the C++ libtorrent bridge in `cpp/` and copies `torrent-rasterbar.dll`,
+2. Compiles the C++ libtorrent bridge. On Windows it copies `torrent-rasterbar.dll`,
    `libssl-3-x64.dll` and `libcrypto-3-x64.dll` next to the exe.
-3. Embeds `assets/icons/app.ico` through `app.rc`.
+3. On Windows, embeds `assets/icons/app.ico` through `app.rc`.
 
-The version comes from the root `.version` file.
+The version comes from the root `.version` file. Release builds on Windows open no
+console window; debug builds keep it for logs.
 
-## Registering `idr://` (once per machine)
+## `idr://` links and start at login
 
-```powershell
-./scripts/register_protocol.ps1                                   # release build
-./scripts/register_protocol.ps1 -ExePath target\debug\1idm.exe   # debug build
-```
+There are no setup scripts. The app does this itself (`src/service/impl/platform.rs`):
+
+- **`idr://` links** (from the browser extension) are registered at startup if missing:
+  Windows under `HKCU\Software\Classes\idr`; Linux with a `.desktop` file and `xdg-mime`.
+  On macOS the URL scheme comes from the app bundle's `Info.plist` (see
+  `core/packaging/macos/Info.plist`).
+- **Start at login** (Options › General): Windows `Run` key, macOS LaunchAgent, Linux
+  `~/.config/autostart`.
 
 ## Where the app keeps its data
 
-`%APPDATA%\InternetDownloader\`:
+| OS | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\InternetDownloader\` |
+| macOS | `~/Library/Application Support/com.InternetDownloader.InternetDownloader/` |
+| Linux | `~/.local/share/internetdownloader/` |
+
+If `APPDATA` is set, it wins on every OS (useful for tests).
 
 | File | Contents |
 | --- | --- |
 | `settings.json` | Engine settings (download folder, connections, retries, speed limit) |
-| `ui.json` | Window preferences (columns, sort, theme, colour, panes, dialogs) |
+| `ui.json` | Window preferences (columns, sort, theme, colour, panes, dialogs, tray) |
+| `torrent.json` | Torrent options |
 | `downloads.db` | Download list (SQLite) |
-| `torrents\` | `.torrent` files fetched from http(s) links |
-| `logs\idr.log` | Log |
+| `torrents/` | Fetched `.torrent` files and fast-resume data |
+| `logs/idr.log` | Log |
 
 Delete the folder to reset the app. Never keep runtime data in the repository.
 
 ## Trying changes without touching your own downloads
 
-The app reads `APPDATA`, so a scratch folder keeps tests separate:
+Point `APPDATA` at a scratch folder:
 
-```powershell
-$env:APPDATA = "$env:TEMP\idm-test"
-mkdir "$env:APPDATA\InternetDownloader" -Force
-# optional: write settings.json with downloadDir pointing at a scratch folder
-cargo run
+```sh
+APPDATA=/tmp/idm-test cargo run               # macOS / Linux
+$env:APPDATA = "$env:TEMP\idm-test"; cargo run  # Windows PowerShell
 ```
 
-Close any other running copy first. If one is already running, the new launch hands
-its URL to that copy, using your real data, and exits.
+Close any other running copy first. Only one copy runs at a time; a second launch
+hands its URL to the running one (named pipe on Windows, Unix socket on macOS/Linux)
+and exits.

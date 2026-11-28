@@ -5,7 +5,7 @@ that are built separately and share no code.
 
 | Folder | Product | Stack |
 | --- | --- | --- |
-| `core/` | Windows desktop app | Rust, Iced (UI), Tokio, reqwest, SQLite (rusqlite), libtorrent through a C++ bridge |
+| `core/` | Desktop app for Windows, macOS and Linux | Rust, Iced (UI), Tokio, reqwest, SQLite (rusqlite), libtorrent through a C++ bridge |
 | `android/` | Android app | Java UI, C++ HTTP engine over JNI (libcurl), libtorrent4j |
 | `browser/` | Browser extension (Chrome, Edge, Brave, Opera, Firefox, Safari) | Manifest V3, plain JavaScript, no build step |
 | `site/` | Website on GitHub Pages | Next.js, React, Tailwind |
@@ -13,23 +13,23 @@ that are built separately and share no code.
 ## How they connect
 
 ```text
-Browser extension ──idr://<url>──► Windows ──► 1idm.exe (new or already running)
-                                              │
-                    second instance ──named pipe──► running instance adds the download
+Browser extension ──idr://<url>──► OS ──► 1idm (new or already running)
+                                         │
+        second instance ──named pipe / Unix socket──► running instance adds the download
 ```
 
 - The extension never downloads anything itself. It opens `idr://<encoded url>`, and
-  Windows starts `1idm.exe` with that argument (registered by
-  `core/scripts/register_protocol.ps1`).
-- Only one desktop instance runs. A second launch forwards its URL to the first over
-  a named pipe and exits.
+  the OS starts `1idm` with that argument. The app registers `idr://` itself (see
+  [building](desktop/building.md)).
+- Only one desktop instance runs. A second launch forwards its URL to the first
+  (named pipe on Windows, Unix socket on macOS/Linux) and exits.
 - The Android app is standalone. It doesn't talk to the desktop app or the extension.
 
 ## Platform support
 
 | Product | Target | Notes |
 | --- | --- | --- |
-| Desktop | Windows 10/11 x64 | Torrents need libtorrent from vcpkg at build time |
+| Desktop | Windows 10/11 x64, macOS 11+, Linux (x64) | Torrents need libtorrent at build time; tray icon on Windows and macOS only |
 | Android | arm64-v8a, Android 7.0+ (API 24) | Other ABIs aren't built |
 | Extension | Chromium browsers, Firefox 115+, Safari (packaged with Xcode) | Needs the desktop app and the `idr://` handler |
 | Website | Static export | No backend; it links to release files |

@@ -23,11 +23,11 @@ impl IpcService for WindowsIpcService {
     }
 
     fn another_instance_is_running(&self) -> bool {
-        windows::another_instance_is_running()
+        single_instance::another_instance_is_running()
     }
 
     fn send_url_to_running_instance(&self, url: &str) -> bool {
-        windows::send_url_to_running_instance(url)
+        single_instance::send_url_to_running_instance(url)
     }
 }
 
@@ -133,11 +133,89 @@ pub mod windows {
     }
 }
 
-#[cfg(not(windows))]
-pub mod windows {
-    pub fn another_instance_is_running() -> bool { false }
-    pub fn send_url_to_running_instance(_url: &str) -> bool { false }
-    pub fn start_server<F>(_callback: F) where F: Fn(String) + Send + Sync + 'static {}
+/// macOS and Linux: a Unix socket in the user's runtime folder. A second launch that can
+/// connect hands its URL over and exits; the first instance owns (and recreates) the socket.
+#[cfg(unix)]
+pub mod unix {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
+
+    fn socket_path() -> PathBuf {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
+        dir.join(format!("1nternet-downloader-{}.sock", user))
+    }
+
+    pub fn another_instance_is_running() -> bool {
+        UnixStream::connect(socket_path()).is_ok()
+    }
+
+    pub fn send_url_to_running_instance(url: &str) -> bool {
+        for _ in 0..IPC_RETRY_COUNT {
+            if let Ok(mut s) = UnixStream::connect(socket_path()) {
+                return s.write_all(url.as_bytes()).is_ok();
+            }
+            std::thread::sleep(IPC_RETRY_DELAY);
+        }
+        false
+    }
+
+    pub fn start_server<F>(callback: F)
+    where
+        F: Fn(String) + Send + Sync + 'static,
+    {
+        let path = socket_path();
+        // A leftover socket from a crashed run would block bind().
+        let _ = std::fs::remove_file(&path);
+        let listener = match UnixListener::bind(&path) {
+            Ok(l) => l,
+            Err(e) => {
+                error!("Couldn't open the single-instance socket {}: {}", path.display(), e);
+                return;
+            }
+        };
+        info!("IPC socket listening at {}", path.display());
+        std::thread::Builder::new()
+            .name("ipc-socket".into())
+            .spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut buf = Vec::with_capacity(IPC_BUFFER_SIZE);
+                    let mut limited = stream.take((IPC_BUFFER_SIZE * 64) as u64);
+                    if limited.read_to_end(&mut buf).is_ok() {
+                        let url = String::from_utf8_lossy(&buf).trim().to_string();
+                        if !url.is_empty() {
+                            info!("IPC socket received URL: {}", url);
+                            callback(url);
+                        }
+                    }
+                }
+            })
+            .ok();
+    }
 }
 
-pub use windows::*;
+/// Other targets: no single-instance support.
+#[cfg(not(any(windows, unix)))]
+pub mod other {
+    pub fn another_instance_is_running() -> bool {
+        false
+    }
+    pub fn send_url_to_running_instance(_url: &str) -> bool {
+        false
+    }
+    pub fn start_server<F>(_callback: F)
+    where
+        F: Fn(String) + Send + Sync + 'static,
+    {
+    }
+}
+
+/// The single-instance lock and URL handoff for the current OS.
+#[cfg(windows)]
+pub use windows as single_instance;
+#[cfg(unix)]
+pub use unix as single_instance;
+#[cfg(not(any(windows, unix)))]
+pub use other as single_instance;

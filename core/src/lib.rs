@@ -18,7 +18,7 @@ pub use model::{
     SegmentItem, TorrentItem, UpdateSettingsRequest,
 };
 pub use service::{
-    decode_idr_url, fast_crc32, fast_is_all_zero, get_runtime, spawn, windows,
+    decode_idr_url, fast_crc32, fast_is_all_zero, get_runtime, platform, single_instance, spawn,
     DownloadService, DownloadTask, DynamicScheduler, NetworkClient, NetworkService,
     QueueCommand, QueueManager, QueueService, RemoteCapabilities, SpeedMeter,
     TorrentManager, TorrentService, TorrentSnapshot, TorrentStatus, TorrentTask,
