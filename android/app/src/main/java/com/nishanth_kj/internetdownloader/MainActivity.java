@@ -141,6 +141,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
         findViewById(R.id.menuClearCompleted).setOnClickListener(v -> { closeMenu(); clearCompleted(); });
         findViewById(R.id.menuAbout).setOnClickListener(v -> { closeMenu(); showAbout(); });
+        findViewById(R.id.menuSettings).setOnClickListener(v -> {
+            closeMenu();
+            startActivity(new Intent(this, SettingsActivity.class));
+        });
 
         tabDownloads.setOnClickListener(v -> showDownloadsTab());
         tabBrowser.setOnClickListener(v -> showBrowserTab());
@@ -304,6 +308,15 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     // prompting the user for a save path.
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            String shared = firstLink(intent.getStringExtra(Intent.EXTRA_TEXT));
+            if (shared == null) {
+                Toast.makeText(this, "No link found in what was shared", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            startDownloadFromUrl(shared);
+            return;
+        }
         Uri data = intent.getData();
         if (data == null) return;
 
@@ -329,12 +342,17 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void startDownloadFromUrl(String url) {
-        startDownloadFromUrl(url, 4);
+        startDownloadFromUrl(url, new AppSettings(this).connections());
     }
 
     private void startDownloadFromUrl(String url, int threads) {
         File destFolder = getExternalFilesDir(null);
         if (destFolder == null) return;
+        AppSettings settings = new AppSettings(this);
+        if (settings.wifiOnly() && AppSettings.onMobileData(this)) {
+            Toast.makeText(this, "Wi-Fi only is on (Settings): connect to Wi-Fi to download", Toast.LENGTH_LONG).show();
+            return;
+        }
 
         if (TorrentEngine.isTorrentSource(url)) {
             int id = TorrentEngine.get().add(url, destFolder);
@@ -349,7 +367,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             if (filename == null || filename.isEmpty()) {
                 filename = "download_" + System.currentTimeMillis();
             }
-            String destPath = new File(destFolder, filename).getAbsolutePath();
+            File target = new File(destFolder, filename);
+            if (settings.renameDuplicates()) target = freeName(target);
+            filename = target.getName();
+            String destPath = target.getAbsolutePath();
             nativeStartDownload(url, destPath, threads);
             store.upsert(url, destPath, filename, threads, false, 1);
             Toast.makeText(this, "Download added", Toast.LENGTH_SHORT).show();
@@ -363,6 +384,50 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     protected void onResume() {
         super.onResume();
         updateHandler.post(updateRunnable);
+        // Android only lets the app read the clipboard once it has focus.
+        getWindow().getDecorView().post(this::offerCopiedLink);
+    }
+
+    private String lastOfferedLink;
+
+    /** Asks to download a link that was copied before opening the app (Settings). */
+    private void offerCopiedLink() {
+        if (!new AppSettings(this).catchClipboard()) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) return;
+        CharSequence text = cm.getPrimaryClip().getItemAt(0).getText();
+        String link = firstLink(text == null ? null : text.toString());
+        if (link == null || link.equals(lastOfferedLink)) return;
+        lastOfferedLink = link;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Download copied link?")
+                .setMessage(link)
+                .setPositiveButton("Download", (d, w) -> startDownloadFromUrl(link))
+                .setNegativeButton("No", null)
+                .show();
+    }
+
+    /** First http(s) or magnet link in a piece of text, or null. */
+    static String firstLink(String text) {
+        if (text == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(https?://\\S+|magnet:\\?\\S+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(text);
+        return m.find() ? m.group(1).replaceAll("[)\\].,;!?\"']+$", "") : null;
+    }
+
+    /** "name.ext" -> "name (1).ext" until the file doesn't exist. */
+    static File freeName(File f) {
+        if (!f.exists()) return f;
+        String name = f.getName();
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int n = 1; n < 10000; n++) {
+            File c = new File(f.getParentFile(), stem + " (" + n + ")" + ext);
+            if (!c.exists()) return c;
+        }
+        return f;
     }
 
     @Override
