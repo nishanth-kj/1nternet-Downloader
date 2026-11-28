@@ -47,6 +47,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 diesel = { version = "2.4.0", features = ["sqlite"] }
 
+# Native open-file dialog (Add torrent); xdg-portal on Linux, no GTK needed.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 # Site-login and proxy passwords go to the OS keychain, never to settings files.
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 

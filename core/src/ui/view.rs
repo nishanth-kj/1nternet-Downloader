@@ -24,6 +24,9 @@ pub(super) fn menu_title_width(label: &str) -> f32 {
     label.chars().count() as f32 * 7.0 + 22.0
 }
 const MENU_BAR_HEIGHT: f32 = 22.0;
+/// Height of the toolbar row (button column + padding), for popups placed under it.
+const TOOLBAR_HEIGHT: f32 = 54.0;
+const TORRENT_DROPDOWN_W: f32 = 16.0;
 const ROW_HEIGHT: f32 = 22.0;
 
 // ---- shared style helpers ---------------------------------------------------------------
@@ -193,6 +196,19 @@ impl IcedApp {
                 container(opaque(self.view_menu_popup(self.menu_entries(kind))))
                     .padding(Padding { top: MENU_BAR_HEIGHT, left, ..Padding::ZERO }),
             );
+        } else if self.torrent_dropdown {
+            // Under the Torrent toolbar button: toolbar padding + two 68 px buttons.
+            let left = 8.0 + 2.0 * (68.0 + 2.0);
+            layers = layers.push(self.click_away());
+            layers = layers.push(
+                container(opaque(self.view_menu_popup(vec![
+                    MenuEntry::Item { label: "Open .torrent file…".into(), shortcut: String::new(), msg: Some(Message::AddTorrentFile), checked: None },
+                    MenuEntry::Item { label: "Add magnet link…".into(), shortcut: String::new(), msg: Some(Message::OpenAddMagnet), checked: None },
+                    MenuEntry::Separator,
+                    MenuEntry::Item { label: "Create torrent…".into(), shortcut: String::new(), msg: Some(Message::OpenCreateTorrent), checked: None },
+                ])))
+                .padding(Padding { top: MENU_BAR_HEIGHT + TOOLBAR_HEIGHT, left, ..Padding::ZERO }),
+            );
         } else if let Some(pos) = self.context_menu {
             layers = layers.push(self.click_away());
             layers = layers.push(
@@ -276,6 +292,13 @@ impl IcedApp {
         let bar = row![
             tool("\u{E710}", "Add URL", "Add a new download (Ctrl+N)", Some(Message::OpenAddDialog), p.accent),
             tool("\u{E8FD}", "Batch", "Add many links at once (Ctrl+B)", Some(Message::OpenBatchDialog), p.accent),
+            tool("\u{E8AB}", "Torrent", "Open a .torrent file", Some(Message::AddTorrentFile), p.accent),
+            // ▾: more torrent actions (magnet link, create a torrent).
+            button(container(icon("\u{E70D}", 9.0, p.text)).center_y(Length::Fixed(38.0)))
+                .width(Length::Fixed(TORRENT_DROPDOWN_W))
+                .padding([4, 1])
+                .on_press(Message::ToggleTorrentDropdown)
+                .style(flat_button(p, self.torrent_dropdown)),
             sep(),
             tool("\u{E768}", "Resume", "Start or resume the selected downloads (Ctrl+R)", can_resume.then_some(Message::ResumeSelected), p.success),
             tool("\u{E769}", "Pause", "Pause the selected downloads (Ctrl+P)", can_pause.then_some(Message::PauseSelected), p.warning),
@@ -740,6 +763,8 @@ impl IcedApp {
                 Separator,
                 Heading("Speed mode".into()),
                 ];
+                v.insert(3, item("Scheduler…", "", Some(Message::OpenScheduler)));
+                v.insert(4, Separator);
                 for m in crate::config::SpeedMode::ALL {
                     v.push(Item {
                         label: if m == crate::config::SpeedMode::Custom {
