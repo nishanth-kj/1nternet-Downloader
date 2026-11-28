@@ -98,6 +98,8 @@ public final class AppSettings {
 
     public boolean torrentKeepSeeding() {
         return prefs.getBoolean(T_KEEP_SEEDING, true);
+    }
+
     /** Built-in browser: block well-known ad and tracking domains. */
     public boolean blockAds() {
         return prefs.getBoolean(BLOCK_ADS, true);
