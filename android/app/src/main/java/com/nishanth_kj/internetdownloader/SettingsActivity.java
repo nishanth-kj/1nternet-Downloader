@@ -1,0 +1,96 @@
+package com.nishanth_kj.internetdownloader;
+
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.Slider;
+
+/** Settings screen, built in code (one switch or slider per setting). */
+public class SettingsActivity extends AppCompatActivity {
+    private AppSettings settings;
+    private LinearLayout list;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setTitle("Settings");
+        settings = new AppSettings(this);
+
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        list.setPadding(pad, pad, pad, pad);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        setContentView(scroll);
+
+        // The app theme has no action bar, so the title is part of the page.
+        TextView title = new TextView(this);
+        title.setText("Settings");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        list.addView(title);
+
+        heading("Downloads");
+        TextView connLabel = label("Connections per download: " + settings.connections());
+        Slider conn = new Slider(this);
+        conn.setValueFrom(1);
+        conn.setValueTo(16);
+        conn.setStepSize(1);
+        conn.setValue(settings.connections());
+        conn.addOnChangeListener((s, value, fromUser) -> {
+            settings.raw().edit().putInt(AppSettings.CONNECTIONS, (int) value).apply();
+            connLabel.setText("Connections per download: " + (int) value);
+        });
+        list.addView(conn);
+        toggle(AppSettings.RENAME_DUPLICATES, "Save with a new name if the file exists",
+                "Otherwise the old file is replaced", settings.renameDuplicates());
+
+        heading("Network");
+        toggle(AppSettings.WIFI_ONLY, "Download on Wi-Fi only",
+                "New downloads won't start on mobile data", settings.wifiOnly());
+
+        heading("Adding downloads");
+        toggle(AppSettings.CATCH_CLIPBOARD, "Offer copied links",
+                "When you open the app with a link copied, ask to download it", settings.catchClipboard());
+
+        heading("Notifications");
+        toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
+                "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());
+        toggle(AppSettings.NOTIFY_FINISHED, "Notify when a download finishes", "", settings.notifyFinished());
+    }
+
+    private void heading(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setPadding(0, dp(18), 0, dp(6));
+        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        list.addView(t);
+    }
+
+    private TextView label(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        list.addView(t);
+        return t;
+    }
+
+    private void toggle(String key, String title, String hint, boolean value) {
+        MaterialSwitch sw = new MaterialSwitch(this);
+        sw.setText(hint.isEmpty() ? title : title + "\n" + hint);
+        sw.setChecked(value);
+        sw.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sw.setOnCheckedChangeListener((b, on) -> settings.raw().edit().putBoolean(key, on).apply());
+        list.addView(sw);
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+}
