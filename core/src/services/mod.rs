@@ -40,6 +40,7 @@ pub mod rate_limiter_service;
 pub mod scheduler_service;
 pub mod secret_service;
 pub mod speed_meter_service;
+pub mod stats_service;
 pub mod torrent_service;
 
 pub use download_service::*;
@@ -52,6 +53,7 @@ pub use rate_limiter_service::*;
 pub use scheduler_service::*;
 pub use secret_service::*;
 pub use speed_meter_service::*;
+pub use stats_service::*;
 pub use torrent_service::*;
 
 // -----------------------------------------------------------------------------

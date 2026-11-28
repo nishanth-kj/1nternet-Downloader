@@ -33,6 +33,7 @@ impl IcedApp {
             Dialog::TorrentDetails(id) => self.dialog_torrent_details(*id),
             Dialog::CreateTorrent => self.dialog_create_torrent(),
             Dialog::About => self.dialog_about(),
+            Dialog::Statistics => self.dialog_statistics(),
         }
     }
 
@@ -643,6 +644,21 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             text("%f is replaced with the file's path. The default is Microsoft Defender on Windows.").size(10.5).color(p.muted),
+            horizontal_rule(1),
+            text("Run a program when a download finishes").size(11.5).color(p.muted),
+            row![
+                text("Program").size(12).width(Length::Fixed(120.0)),
+                text_input("none", &o.run_on_finish).on_input(Message::OptRunOnFinish).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Arguments").size(12).width(Length::Fixed(120.0)),
+                text_input("\"%f\"", &o.run_on_finish_args).on_input(Message::OptRunOnFinishArgs).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("%f = file path, %n = file name, %u = address. Also runs for finished torrents.").size(10.5).color(p.muted),
         ]
         .spacing(10)
         .into()
@@ -990,6 +1006,46 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
+    }
+
+    fn dialog_statistics(&self) -> Element<'_, Message> {
+        use crate::services::{StatsServiceImpl, StatsServiceTrait};
+        let p = self.palette;
+        let st = StatsServiceImpl::global();
+        let (mut t_down, mut t_up, mut t_count) = (0u64, 0u64, 0usize);
+        for d in self.downloads.iter().filter(|d| d.is_torrent) {
+            if let Some(x) = self.queue_manager.torrent_details(d.id) {
+                t_down += x.extra.all_time_download;
+                t_up += x.extra.all_time_upload;
+                t_count += 1;
+            }
+        }
+        let count = |s: crate::constants::DownloadStatus| self.downloads.iter().filter(|d| d.status == s).count();
+        let kv = |k: &'static str, v: String| {
+            row![text(k).size(12).color(p.muted).width(Length::Fixed(220.0)), text(v).size(12)].spacing(8)
+        };
+        let body = column![
+            text("This session").size(12.5),
+            kv("Downloaded (web)", format::bytes(st.session_bytes())),
+            kv("Downloads finished", st.session_completed().to_string()),
+            horizontal_rule(1),
+            text("All time").size(12.5),
+            kv("Downloaded (web)", format::bytes(st.all_time_bytes())),
+            kv("Downloads finished", st.all_time_completed().to_string()),
+            horizontal_rule(1),
+            text(format!("Torrents in the list ({})", t_count)).size(12.5),
+            kv("Downloaded", format::bytes(t_down)),
+            kv("Uploaded", format::bytes(t_up)),
+            kv("Share ratio", if t_down == 0 { "–".into() } else { format!("{:.2}", t_up as f64 / t_down as f64) }),
+            horizontal_rule(1),
+            text("The list now").size(12.5),
+            kv("Downloading / waiting", format!("{} / {}", count(crate::constants::DownloadStatus::Downloading), count(crate::constants::DownloadStatus::Queued))),
+            kv("Paused / failed", format!("{} / {}", count(crate::constants::DownloadStatus::Paused), count(crate::constants::DownloadStatus::Error))),
+            kv("Finished", count(crate::constants::DownloadStatus::Completed).to_string()),
+        ]
+        .spacing(5);
+        let footer = row![horizontal_space(), button(text("Close").size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p))];
+        self.dialog_frame_icon("\u{E9D2}", "Statistics".into(), 460.0, body.into(), footer.into())
     }
 
     fn dialog_about(&self) -> Element<'_, Message> {

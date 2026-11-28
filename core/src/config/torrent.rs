@@ -82,6 +82,8 @@ pub struct TorrentSettings {
     pub proxy_peers: bool,
     /// IP filter file (.dat or .p2p); empty = no filter.
     pub ip_filter_file: String,
+    /// .torrent files dropped here are added automatically; empty = off.
+    pub watch_folder: String,
 }
 
 impl Default for TorrentSettings {
@@ -117,6 +119,7 @@ impl Default for TorrentSettings {
             proxy_user: String::new(),
             proxy_peers: true,
             ip_filter_file: String::new(),
+            watch_folder: String::new(),
         }
     }
 }

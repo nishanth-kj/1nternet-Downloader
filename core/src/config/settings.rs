@@ -66,6 +66,10 @@ pub struct AutomationSettings {
     pub move_finished_to: String,
     /// Remove finished downloads from the list after this many days (files are kept); 0 = never.
     pub remove_finished_after_days: u32,
+    /// Program to run when a download finishes; empty = none.
+    pub run_on_finish: String,
+    /// Its arguments: %f = file path, %n = file name, %u = address.
+    pub run_on_finish_args: String,
 }
 
 /// Start and stop downloads at set times on chosen days.
