@@ -2,7 +2,8 @@ name: Build Windows App
 
 on:
   push:
-    branches: [main, master, "sprint_*", "feat/**"]
+    # Feature branches are built by their pull request; building them on push too doubled every run.
+    branches: [main, master, "sprint_*"]
     paths:
       - "core/**"
       - "browser/**"
@@ -68,7 +69,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: core/vcpkg_installed
-          key: libtorrent-${{ runner.os }}-x64-${{ env.VCPKG_COMMIT }}-${{ hashFiles('core/vcpkg.json') }}
+          key: libtorrent-${{ runner.os }}-x64-${{ env.VCPKG_COMMIT }}-${{ hashFiles('core/vcpkg.json', 'core/vcpkg-triplets/**') }}
 
       - name: Set up vcpkg
         if: steps.lt-cache.outputs.cache-hit != 'true'
@@ -86,6 +87,7 @@ jobs:
           & "$env:VCPKG_ROOT/vcpkg" install `
             --x-manifest-root=core `
             --x-install-root=core/vcpkg_installed `
+            --overlay-triplets=core/vcpkg-triplets `
             --triplet x64-windows
 
       # Saved right away, so a later build or test failure doesn't lose it.
