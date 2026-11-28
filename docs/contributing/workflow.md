@@ -2,7 +2,8 @@
 
 ## Versions
 
-The root `.version` file is the single source of truth (`VERSION=<major>.<minor>.<patch>`).
+The root `.version` file is the single source of truth. It holds only the version number
+(`<major>.<minor>.<patch>`, e.g. `0.1.0`).
 The major number is also the sprint number: `0.1.0` is sprint 0. The desktop build reads
 it in `core/build.rs` and warns if `core/Cargo.toml` disagrees.
 
