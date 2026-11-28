@@ -80,6 +80,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private boolean restoring;
     private final ActivityResultLauncher<String[]> torrentPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onTorrentPicked);
+    private final ActivityResultLauncher<String> backupSaver =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), this::writeBackup);
+    private final ActivityResultLauncher<String[]> backupPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::readBackup);
 
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private final Runnable updateRunnable = new Runnable() {
@@ -141,6 +145,14 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
         findViewById(R.id.menuClearCompleted).setOnClickListener(v -> { closeMenu(); clearCompleted(); });
         findViewById(R.id.menuAbout).setOnClickListener(v -> { closeMenu(); showAbout(); });
+        findViewById(R.id.menuBackup).setOnClickListener(v -> {
+            closeMenu();
+            backupSaver.launch("1idm-backup.json");
+        });
+        findViewById(R.id.menuRestore).setOnClickListener(v -> {
+            closeMenu();
+            backupPicker.launch(new String[]{"application/json", "text/plain", "*/*"});
+        });
         findViewById(R.id.menuSettings).setOnClickListener(v -> {
             closeMenu();
             startActivity(new Intent(this, SettingsActivity.class));
@@ -195,6 +207,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
 
         restorePersistedDownloads();
+        removeOldFinished();
         handleIncomingIntent(getIntent());
     }
 
@@ -821,6 +834,95 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return out;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** Settings › Finished downloads: drop list entries finished more than N days ago. */
+    private void removeOldFinished() {
+        int days = new AppSettings(this).removeAfterDays();
+        if (days <= 0) return;
+        long cutoff = System.currentTimeMillis() - days * 86_400_000L;
+        for (DownloadStore.Record r : store.loadAll()) {
+            if (r.status != 3 || r.finishedAt <= 0 || r.finishedAt >= cutoff) continue;
+            if (r.torrent) {
+                for (TorrentEngine.Snapshot snap : TorrentEngine.get().snapshots()) {
+                    if (r.url.equals(snap.source)) TorrentEngine.get().remove(snap.id);
+                }
+            }
+            store.delete(r.url); // the file itself is kept
+        }
+    }
+
+    /** Settings (all keys) and the download list as one JSON file. */
+    private void writeBackup(Uri uri) {
+        if (uri == null) return;
+        try {
+            JSONObject root = new JSONObject();
+            JSONObject prefs = new JSONObject();
+            for (java.util.Map.Entry<String, ?> e : new AppSettings(this).raw().getAll().entrySet()) {
+                prefs.put(e.getKey(), e.getValue());
+            }
+            root.put("settings", prefs);
+            JSONArray list = new JSONArray();
+            for (DownloadStore.Record r : store.loadAll()) {
+                JSONObject o = new JSONObject();
+                o.put("url", r.url);
+                o.put("filename", r.filename);
+                o.put("status", r.status);
+                o.put("torrent", r.torrent);
+                list.put(o);
+            }
+            root.put("downloads", list);
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os == null) throw new java.io.IOException("can't write there");
+                os.write(root.toString(2).getBytes("UTF-8"));
+            }
+            Toast.makeText(this, "Backup saved (" + list.length() + " downloads)", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't save the backup: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Restores settings, and re-adds unfinished downloads that aren't in the list. */
+    private void readBackup(Uri uri) {
+        if (uri == null) return;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new java.io.IOException("can't read that file");
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+            JSONObject root = new JSONObject(buf.toString("UTF-8"));
+            android.content.SharedPreferences.Editor ed = new AppSettings(this).raw().edit();
+            JSONObject prefs = root.optJSONObject("settings");
+            if (prefs != null) {
+                java.util.Iterator<String> keys = prefs.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    Object v = prefs.get(k);
+                    if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
+                    else if (v instanceof Integer) ed.putInt(k, (Integer) v);
+                    else if (v instanceof Long) ed.putLong(k, (Long) v);
+                    else if (v instanceof String) ed.putString(k, (String) v);
+                }
+                ed.apply();
+            }
+            java.util.Set<String> known = new java.util.HashSet<>();
+            for (DownloadStore.Record r : store.loadAll()) known.add(r.url);
+            JSONArray list = root.optJSONArray("downloads");
+            int added = 0;
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject o = list.getJSONObject(i);
+                    String url = o.optString("url");
+                    if (url.isEmpty() || known.contains(url) || o.optInt("status") == 3) continue;
+                    startDownloadFromUrl(url);
+                    added++;
+                }
+            }
+            Toast.makeText(this, "Restored settings; re-added " + added + " unfinished downloads", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't restore: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 

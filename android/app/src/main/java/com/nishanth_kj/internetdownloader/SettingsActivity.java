@@ -76,6 +76,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
         toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
+        heading("Finished downloads");
+        number(AppSettings.REMOVE_AFTER_DAYS, "Remove from the list after (days, 0 = never; files are kept)", settings.removeAfterDays());
+
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
                 "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());

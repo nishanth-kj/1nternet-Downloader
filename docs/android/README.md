@@ -77,3 +77,12 @@ list): best variant of a master playlist, `#EXT-X-MAP` init section, segments fe
 at a time (3 tries each) and written in order to `<name>.ts`. Encrypted streams are
 refused; DASH (`.mpd`) isn't supported yet. Pause stops it; resume starts over. Streams
 appear in the list (ids above 200000) and in the notification.
+## Backup, auto-remove, Quick Settings tile
+
+- **Back up / Restore** (menu): settings and the download list as one JSON file
+  (Storage Access Framework). Restoring applies the settings and re-adds unfinished
+  downloads that aren't in the list.
+- **Remove finished downloads after N days** (Settings › Finished downloads): uses the
+  `finished_at` column (database version 2); files are kept.
+- **Quick Settings tile** "Downloads": pauses everything when something is running,
+  otherwise resumes all.
