@@ -60,3 +60,12 @@ downloading (off = pause each torrent when it finishes). `TorrentEngine.configur
 applies them to the running session when Settings closes and at service start.
 Settings › Battery: pause all downloads on `ACTION_BATTERY_LOW` (on by default), with a
 notification to resume.
+## Built-in browser
+
+- **Media finder:** requests for video/audio files (by extension or `Accept`) are listed
+  under the **Media (N)** button for the current page. Streams (`.m3u8`/`.mpd`) are
+  listed, but the Android engine can't download them yet; the link is copied for the
+  desktop app.
+- **Ad blocker** (Settings › Browser, on by default): requests to a short list of
+  well-known ad/tracking domains (`BrowserGuard`) get an empty response.
+- **Desktop site** (Settings › Browser): desktop user agent and wide viewport.
