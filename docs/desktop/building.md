@@ -11,11 +11,12 @@ Torrent support needs **libtorrent-rasterbar 2.x**:
 
 | OS | Install | Found by |
 | --- | --- | --- |
-| Windows | `vcpkg install --x-manifest-root=. --x-install-root=vcpkg_installed --triplet x64-windows` in `core/` (Visual Studio C++ workload) | `build.rs` reads `core/vcpkg_installed/x64-windows` (or `IDR_VCPKG_INSTALLED`) |
+| Windows | `vcpkg install --x-manifest-root=. --x-install-root=vcpkg_installed --overlay-triplets=vcpkg-triplets --triplet x64-windows` in `core/` (Visual Studio C++ workload) | `build.rs` reads `core/vcpkg_installed/x64-windows` (or `IDR_VCPKG_INSTALLED`) |
 | macOS | `brew install pkg-config libtorrent-rasterbar` | pkg-config |
 | Linux (Debian/Ubuntu) | `sudo apt install pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev` | pkg-config |
 
-Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
+The overlay in `core/vcpkg-triplets/` builds release libraries only, which is about twice as
+fast as vcpkg's default (debug and release). Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
 report "torrent support isn't included in this build".
 
 ## Commands
