@@ -406,6 +406,7 @@ impl IcedApp {
             .into(),
             OptionsTab::Proxy => self.options_proxy_page(),
             OptionsTab::Logins => self.options_logins_page(),
+            OptionsTab::Scheduler => self.options_scheduler_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
             OptionsTab::Appearance => column![
                 row![
@@ -433,6 +434,7 @@ impl IcedApp {
                 tab("Connection", OptionsTab::Connection),
                 tab("Proxy", OptionsTab::Proxy),
                 tab("Site logins", OptionsTab::Logins),
+                tab("Scheduler", OptionsTab::Scheduler),
                 tab("Torrent", OptionsTab::Torrent),
                 tab("Appearance", OptionsTab::Appearance)
             ]
@@ -495,6 +497,43 @@ impl IcedApp {
             text("Applies to downloads started after saving.").size(10.5).color(p.muted),
         ]
         .spacing(8)
+        .into()
+    }
+
+    fn options_scheduler_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.options.scheduler;
+        let on = s.enabled;
+        let lbl = |t: &'static str| text(t).size(11.5).color(p.muted).width(Length::Fixed(150.0));
+        let time = |ph: &'static str, v: &str, f: fn(String) -> Message| {
+            text_input(ph, v).on_input_maybe(on.then_some(f)).padding([4, 8]).size(12).width(Length::Fixed(90.0)).style(input_style(p))
+        };
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let mut days = row![].spacing(10);
+        for (i, n) in names.iter().enumerate() {
+            let cb = checkbox(*n, s.days[i]).size(14).text_size(12);
+            days = days.push(if on { cb.on_toggle(move |b| Message::SchedDay(i, b)) } else { cb });
+        }
+        column![
+            checkbox("Start and stop downloads on a schedule", on).on_toggle(Message::SchedEnabled).size(14).text_size(12),
+            row![lbl("Start downloads at"), time("02:00", &s.start_at, Message::SchedStart), text("24-hour, empty = don't start").size(10.5).color(p.muted)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![lbl("Stop downloads at"), time("07:00", &s.stop_at, Message::SchedStop), text("empty = don't stop").size(10.5).color(p.muted)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![lbl("On these days"), days].spacing(8).align_y(Alignment::Center),
+            row![
+                lbl("When all are finished"),
+                pick_list(&crate::config::WhenDone::ALL[..], Some(s.when_done), Message::SchedWhenDone).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("The start time resumes every paused or queued download. The finished action runs once, after a scheduled start, when nothing is downloading or waiting. Shut down waits 60 seconds (run \"shutdown /a\" to cancel on Windows).")
+                .size(10.5)
+                .color(p.muted),
+        ]
+        .spacing(10)
         .into()
     }
 

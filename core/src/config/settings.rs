@@ -51,6 +51,71 @@ pub struct Settings {
     pub antivirus: AntivirusSettings,
     #[serde(default)]
     pub sounds: SoundSettings,
+    #[serde(default)]
+    pub scheduler: SchedulerSettings,
+}
+
+/// What to do once every download has finished (after a scheduled start).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WhenDone {
+    #[default]
+    Nothing,
+    ExitApp,
+    Sleep,
+    ShutDown,
+}
+
+impl WhenDone {
+    pub const ALL: [WhenDone; 4] = [WhenDone::Nothing, WhenDone::ExitApp, WhenDone::Sleep, WhenDone::ShutDown];
+}
+
+impl std::fmt::Display for WhenDone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            WhenDone::Nothing => "Do nothing",
+            WhenDone::ExitApp => "Exit 1nternet Downloader",
+            WhenDone::Sleep => "Put the computer to sleep",
+            WhenDone::ShutDown => "Shut down the computer",
+        })
+    }
+}
+
+/// Start and stop downloads at set times on chosen days.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SchedulerSettings {
+    pub enabled: bool,
+    /// "HH:MM" (24 h), empty = no scheduled start.
+    pub start_at: String,
+    /// "HH:MM" (24 h), empty = no scheduled stop.
+    pub stop_at: String,
+    /// Monday = 0 … Sunday = 6.
+    pub days: [bool; 7],
+    pub when_done: WhenDone,
+}
+
+impl Default for SchedulerSettings {
+    fn default() -> Self {
+        Self { enabled: false, start_at: "02:00".into(), stop_at: String::new(), days: [true; 7], when_done: WhenDone::Nothing }
+    }
+}
+
+/// "07:30" -> Some((7, 30)).
+pub fn parse_hhmm(s: &str) -> Option<(u32, u32)> {
+    let (h, m) = s.trim().split_once(':')?;
+    let (h, m) = (h.trim().parse::<u32>().ok()?, m.trim().parse::<u32>().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+#[cfg(test)]
+mod hhmm_tests {
+    #[test]
+    fn parses_times() {
+        assert_eq!(super::parse_hhmm("07:30"), Some((7, 30)));
+        assert_eq!(super::parse_hhmm("23:59"), Some((23, 59)));
+        assert_eq!(super::parse_hhmm("24:00"), None);
+        assert_eq!(super::parse_hhmm("7"), None);
+    }
 }
 
 /// "At most N connections to this server". `pattern` may use `*` (e.g. "*.example.com").
@@ -304,6 +369,7 @@ impl Default for Settings {
             quota: DownloadQuota::default(),
             antivirus: AntivirusSettings::default(),
             sounds: SoundSettings::default(),
+            scheduler: SchedulerSettings::default(),
         }
     }
 }

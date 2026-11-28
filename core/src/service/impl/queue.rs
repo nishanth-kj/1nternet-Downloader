@@ -104,6 +104,22 @@ impl QueueManager {
         TorrentManager::set_resume_dir(&crate::config::Config::app_data_dir().join("torrents").join("resume"));
         qm.load_history();
         {
+            // Scheduler: start/stop at set times; act once everything has finished.
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("scheduler".into())
+                .spawn(move || {
+                    let mut last_fired = String::new();
+                    let mut armed_when_done = false;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(15));
+                        let Some(qm) = weak.upgrade() else { break };
+                        qm.scheduler_tick(&mut last_fired, &mut armed_when_done);
+                    }
+                })
+                .ok();
+        }
+        {
             // Queue: start waiting downloads when a slot is free (simultaneous-download limit).
             let weak = Arc::downgrade(&qm);
             std::thread::Builder::new()
@@ -514,6 +530,58 @@ impl QueueManager {
         });
         if let Some(m) = self.tasks.write().get_mut(&id) {
             m.handle = Some(handle);
+        }
+    }
+
+    /// One scheduler check (every 15 s). `last_fired` stops a start/stop running twice
+    /// in the same minute; `armed` is set by a scheduled start and cleared by the
+    /// "when done" action.
+    fn scheduler_tick(self: &Arc<Self>, last_fired: &mut String, armed: &mut bool) {
+        use chrono::{Datelike, Timelike};
+        let sch = self.settings.read().scheduler.clone();
+        if !sch.enabled {
+            *armed = false;
+            return;
+        }
+        let now = chrono::Local::now();
+        let today = sch.days[now.weekday().num_days_from_monday() as usize];
+        let minute = now.format("%Y-%m-%d %H:%M").to_string();
+        let hm = (now.hour(), now.minute());
+        if today && *last_fired != minute {
+            if crate::config::parse_hhmm(&sch.start_at) == Some(hm) {
+                *last_fired = minute.clone();
+                info!("Scheduler: starting downloads");
+                self.resume_all();
+                *armed = true;
+                return;
+            }
+            if crate::config::parse_hhmm(&sch.stop_at) == Some(hm) {
+                *last_fired = minute;
+                info!("Scheduler: stopping downloads");
+                self.pause_all();
+                return;
+            }
+        }
+        if *armed && sch.when_done != crate::config::WhenDone::Nothing {
+            let busy = self.get_all_snapshots().iter().any(|s| {
+                matches!(s.status, DownloadStatus::Downloading | DownloadStatus::Queued)
+            });
+            if !busy {
+                *armed = false;
+                info!("Scheduler: all downloads finished, {:?}", sch.when_done);
+                match sch.when_done {
+                    crate::config::WhenDone::ExitApp => {
+                        TorrentManager::save_resume(5_000);
+                        std::process::exit(0);
+                    }
+                    crate::config::WhenDone::Sleep => crate::service::platform::power_action(false),
+                    crate::config::WhenDone::ShutDown => {
+                        TorrentManager::save_resume(5_000);
+                        crate::service::platform::power_action(true)
+                    }
+                    crate::config::WhenDone::Nothing => {}
+                }
+            }
         }
     }
 

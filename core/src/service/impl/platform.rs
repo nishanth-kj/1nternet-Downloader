@@ -272,6 +272,30 @@ pub fn open_path(path: &Path, reveal: bool) {
     }
 }
 
+// ---- power ---------------------------------------------------------------------------
+
+/// Puts the computer to sleep (`shutdown` = false) or shuts it down.
+pub fn power_action(shutdown: bool) {
+    #[cfg(windows)]
+    let result = if shutdown {
+        // 60 s grace period; `shutdown /a` cancels it.
+        std::process::Command::new("shutdown").args(["/s", "/t", "60", "/c", "1nternet Downloader: all downloads finished"]).status()
+    } else {
+        std::process::Command::new("rundll32.exe").args(["powrprof.dll,SetSuspendState", "0,1,0"]).status()
+    };
+    #[cfg(target_os = "macos")]
+    let result = if shutdown {
+        std::process::Command::new("osascript").args(["-e", "tell application \"System Events\" to shut down"]).status()
+    } else {
+        std::process::Command::new("pmset").arg("sleepnow").status()
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let result = std::process::Command::new("systemctl").arg(if shutdown { "poweroff" } else { "suspend" }).status();
+    if let Err(e) = result {
+        tracing::warn!("Couldn't {}: {}", if shutdown { "shut down" } else { "sleep" }, e);
+    }
+}
+
 // ---- sounds ---------------------------------------------------------------------------
 
 /// Plays a sound file without blocking; an empty path plays the system's default sound.

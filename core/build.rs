@@ -91,7 +91,8 @@ fn build_libtorrent_bridge() {
     // (Homebrew `libtorrent-rasterbar`, apt `libtorrent-rasterbar-dev`). Its .pc file
     // carries the exact include paths, defines and link flags of that build.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        match pkg_config::Config::new().atleast_version("2.0").probe("libtorrent-rasterbar") {
+        // The bridge uses libtorrent 2.1 APIs; older system packages build without torrents.
+        match pkg_config::Config::new().atleast_version("2.1").probe("libtorrent-rasterbar") {
             Ok(lt) => {
                 let mut build = cc::Build::new();
                 build
@@ -102,6 +103,15 @@ fn build_libtorrent_bridge() {
                     .warnings(false);
                 for inc in &lt.include_paths {
                     build.include(inc);
+                }
+                // libtorrent's headers include Boost, which has no pkg-config file.
+                // Homebrew keeps it under its prefix (Apple silicon or Intel).
+                let brew = std::env::var("HOMEBREW_PREFIX").ok();
+                for dir in brew.iter().map(|p| format!("{}/include", p)).chain(["/opt/homebrew/include".into(), "/usr/local/include".into()]) {
+                    if std::path::Path::new(&dir).join("boost").is_dir() {
+                        build.include(dir);
+                        break;
+                    }
                 }
                 for (k, v) in &lt.defines {
                     build.define(k, v.as_deref());

@@ -89,6 +89,7 @@ pub enum OptionsTab {
     Connection,
     Proxy,
     Logins,
+    Scheduler,
     Torrent,
     Appearance,
 }
@@ -152,6 +153,7 @@ pub struct OptionsDraft {
     pub login_site: String,
     pub login_user: String,
     pub login_pass: String,
+    pub scheduler: crate::config::SchedulerSettings,
     pub theme: ThemeMode,
     pub accent: Accent,
     pub category_subfolders: bool,
@@ -241,6 +243,16 @@ pub enum Message {
     OptSpeedLimit(String),
     OptSpeedMode(crate::config::SpeedMode),
     OptUserAgent(String),
+    SchedEnabled(bool),
+    SchedStart(String),
+    SchedStop(String),
+    SchedDay(usize, bool),
+    SchedWhenDone(crate::config::WhenDone),
+    OpenScheduler,
+    AddTorrentFile,
+    ToggleTorrentDropdown,
+    OpenAddMagnet,
+    TorrentFilePicked(Option<std::path::PathBuf>),
     OptProxyMode(crate::config::ProxyMode),
     OptProxyHost(String),
     OptProxyPort(String),
@@ -341,6 +353,8 @@ pub struct IcedApp {
     pub(super) torrent_view: Option<(DownloadId, TorrentDetails)>,
     pub(super) tracker_input: String,
     pub(super) create_form: CreateTorrentForm,
+    /// The ▾ menu next to the Torrent toolbar button is open.
+    pub(super) torrent_dropdown: bool,
     pub(super) torrent_draft: TorrentDraft,
     tray: Option<Tray>,
     window_hidden: bool,
@@ -401,6 +415,7 @@ impl IcedApp {
             torrent_view: None,
             tracker_input: String::new(),
             create_form: CreateTorrentForm::default(),
+            torrent_dropdown: false,
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
             tray: None,
             window_hidden: false,
@@ -554,6 +569,7 @@ impl IcedApp {
     fn close_overlays(&mut self) {
         self.menu = None;
         self.context_menu = None;
+        self.torrent_dropdown = false;
     }
 
     fn set_note(&mut self, note: impl Into<String>) {
@@ -1050,6 +1066,7 @@ impl IcedApp {
                     login_site: String::new(),
                     login_user: String::new(),
                     login_pass: String::new(),
+                    scheduler: s.scheduler.clone(),
                     theme: self.prefs.theme,
                     accent: self.prefs.accent,
                     category_subfolders: self.prefs.category_subfolders,
@@ -1085,6 +1102,58 @@ impl IcedApp {
             Message::OptSpeedLimit(v) => self.options.speed_limit = v,
             Message::OptSpeedMode(m) => self.options.speed_mode = m,
             Message::OptUserAgent(v) => self.options.user_agent = v,
+            Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
+            Message::SchedStart(v) => self.options.scheduler.start_at = v,
+            Message::SchedStop(v) => self.options.scheduler.stop_at = v,
+            Message::SchedDay(i, b) => {
+                if let Some(d) = self.options.scheduler.days.get_mut(i) {
+                    *d = b;
+                }
+            }
+            Message::SchedWhenDone(w) => self.options.scheduler.when_done = w,
+            Message::OpenScheduler => {
+                let t = self.update(Message::OpenOptions);
+                self.options_tab = OptionsTab::Scheduler;
+                return t;
+            }
+            Message::AddTorrentFile => {
+                self.close_overlays();
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Add torrent")
+                            .add_filter("Torrent files", &["torrent"])
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    Message::TorrentFilePicked,
+                );
+            }
+            Message::TorrentFilePicked(Some(file)) => {
+                let qm = Arc::clone(&self.queue_manager);
+                let path = file.to_string_lossy().into_owned();
+                let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.set_note(format!("Adding torrent {}…", name));
+                crate::service::spawn(async move {
+                    if let Err(e) = qm.add_download(&path, None, true).await {
+                        tracing::warn!("Couldn't add torrent {}: {}", path, e);
+                    }
+                });
+            }
+            Message::TorrentFilePicked(None) => {}
+            Message::ToggleTorrentDropdown => {
+                let open = !self.torrent_dropdown;
+                self.close_overlays();
+                self.torrent_dropdown = open;
+            }
+            Message::OpenAddMagnet => {
+                let t = self.update(Message::OpenAddDialog);
+                if !self.add.url.trim_start().starts_with("magnet:") {
+                    self.add.url = "magnet:?xt=urn:btih:".into();
+                }
+                return t;
+            }
             Message::OptProxyMode(m) => self.options.proxy_mode = m,
             Message::OptProxyHost(v) => self.options.proxy_host = v,
             Message::OptProxyPort(v) => self.options.proxy_port = v,
@@ -1410,6 +1479,18 @@ impl IcedApp {
         s.speed_mode = o.speed_mode;
         s.if_file_exists = o.if_file_exists;
         s.add_date_to_names = o.add_date_to_names;
+        let mut sch = o.scheduler.clone();
+        sch.start_at = sch.start_at.trim().to_string();
+        sch.stop_at = sch.stop_at.trim().to_string();
+        for t in [&sch.start_at, &sch.stop_at] {
+            if !t.is_empty() && crate::config::parse_hhmm(t).is_none() {
+                return Err(format!("\"{}\" isn't a time. Use HH:MM, for example 02:30.", t));
+            }
+        }
+        if sch.enabled && sch.start_at.is_empty() && sch.stop_at.is_empty() {
+            return Err("Set a start or stop time for the scheduler.".into());
+        }
+        s.scheduler = sch;
         s.user_agent = o.user_agent.trim().to_string();
         let port = if o.proxy_port.trim().is_empty() {
             0
