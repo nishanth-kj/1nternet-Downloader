@@ -59,9 +59,9 @@ fn main() -> anyhow::Result<()> {
     let config = Config::load();
     let settings = config.get();
 
-    let db_conn = idm_lib::utils::connect_default_sqlite()
+    let mut db_conn = idm_lib::utils::connect_default_sqlite()
         .expect("Failed to open SQLite connection from utils");
-    idm_lib::model::database::init_schema(&db_conn)
+    idm_lib::model::database::init_schema(&mut db_conn)
         .expect("Failed to initialize database schema");
     let conn = Arc::new(std::sync::Mutex::new(db_conn));
     info!("Initialized SQLite database connection from utils and schema from model");
@@ -105,7 +105,7 @@ fn main() -> anyhow::Result<()> {
     .theme(IcedApp::theme)
     .subscription(IcedApp::subscription)
     .window(iced::window::Settings {
-        // Close to IDM's default main window; fits 1366x768 and 1080p at 125% scaling.
+        // A classic download-manager window size; fits 1366x768 and 1080p at 125% scaling.
         size: iced::Size::new(1000.0, 620.0),
         min_size: Some(iced::Size::new(820.0, 500.0)),
         position: iced::window::Position::Centered,

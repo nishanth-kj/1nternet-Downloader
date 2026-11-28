@@ -3,25 +3,25 @@ pub mod segments;
 pub mod torrents;
 
 use crate::exception::{DatabaseException, Result};
-use rusqlite::Connection;
+use diesel::connection::SimpleConnection;
+use diesel::sqlite::SqliteConnection;
 
-/// Initialize database schema across all model domains
-pub fn init_schema(conn: &Connection) -> Result<()> {
-    conn.execute(downloads::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create downloads table: {}", e)))?;
-
-    conn.execute(torrents::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create torrents table: {}", e)))?;
-
-    conn.execute(segments::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create segments table: {}", e)))?;
-
+/// Creates any missing tables (existing databases are left as they are).
+pub fn init_schema(conn: &mut SqliteConnection) -> Result<()> {
+    for (name, sql) in [
+        ("downloads", downloads::CREATE_TABLE_SQL),
+        ("torrents", torrents::CREATE_TABLE_SQL),
+        ("segments", segments::CREATE_TABLE_SQL),
+    ] {
+        conn.batch_execute(sql)
+            .map_err(|e| DatabaseException::Sqlite(format!("Failed to create {} table: {}", name, e)))?;
+    }
     Ok(())
 }
 
 pub use downloads::{
     delete_download_by_id, insert_download, select_all_downloads, select_download_by_id,
-    update_download_progress, update_download_status,
+    update_download_destination, update_download_progress, update_download_status,
     CREATE_TABLE_SQL as CREATE_DOWNLOADS_TABLE_SQL, DownloadId, DownloadItem, DownloadStatus,
 };
 pub use segments::{

@@ -25,7 +25,7 @@ fn test_model_database_crud() {
     let db_path = temp_dir.join("model_test.db");
 
     let mut conn = connect_sqlite(&db_path).expect("Database connection must open");
-    init_schema(&conn).expect("Schema must initialize cleanly");
+    init_schema(&mut conn).expect("Schema must initialize cleanly");
 
     let item = DownloadItem {
         id: 0,
@@ -42,30 +42,30 @@ fn test_model_database_crud() {
     };
 
     // 1. Insert download
-    let id = insert_download(&conn, &item).expect("Insert download must succeed");
+    let id = insert_download(&mut conn, &item).expect("Insert download must succeed");
     assert!(id > 0);
 
     // 2. Query download by ID
-    let queried = select_download_by_id(&conn, id)
+    let queried = select_download_by_id(&mut conn, id)
         .expect("Query must succeed")
         .expect("Item must exist");
     assert_eq!(queried.filename, "item.bin");
     assert_eq!(queried.status, DownloadStatus::Queued);
 
     // 3. Update progress
-    update_download_progress(&conn, id, 2500, 5000, DownloadStatus::Downloading)
+    update_download_progress(&mut conn, id, 2500, 5000, DownloadStatus::Downloading)
         .expect("Progress update must succeed");
-    let updated = select_download_by_id(&conn, id).unwrap().unwrap();
+    let updated = select_download_by_id(&mut conn, id).unwrap().unwrap();
     assert_eq!(updated.downloaded_bytes, 2500);
     assert_eq!(updated.status, DownloadStatus::Downloading);
 
     // 4. Update status
-    update_download_status(&conn, id, DownloadStatus::Paused).expect("Status update must succeed");
-    let paused = select_download_by_id(&conn, id).unwrap().unwrap();
+    update_download_status(&mut conn, id, DownloadStatus::Paused).expect("Status update must succeed");
+    let paused = select_download_by_id(&mut conn, id).unwrap().unwrap();
     assert_eq!(paused.status, DownloadStatus::Paused);
 
     // 5. Query all downloads
-    let all = select_all_downloads(&conn).expect("Select all must succeed");
+    let all = select_all_downloads(&mut conn).expect("Select all must succeed");
     assert_eq!(all.len(), 1);
 
     // 6. Test segments persistence
@@ -88,14 +88,14 @@ fn test_model_database_crud() {
         },
     ];
     save_segments(&mut conn, id, &segments).expect("Save segments must succeed");
-    let loaded_segs = select_segments_by_download_id(&conn, id).expect("Get segments must succeed");
+    let loaded_segs = select_segments_by_download_id(&mut conn, id).expect("Get segments must succeed");
     assert_eq!(loaded_segs.len(), 2);
     assert_eq!(loaded_segs[0].downloaded_bytes, 2500);
     assert!(loaded_segs[0].is_completed);
     assert!(!loaded_segs[1].is_completed);
 
-    delete_segments_by_download_id(&conn, id).expect("Delete segments must succeed");
-    let empty_segs = select_segments_by_download_id(&conn, id).unwrap();
+    delete_segments_by_download_id(&mut conn, id).expect("Delete segments must succeed");
+    let empty_segs = select_segments_by_download_id(&mut conn, id).unwrap();
     assert!(empty_segs.is_empty());
 
     // 7. Test torrent model queries
@@ -104,18 +104,18 @@ fn test_model_database_crud() {
         "test_torrent".to_string(),
         "C:\\Downloads\\Torrent".to_string(),
     );
-    let t_id = insert_torrent(&conn, &torrent).expect("Insert torrent must succeed");
+    let t_id = insert_torrent(&mut conn, &torrent).expect("Insert torrent must succeed");
     assert!(t_id > 0);
-    let queried_torrent = select_torrent_by_id(&conn, t_id).unwrap().unwrap();
+    let queried_torrent = select_torrent_by_id(&mut conn, t_id).unwrap().unwrap();
     assert_eq!(queried_torrent.info_hash, "abc123hash");
-    let all_torrents = select_all_torrents(&conn).unwrap();
+    let all_torrents = select_all_torrents(&mut conn).unwrap();
     assert_eq!(all_torrents.len(), 1);
-    delete_torrent_by_id(&conn, t_id).expect("Delete torrent must succeed");
-    assert!(select_torrent_by_id(&conn, t_id).unwrap().is_none());
+    delete_torrent_by_id(&mut conn, t_id).expect("Delete torrent must succeed");
+    assert!(select_torrent_by_id(&mut conn, t_id).unwrap().is_none());
 
     // 8. Delete download
-    delete_download_by_id(&conn, id).expect("Delete download must succeed");
-    assert!(select_download_by_id(&conn, id).unwrap().is_none());
+    delete_download_by_id(&mut conn, id).expect("Delete download must succeed");
+    assert!(select_download_by_id(&mut conn, id).unwrap().is_none());
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
