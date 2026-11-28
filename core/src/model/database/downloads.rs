@@ -116,6 +116,15 @@ pub fn update_download_status(conn: &mut SqliteConnection, id: DownloadId, statu
         .map_err(|e| db_err("Failed to update status", e))
 }
 
+/// Stores the checksum the user expects for this download (checked when it finishes).
+pub fn update_download_checksum(conn: &mut SqliteConnection, id: DownloadId, checksum: &str) -> Result<()> {
+    diesel::update(downloads::table.find(id))
+        .set(downloads::checksum.eq(Some(checksum)))
+        .execute(conn)
+        .map(|_| ())
+        .map_err(|e| db_err("Failed to save checksum", e))
+}
+
 /// Records a new location for a download's file (after "move finished files").
 pub fn update_download_destination(
     conn: &mut SqliteConnection,
