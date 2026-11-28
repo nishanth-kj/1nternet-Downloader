@@ -2,7 +2,7 @@ use crate::exception::{IdmException, NetworkException, Result};
 use crate::service::network::{NetworkService, RemoteCapabilities};
 use bytes::Bytes;
 use futures::Stream;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE, USER_AGENT};
+use reqwest::header::{HeaderMap, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE, USER_AGENT};
 use reqwest::Client;
 use std::future::Future;
 use std::pin::Pin;
@@ -15,20 +15,81 @@ const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Appl
 #[derive(Clone)]
 pub struct NetworkClient {
     client: Client,
+    user_agent: String,
+    /// (site, username, password) for HTTP sign-in.
+    logins: std::sync::Arc<Vec<(crate::config::SiteLogin, String)>>,
 }
 
 impl NetworkClient {
+    /// A client configured from the saved settings (proxy, user agent, site logins).
     pub fn new() -> Result<Self> {
-        let client = Client::builder()
+        let settings = crate::config::Config::load().get();
+        Self::with_settings(&settings)
+    }
+
+    pub fn with_settings(settings: &crate::config::Settings) -> Result<Self> {
+        use crate::config::ProxyMode;
+        let to_err = |e: reqwest::Error| IdmException::Network(NetworkException::ConnectionFailed(e.to_string()));
+        let mut builder = Client::builder()
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .pool_idle_timeout(Duration::from_secs(90))
             .pool_max_idle_per_host(16)
-            .tcp_nodelay(true)
-            .build()
-            .map_err(|e| IdmException::Network(NetworkException::ConnectionFailed(e.to_string())))?;
+            .tcp_nodelay(true);
 
-        Ok(Self { client })
+        let p = &settings.proxy;
+        builder = match p.mode {
+            ProxyMode::None => builder.no_proxy(),
+            // reqwest reads HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY by default.
+            ProxyMode::System => builder,
+            ProxyMode::Http | ProxyMode::Socks5 => {
+                let scheme = if p.mode == ProxyMode::Http { "http" } else { "socks5h" };
+                let mut proxy = reqwest::Proxy::all(format!("{}://{}:{}", scheme, p.host.trim(), p.port)).map_err(to_err)?;
+                if !p.username.is_empty() {
+                    let pw = crate::service::secrets::get(crate::service::secrets::PROXY, &p.username).unwrap_or_default();
+                    proxy = proxy.basic_auth(&p.username, &pw);
+                }
+                let bypass = p.bypass.replace([' ', ';'], ",");
+                proxy = proxy.no_proxy(reqwest::NoProxy::from_string(&bypass));
+                builder.proxy(proxy)
+            }
+        };
+
+        let user_agent = if settings.user_agent.trim().is_empty() {
+            DEFAULT_USER_AGENT.to_string()
+        } else {
+            settings.user_agent.trim().to_string()
+        };
+        let logins = settings
+            .site_logins
+            .iter()
+            .filter(|l| !l.site.trim().is_empty())
+            .map(|l| {
+                let pw = crate::service::secrets::get(crate::service::secrets::SITE_LOGIN, &l.site).unwrap_or_default();
+                (l.clone(), pw)
+            })
+            .collect();
+
+        Ok(Self { client: builder.build().map_err(to_err)?, user_agent, logins: std::sync::Arc::new(logins) })
+    }
+
+    /// GET / HEAD with the user agent and, if a saved login matches the host, sign-in.
+    fn request(&self, method: reqwest::Method, url: &str) -> reqwest::RequestBuilder {
+        let mut rb = self.client.request(method, url).header(USER_AGENT, &self.user_agent);
+        if let Some(host) = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+            if let Some((login, pw)) = self.logins.iter().find(|(l, _)| l.matches(&host)) {
+                rb = rb.basic_auth(&login.username, Some(pw));
+            }
+        }
+        rb
+    }
+
+    fn get(&self, url: &str) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::GET, url)
+    }
+
+    fn head(&self, url: &str) -> reqwest::RequestBuilder {
+        self.request(reqwest::Method::HEAD, url)
     }
 
     pub fn client(&self) -> &Client {
@@ -74,12 +135,10 @@ impl NetworkClient {
     pub async fn probe(&self, url: &str) -> Result<RemoteCapabilities> {
         info!("Probing capabilities for URL: {}", url);
 
-        let mut headers = HeaderMap::new();
-        headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
+        let headers = HeaderMap::new();
 
         // 1. Try HEAD request
         let head_res = self
-            .client
             .head(url)
             .headers(headers.clone())
             .send()
@@ -149,7 +208,6 @@ impl NetworkClient {
         // 2. Fallback to GET range=0-0 probe
         debug!("HEAD probe failed/unsupported; executing GET byte-range probe");
         let range_probe = self
-            .client
             .get(url)
             .headers(headers)
             .header(RANGE, "bytes=0-0")
@@ -211,9 +269,7 @@ impl NetworkClient {
 
     async fn verify_range_support(&self, url: &str) -> bool {
         let res = self
-            .client
             .get(url)
-            .header(USER_AGENT, DEFAULT_USER_AGENT)
             .header(RANGE, "bytes=0-0")
             .send()
             .await;
@@ -232,9 +288,7 @@ impl NetworkClient {
     ) -> Result<impl Stream<Item = Result<Bytes>>> {
         let range_header = format!("bytes={}-{}", start, end);
         let resp = self
-            .client
             .get(url)
-            .header(USER_AGENT, DEFAULT_USER_AGENT)
             .header(RANGE, range_header)
             .send()
             .await
@@ -263,7 +317,7 @@ impl NetworkClient {
         url: &str,
         resume_offset: u64,
     ) -> Result<(Option<u64>, impl Stream<Item = Result<Bytes>>)> {
-        let mut req = self.client.get(url).header(USER_AGENT, DEFAULT_USER_AGENT);
+        let mut req = self.get(url);
         if resume_offset > 0 {
             req = req.header(RANGE, format!("bytes={}-", resume_offset));
         }

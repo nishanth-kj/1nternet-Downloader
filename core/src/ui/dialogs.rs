@@ -6,7 +6,7 @@ use crate::config::system::{
 };
 use crate::model::DownloadStatus;
 use crate::ui::app::{add_url_input_id, Dialog, IcedApp, Message, OptionsTab};
-use crate::ui::format::{self, FileCategory};
+use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::theme::{Accent, ThemeMode};
 use crate::ui::view::{flat_button, icon, input_style, primary_button, secondary_button, status_label};
 use iced::widget::text::Wrapping;
@@ -17,6 +17,9 @@ use iced::widget::{
 use iced::{Alignment, Background, Border, Color, Element, Length};
 #[allow(unused_imports)]
 use iced::widget::Space;
+
+/// Corner radius of every dialog (the title bar rounds its top to match).
+const DIALOG_RADIUS: f32 = 8.0;
 
 impl IcedApp {
     pub(super) fn view_dialog<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
@@ -40,26 +43,52 @@ impl IcedApp {
         body: Element<'a, Message>,
         footer: Element<'a, Message>,
     ) -> Element<'a, Message> {
+        self.dialog_frame_icon("", title, width, body, footer)
+    }
+
+    /// Dialog with an icon and title in the top-left corner and ✕ in the top-right.
+    pub(super) fn dialog_frame_icon<'a>(
+        &self,
+        glyph: &'static str,
+        title: String,
+        width: f32,
+        body: Element<'a, Message>,
+        footer: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let p = self.palette;
         let title_bar = container(
             row![
+                icon(glyph, 13.0, p.accent),
                 text(title).size(13),
                 horizontal_space(),
                 button(icon("\u{E8BB}", 11.0, p.text)).padding([2, 8]).on_press(Message::CloseDialog).style(flat_button(p, false)),
             ]
+            .spacing(8)
             .align_y(Alignment::Center),
         )
         .padding([6, 12])
         .style(move |_t| container::Style {
             background: Some(Background::Color(p.toolbar)),
             text_color: Some(p.text),
+            // Round the top to match the dialog's corners; the bottom meets the body.
+            // Same colour and width as the dialog's border, so the header's edge lines
+            // up with it on every side, including the line under the title.
+            border: Border {
+                color: p.border,
+                width: 1.0,
+                radius: iced::border::Radius {
+                    top_left: DIALOG_RADIUS,
+                    top_right: DIALOG_RADIUS,
+                    bottom_right: 0.0,
+                    bottom_left: 0.0,
+                },
+            },
             ..Default::default()
         });
 
         container(
             column![
                 title_bar,
-                horizontal_rule(1),
                 container(body).padding([14, 16]),
                 horizontal_rule(1),
                 container(footer).padding([10, 16]),
@@ -69,7 +98,7 @@ impl IcedApp {
         .style(move |_t| container::Style {
             background: Some(Background::Color(p.background)),
             text_color: Some(p.text),
-            border: Border { color: p.border, width: 1.0, radius: 6.0.into() },
+            border: Border { color: p.border, width: 1.0, radius: DIALOG_RADIUS.into() },
             shadow: iced::Shadow {
                 color: Color { a: 0.35, ..Color::BLACK },
                 offset: iced::Vector::new(0.0, 6.0),
@@ -279,6 +308,16 @@ impl IcedApp {
                     .padding([6, 8])
                     .size(12)
                     .style(input_style(p)),
+                row![
+                    text("If the file name exists").size(11.5).color(p.muted).width(Length::Fixed(150.0)),
+                    pick_list(&crate::config::FileExistsAction::ALL[..], Some(o.if_file_exists), Message::OptFileExists).text_size(12),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                checkbox("Add the date to new file names", o.add_date_to_names)
+                    .on_toggle(Message::OptAddDate)
+                    .size(14)
+                    .text_size(12),
                 checkbox("Sort new downloads into category subfolders by default", o.category_subfolders)
                     .on_toggle(Message::OptCategorySubfolders)
                     .size(13)
@@ -313,7 +352,7 @@ impl IcedApp {
                     .on_toggle(Message::OptStartMinimized)
                     .size(14)
                     .text_size(12),
-                checkbox("Start 1nternet Downloader when I sign in to Windows", o.start_with_windows)
+                checkbox("Start 1nternet Downloader when I sign in", o.start_with_windows)
                     .on_toggle(Message::OptStartWithWindows)
                     .size(13)
                     .text_size(11.5),
@@ -339,16 +378,35 @@ impl IcedApp {
                     Message::OptRetries,
                     format!("{}–{}", MIN_RETRIES, MAX_RETRIES_LIMIT)
                 ),
+                row![
+                    text("Speed mode").size(11.5).color(p.muted).width(Length::Fixed(190.0)),
+                    pick_list(&crate::config::SpeedMode::ALL[..], Some(o.speed_mode), Message::OptSpeedMode).text_size(12),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    text("User agent").size(11.5).color(p.muted).width(Length::Fixed(190.0)),
+                    text_input("Built-in (browser-like)", &o.user_agent)
+                        .on_input(Message::OptUserAgent)
+                        .padding([4, 8])
+                        .size(12)
+                        .style(input_style(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
                 field(
-                    "Speed limit (KB/s)",
+                    "Custom limit (KB/s)",
                     &o.speed_limit,
                     Message::OptSpeedLimit,
-                    "0 = unlimited. Saved, but the engine doesn't enforce it yet.".into()
+                    "Used when the speed mode is Custom. Applies to all downloads at once.".into()
                 ),
                 text("Changes apply to downloads you add or restart from now on.").size(10.5).color(p.muted),
             ]
             .spacing(8)
             .into(),
+            OptionsTab::Proxy => self.options_proxy_page(),
+            OptionsTab::Logins => self.options_logins_page(),
+            OptionsTab::Scheduler => self.options_scheduler_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
             OptionsTab::Appearance => column![
                 row![
@@ -374,6 +432,9 @@ impl IcedApp {
             row![
                 tab("General", OptionsTab::General),
                 tab("Connection", OptionsTab::Connection),
+                tab("Proxy", OptionsTab::Proxy),
+                tab("Site logins", OptionsTab::Logins),
+                tab("Scheduler", OptionsTab::Scheduler),
                 tab("Torrent", OptionsTab::Torrent),
                 tab("Appearance", OptionsTab::Appearance)
             ]
@@ -386,6 +447,146 @@ impl IcedApp {
             body = body.push(text(err).size(11.5).color(p.danger));
         }
         self.dialog_frame("Options".into(), 600.0, body.into(), self.footer("Save", Some(Message::SaveOptions), false))
+    }
+
+    fn options_proxy_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let manual = matches!(o.proxy_mode, crate::config::ProxyMode::Http | crate::config::ProxyMode::Socks5);
+        let lbl = |s: &'static str| text(s).size(11.5).color(p.muted).width(Length::Fixed(120.0));
+        let input = |ph: &'static str, v: &str, f: fn(String) -> Message, w: f32| {
+            text_input(ph, v)
+                .on_input_maybe(manual.then_some(f))
+                .padding([4, 8])
+                .size(12)
+                .width(Length::Fixed(w))
+                .style(input_style(p))
+        };
+        column![
+            row![
+                lbl("Proxy"),
+                pick_list(&crate::config::ProxyMode::ALL[..], Some(o.proxy_mode), Message::OptProxyMode).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![lbl("Address"), input("proxy.example.com", &o.proxy_host, Message::OptProxyHost, 260.0), text("Port").size(11.5).color(p.muted), input("8080", &o.proxy_port, Message::OptProxyPort, 80.0)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![lbl("User name"), input("optional", &o.proxy_user, Message::OptProxyUser, 200.0)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![
+                lbl("Password"),
+                text_input("unchanged", &o.proxy_password)
+                    .secure(true)
+                    .on_input_maybe(manual.then_some(Message::OptProxyPassword))
+                    .padding([4, 8])
+                    .size(12)
+                    .width(Length::Fixed(200.0))
+                    .style(input_style(p)),
+                text("stored in the system keychain").size(10.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![lbl("Don't use it for"), input("localhost .lan 192.168.1.10", &o.proxy_bypass, Message::OptProxyBypass, 320.0)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            text("SOCKS5 also sends name lookups through the proxy. \"System settings\" uses the HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables.")
+                .size(10.5)
+                .color(p.muted),
+            text("Applies to downloads started after saving.").size(10.5).color(p.muted),
+        ]
+        .spacing(8)
+        .into()
+    }
+
+    fn options_scheduler_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.options.scheduler;
+        let on = s.enabled;
+        let lbl = |t: &'static str| text(t).size(11.5).color(p.muted).width(Length::Fixed(150.0));
+        let time = |ph: &'static str, v: &str, f: fn(String) -> Message| {
+            text_input(ph, v).on_input_maybe(on.then_some(f)).padding([4, 8]).size(12).width(Length::Fixed(90.0)).style(input_style(p))
+        };
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let mut days = row![].spacing(10);
+        for (i, n) in names.iter().enumerate() {
+            let cb = checkbox(*n, s.days[i]).size(14).text_size(12);
+            days = days.push(if on { cb.on_toggle(move |b| Message::SchedDay(i, b)) } else { cb });
+        }
+        column![
+            checkbox("Start and stop downloads on a schedule", on).on_toggle(Message::SchedEnabled).size(14).text_size(12),
+            row![lbl("Start downloads at"), time("02:00", &s.start_at, Message::SchedStart), text("24-hour, empty = don't start").size(10.5).color(p.muted)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![lbl("Stop downloads at"), time("07:00", &s.stop_at, Message::SchedStop), text("empty = don't stop").size(10.5).color(p.muted)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![lbl("On these days"), days].spacing(8).align_y(Alignment::Center),
+            row![
+                lbl("When all are finished"),
+                pick_list(&crate::config::WhenDone::ALL[..], Some(s.when_done), Message::SchedWhenDone).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("The start time resumes every paused or queued download. The finished action runs once, after a scheduled start, when nothing is downloading or waiting. Shut down waits 60 seconds (run \"shutdown /a\" to cancel on Windows).")
+                .size(10.5)
+                .color(p.muted),
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    fn options_logins_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let mut list = column![row![
+            text("Site").size(11).color(p.muted).width(Length::FillPortion(3)),
+            text("User").size(11).color(p.muted).width(Length::FillPortion(2)),
+            text("").width(Length::Fixed(70.0)),
+        ]]
+        .spacing(4);
+        if o.logins.is_empty() {
+            list = list.push(text("No saved logins.").size(11.5).color(p.muted));
+        }
+        for (i, (site, user, pw)) in o.logins.iter().enumerate() {
+            list = list.push(
+                row![
+                    text(site.clone()).size(12).width(Length::FillPortion(3)),
+                    text(if pw.is_empty() { user.clone() } else { format!("{}  (new password)", user) })
+                        .size(12)
+                        .width(Length::FillPortion(2)),
+                    button(text("Remove").size(11)).padding([2, 8]).on_press(Message::LoginRemove(i)).style(secondary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        column![
+            text("User names and passwords for sites that ask you to sign in. The site also covers its subdomains.")
+                .size(11.5)
+                .color(p.muted),
+            list,
+            horizontal_rule(1),
+            row![
+                text_input("files.example.com", &o.login_site).on_input(Message::LoginSite).padding([4, 8]).size(12).style(input_style(p)),
+                text_input("user", &o.login_user).on_input(Message::LoginUser).padding([4, 8]).size(12).width(Length::Fixed(130.0)).style(input_style(p)),
+                text_input("password", &o.login_pass)
+                    .secure(true)
+                    .on_input(Message::LoginPass)
+                    .on_submit(Message::LoginAdd)
+                    .padding([4, 8])
+                    .size(12)
+                    .width(Length::Fixed(130.0))
+                    .style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::LoginAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            text("Passwords are stored in the system keychain, never in settings files.").size(10.5).color(p.muted),
+        ]
+        .spacing(8)
+        .into()
     }
 
     /// Clickable colour chips; the chosen one is outlined.
@@ -448,121 +649,150 @@ impl IcedApp {
         let p = self.palette;
         let Some(d) = self.find(id) else {
             return self.dialog_frame(
-                "Properties".into(),
+                "Download".into(),
                 420.0,
                 text("This download is no longer in the list.").size(12).into(),
                 row![horizontal_space(), button(text("Close").size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p))].into(),
             );
         };
         let meta = self.meta.get(&d.id);
+        let category = FileCategory::from_filename(&d.filename);
+        let dash = |v: String| if v.trim().is_empty() { "–".to_string() } else { v };
+        // One label/value pair; labels share a fixed width so values line up.
         let kv = |k: &'static str, v: String| {
             row![
-                text(k).size(11.5).color(p.muted).width(Length::Fixed(130.0)),
-                text(v).size(11.5).wrapping(Wrapping::WordOrGlyph),
+                text(k).size(11.5).color(p.muted).width(Length::Fixed(120.0)),
+                text(dash(v)).size(12).wrapping(Wrapping::WordOrGlyph),
             ]
             .spacing(8)
         };
-        let category = FileCategory::from_filename(&d.filename);
-        let mut info = column![
-            kv("File name", d.filename.clone()),
-            kv("Type", category.label().to_string()),
-            kv("Status", status_label(d)),
-            kv("Address", d.url.clone()),
-            kv("Saved to", d.destination.clone()),
-            kv("Size", format::size(d.total_bytes)),
-            kv("Downloaded", format!("{} ({:.1}%)", format::bytes(d.downloaded_bytes), d.progress_percent)),
-            kv("Transfer rate", format::rate(d.speed_bytes_per_sec)),
-            kv("Time left", format::eta(d.eta_seconds)),
-            kv("Added", format::datetime(meta.map(|m| m.added_at))),
-            kv("Last try", format::datetime(meta.and_then(|m| m.last_try_at))),
-        ]
-        .spacing(4);
-        if d.is_torrent {
-            info = info.push(kv("Peers / seeds", format!("{} / {}", d.peers, d.seeds)));
-        }
-        if let Some(err) = &d.error_message {
-            info = info.push(kv("Last error", err.clone()));
-        }
 
-        let headline = match d.status {
-            DownloadStatus::Downloading if d.total_bytes > 0 => format!(
-                "{} of {}  ·  {}  ·  {} left  ·  {} connection(s)",
-                format::bytes(d.downloaded_bytes),
-                format::bytes(d.total_bytes),
-                format::rate(d.speed_bytes_per_sec),
-                format::eta(d.eta_seconds),
-                d.segments.iter().filter(|s| s.is_active).count().max(1)
-            ),
-            DownloadStatus::Downloading => "Connecting to the server…".to_string(),
-            DownloadStatus::Completed => format!("Finished · {}", format::size(d.total_bytes)),
-            DownloadStatus::Paused => format!("Paused at {} ({:.1}%)", format::bytes(d.downloaded_bytes), d.progress_percent),
-            DownloadStatus::Queued => "Waiting in the queue".to_string(),
-            DownloadStatus::Error => d.error_message.clone().unwrap_or_else(|| "Failed".into()),
-        };
+        // Header: file-type icon, name, address.
+        let header = row![
+            icon(category.glyph(), 26.0, p.accent),
+            column![
+                text(d.filename.clone()).size(14).wrapping(Wrapping::WordOrGlyph),
+                text(d.url.clone()).size(11).color(p.muted).wrapping(Wrapping::Glyph),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+
         let resume = if d.segments.len() > 1 {
-            "Yes"
+            "Yes".to_string()
         } else if d.total_bytes == 0 {
-            "(unknown)"
+            "Unknown".to_string()
         } else {
-            "Single connection"
+            "Single connection".to_string()
         };
-        let status_grid = column![
-            text(d.url.clone()).size(11.5).color(p.muted).wrapping(Wrapping::Glyph),
-            kv("Status", status_label(d)),
-            kv("File size", format::size(d.total_bytes)),
-            kv("Downloaded", format!("{} ({:.2}%)", format::bytes(d.downloaded_bytes), d.progress_percent)),
-            kv("Transfer rate", format::rate(d.speed_bytes_per_sec)),
-            kv("Time left", format::eta(d.eta_seconds)),
-            kv("Resume capability", resume.to_string()),
+        let downloading = d.status == DownloadStatus::Downloading;
+        let connections = d.segments.iter().filter(|s| s.is_active).count();
+
+        // Status grid in two columns, like the classic progress window.
+        let grid = row![
+            column![
+                kv("Status", status_label(d)),
+                kv("Downloaded", format!("{} ({:.1}%)", format::bytes(d.downloaded_bytes), d.progress_percent)),
+                kv("Transfer rate", if downloading { format::rate(d.speed_bytes_per_sec) } else { String::new() }),
+            ]
+            .spacing(5)
+            .width(Length::FillPortion(1)),
+            column![
+                kv("File size", format::size(d.total_bytes)),
+                kv("Time left", if downloading { format::eta(d.eta_seconds) } else { String::new() }),
+                kv("Resume capability", resume),
+            ]
+            .spacing(5)
+            .width(Length::FillPortion(1)),
         ]
-        .spacing(3);
+        .spacing(16);
+
+        // A single progress bar, with "x of y" on the right.
+        let progress = row![
+            container(crate::ui::view::big_progress(p, d)).width(Length::Fill),
+            text(if d.total_bytes > 0 {
+                format!("{} of {}", format::bytes(d.downloaded_bytes), format::bytes(d.total_bytes))
+            } else {
+                format::bytes(d.downloaded_bytes)
+            })
+            .size(11)
+            .color(p.muted)
+            .width(Length::Fixed(150.0)),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+
         let details = self.prefs.progress_details;
-        let mut body = column![
-            text(headline).size(11.5),
-            status_grid,
-            crate::ui::view::big_progress(p, d),
-            self.segment_map(d),
-            button(text(if details { "Hide details" } else { "Show details" }).size(11.5))
-                .padding([3, 10])
+        let mut col = column![header, horizontal_rule(1), grid, progress].spacing(12);
+        if let Some(err) = &d.error_message {
+            col = col.push(text(format!("Error: {}", err)).size(12).color(p.danger));
+        }
+        col = col.push(
+            row![
+                button(
+                    row![
+                        icon(if details { "\u{E70E}" } else { "\u{E70D}" }, 9.0, p.text),
+                        text(if details { "Hide details" } else { "Show details" }).size(11.5),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([3, 8])
                 .on_press(Message::ToggleProgressDetails)
-                .style(secondary_button(p)),
-        ]
-        .spacing(6);
+                .style(flat_button(p, false)),
+                horizontal_space(),
+                text(if downloading && connections > 0 { format!("{} connection(s)", connections) } else { String::new() })
+                    .size(11)
+                    .color(p.muted),
+            ]
+            .align_y(Alignment::Center),
+        );
         if details {
-            body = body
-                .push(text("Start positions and download progress by connections").size(10.5).color(p.muted))
-                .push(scrollable(self.view_connections(d)).height(Length::Fixed(130.0)))
-                .push(scrollable(info).height(Length::Fixed(150.0)));
+            let more = column![
+                kv("Saved to", d.destination.clone()),
+                kv("Type", category.label().to_string()),
+                kv("Added", format::datetime(meta.map(|m| m.added_at))),
+                kv("Last try", format::datetime(meta.and_then(|m| m.last_try_at))),
+            ]
+            .spacing(4);
+            col = col
+                .push(text("Start positions and download progress by connections").size(11).color(p.muted))
+                .push(self.segment_map(d))
+                .push(scrollable(self.view_connections(d)).height(Length::Fixed(120.0)))
+                .push(horizontal_rule(1))
+                .push(more);
         }
 
+        // Footer: transfer controls on the left, file actions on the right.
         let done = d.status == DownloadStatus::Completed;
-        let toggle: Element<'_, Message> = match d.status {
-            DownloadStatus::Downloading => button(text("Pause").size(12))
-                .padding([6, 16])
-                .on_press(Message::PauseOne(d.id))
-                .style(secondary_button(p))
-                .into(),
-            DownloadStatus::Completed => button(text("Resume").size(12)).padding([6, 16]).style(secondary_button(p)).into(),
-            _ => button(text("Resume").size(12))
-                .padding([6, 16])
-                .on_press(Message::ResumeOne(d.id))
-                .style(primary_button(p))
-                .into(),
-        };
+        let toggle = match d.status {
+            DownloadStatus::Downloading => button(text("Pause").size(12)).padding([6, 18]).on_press(Message::PauseOne(d.id)),
+            DownloadStatus::Completed => button(text("Resume").size(12)).padding([6, 18]),
+            _ => button(text("Resume").size(12)).padding([6, 18]).on_press(Message::ResumeOne(d.id)),
+        }
+        .style(primary_button(p));
         let footer = row![
             toggle,
             button(text(if done { "Remove" } else { "Cancel" }).size(12))
                 .padding([6, 14])
                 .on_press(Message::RemoveOne(d.id))
                 .style(secondary_button(p)),
-            button(text("Open").size(12)).padding([6, 14]).on_press_maybe(done.then_some(Message::OpenFile)).style(secondary_button(p)),
-            button(text("Open folder").size(12)).padding([6, 14]).on_press(Message::OpenFolder).style(secondary_button(p)),
-            button(text("Copy address").size(12)).padding([6, 14]).on_press(Message::CopyUrls).style(secondary_button(p)),
             horizontal_space(),
-            button(text("Close").size(12)).padding([6, 18]).on_press(Message::CloseDialog).style(primary_button(p)),
+            button(text("Open").size(12)).padding([6, 12]).on_press_maybe(done.then_some(Message::OpenFile)).style(secondary_button(p)),
+            button(text("Open folder").size(12)).padding([6, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
+            button(text("Copy address").size(12)).padding([6, 12]).on_press(Message::CopyUrls).style(secondary_button(p)),
+            button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .spacing(8);
-        self.dialog_frame(format!("{:.0}%  {}", d.progress_percent, d.filename), 640.0, body.into(), footer.into())
+        self.dialog_frame_icon(
+            category.glyph(),
+            format!("{:.0}%  {}", d.progress_percent, d.filename),
+            680.0,
+            col.into(),
+            footer.into(),
+        )
     }
 
     fn dialog_complete(&self, id: i64) -> Element<'_, Message> {
@@ -611,7 +841,7 @@ impl IcedApp {
             button(text("Close").size(12)).padding([6, 18]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .spacing(8);
-        self.dialog_frame("Download complete".into(), 520.0, body.into(), footer.into())
+        self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
     }
 
     fn dialog_about(&self) -> Element<'_, Message> {

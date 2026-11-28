@@ -87,6 +87,47 @@ fn build_libtorrent_bridge() {
     }
     println!("cargo:rerun-if-env-changed=IDR_VCPKG_INSTALLED");
 
+    // macOS and Linux: libtorrent from the system package manager, found with pkg-config
+    // (Homebrew `libtorrent-rasterbar`, apt `libtorrent-rasterbar-dev`). Its .pc file
+    // carries the exact include paths, defines and link flags of that build.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        // The bridge uses libtorrent 2.1 APIs; older system packages build without torrents.
+        match pkg_config::Config::new().atleast_version("2.1").probe("libtorrent-rasterbar") {
+            Ok(lt) => {
+                let mut build = cc::Build::new();
+                build
+                    .cpp(true)
+                    .std("c++17")
+                    .files(["cpp/torrent_manager.cpp", "cpp/torrent_c_api.cpp"])
+                    .include("cpp")
+                    .warnings(false);
+                for inc in &lt.include_paths {
+                    build.include(inc);
+                }
+                // libtorrent's headers include Boost, which has no pkg-config file.
+                // Homebrew keeps it under its prefix (Apple silicon or Intel).
+                let brew = std::env::var("HOMEBREW_PREFIX").ok();
+                for dir in brew.iter().map(|p| format!("{}/include", p)).chain(["/opt/homebrew/include".into(), "/usr/local/include".into()]) {
+                    if std::path::Path::new(&dir).join("boost").is_dir() {
+                        build.include(dir);
+                        break;
+                    }
+                }
+                for (k, v) in &lt.defines {
+                    build.define(k, v.as_deref());
+                }
+                build.compile("idr_torrent_bridge");
+                // pkg-config already printed the link flags for libtorrent.
+                println!("cargo:rustc-cfg=idr_libtorrent");
+            }
+            Err(e) => println!(
+                "cargo:warning=libtorrent-rasterbar not found with pkg-config ({}) - building without torrent support",
+                e
+            ),
+        }
+        return;
+    }
+
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let vcpkg = std::env::var("IDR_VCPKG_INSTALLED")
         .map(std::path::PathBuf::from)

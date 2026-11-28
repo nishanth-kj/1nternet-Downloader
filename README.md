@@ -4,10 +4,12 @@
 
 # 1nternet Downloader
 
-A fast download manager for Windows and Android, with a browser extension.
+A fast download manager for Windows, macOS, Linux and Android, with a browser extension.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
 ![License](https://img.shields.io/badge/License-Non--commercial-orange)
 
@@ -15,33 +17,33 @@ A fast download manager for Windows and Android, with a browser extension.
 
 ## Features
 
-- **Windows app:**
+- **Desktop app (Windows, macOS, Linux):**
   - Segmented downloads with live speed, time left and a per-connection map.
   - Torrents: magnet, `.torrent` links and files.
   - Classic list with categories, sortable columns, download and completion windows,
-    batch add, clipboard monitoring, light/dark themes, and start with Windows.
+    batch add, clipboard monitoring, light/dark themes, tray icon, and start at login.
 - **Browser extension:** sends links to the app, and finds videos and audio on pages
   with a download button over the player.
 - **Android app:** its own download and torrent engines.
 
-## Quick start (Windows)
+## Quick start (Windows, macOS, Linux)
 
-```powershell
+```sh
 cd core
 cargo run
-./scripts/register_protocol.ps1 -ExePath (Resolve-Path target\debug\1idm.exe)   # once, for the extension
 ```
 
-Then load `browser/chrome/` (or your browser's folder) as an unpacked extension.
+The app registers the `idr://` link handler for the browser extension by itself. Then load
+`browser/chrome/` (or your browser's folder) as an unpacked extension.
 
-Torrent support needs libtorrent from vcpkg. See
+Torrent support needs libtorrent (vcpkg on Windows, Homebrew on macOS, apt on Linux). See
 [docs/desktop/building.md](docs/desktop/building.md).
 
 ## Repository
 
 | Folder | What it is |
 | --- | --- |
-| `core/` | Windows app (Rust) |
+| `core/` | Desktop app for Windows, macOS and Linux (Rust) |
 | `android/` | Android app |
 | `browser/` | Browser extension for Chrome, Edge, Brave, Opera, Firefox, Safari |
 | `site/` | Website (Next.js) |

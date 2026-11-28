@@ -1,5 +1,6 @@
 pub mod database;
 pub mod enum_base;
+pub mod file_category;
 pub mod format;
 pub mod fs;
 pub mod hash;

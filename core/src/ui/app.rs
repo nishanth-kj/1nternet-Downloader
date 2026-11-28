@@ -87,6 +87,9 @@ pub enum DetailsTab {
 pub enum OptionsTab {
     General,
     Connection,
+    Proxy,
+    Logins,
+    Scheduler,
     Torrent,
     Appearance,
 }
@@ -133,6 +136,24 @@ pub struct OptionsDraft {
     pub max_segments: String,
     pub max_retries: String,
     pub speed_limit: String,
+    pub speed_mode: crate::config::SpeedMode,
+    pub if_file_exists: crate::config::FileExistsAction,
+    pub add_date_to_names: bool,
+    pub user_agent: String,
+    pub proxy_mode: crate::config::ProxyMode,
+    pub proxy_host: String,
+    pub proxy_port: String,
+    pub proxy_user: String,
+    /// Typed only to change it; the saved one stays in the keychain.
+    pub proxy_password: String,
+    pub proxy_bypass: String,
+    /// (site, user, new password typed now — empty keeps the saved one)
+    pub logins: Vec<(String, String, String)>,
+    pub removed_logins: Vec<String>,
+    pub login_site: String,
+    pub login_user: String,
+    pub login_pass: String,
+    pub scheduler: crate::config::SchedulerSettings,
     pub theme: ThemeMode,
     pub accent: Accent,
     pub category_subfolders: bool,
@@ -220,6 +241,33 @@ pub enum Message {
     OptSegments(String),
     OptRetries(String),
     OptSpeedLimit(String),
+    OptSpeedMode(crate::config::SpeedMode),
+    OptUserAgent(String),
+    SchedEnabled(bool),
+    SchedStart(String),
+    SchedStop(String),
+    SchedDay(usize, bool),
+    SchedWhenDone(crate::config::WhenDone),
+    OpenScheduler,
+    AddTorrentFile,
+    ToggleTorrentDropdown,
+    OpenAddMagnet,
+    TorrentFilePicked(Option<std::path::PathBuf>),
+    OptProxyMode(crate::config::ProxyMode),
+    OptProxyHost(String),
+    OptProxyPort(String),
+    OptProxyUser(String),
+    OptProxyPassword(String),
+    OptProxyBypass(String),
+    LoginSite(String),
+    LoginUser(String),
+    LoginPass(String),
+    LoginAdd,
+    LoginRemove(usize),
+    OptFileExists(crate::config::FileExistsAction),
+    OptAddDate(bool),
+    SetSpeedMode(crate::config::SpeedMode),
+    SetPriority(crate::service::Priority),
     OptTheme(ThemeMode),
     OptAccent(Accent),
     SetAccent(Accent),
@@ -305,6 +353,8 @@ pub struct IcedApp {
     pub(super) torrent_view: Option<(DownloadId, TorrentDetails)>,
     pub(super) tracker_input: String,
     pub(super) create_form: CreateTorrentForm,
+    /// The ▾ menu next to the Torrent toolbar button is open.
+    pub(super) torrent_dropdown: bool,
     pub(super) torrent_draft: TorrentDraft,
     tray: Option<Tray>,
     window_hidden: bool,
@@ -365,6 +415,7 @@ impl IcedApp {
             torrent_view: None,
             tracker_input: String::new(),
             create_form: CreateTorrentForm::default(),
+            torrent_dropdown: false,
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
             tray: None,
             window_hidden: false,
@@ -499,6 +550,7 @@ impl IcedApp {
                 Column::Added => added(a).cmp(&added(b)),
                 Column::SavePath => a.destination.cmp(&b.destination),
                 Column::Url => a.url.cmp(&b.url),
+                Column::Priority => self.queue_manager.priority(a.id).cmp(&self.queue_manager.priority(b.id)),
             }
             .then(a.id.cmp(&b.id));
             if self.prefs.sort_descending {
@@ -517,6 +569,7 @@ impl IcedApp {
     fn close_overlays(&mut self) {
         self.menu = None;
         self.context_menu = None;
+        self.torrent_dropdown = false;
     }
 
     fn set_note(&mut self, note: impl Into<String>) {
@@ -998,13 +1051,29 @@ impl IcedApp {
                     max_segments: s.max_segments.to_string(),
                     max_retries: s.max_retries.to_string(),
                     speed_limit: s.speed_limit_k_bps.to_string(),
+                    speed_mode: s.speed_mode,
+                    if_file_exists: s.if_file_exists,
+                    add_date_to_names: s.add_date_to_names,
+                    user_agent: s.user_agent.clone(),
+                    proxy_mode: s.proxy.mode,
+                    proxy_host: s.proxy.host.clone(),
+                    proxy_port: if s.proxy.port == 0 { String::new() } else { s.proxy.port.to_string() },
+                    proxy_user: s.proxy.username.clone(),
+                    proxy_password: String::new(),
+                    proxy_bypass: s.proxy.bypass.clone(),
+                    logins: s.site_logins.iter().map(|l| (l.site.clone(), l.username.clone(), String::new())).collect(),
+                    removed_logins: Vec::new(),
+                    login_site: String::new(),
+                    login_user: String::new(),
+                    login_pass: String::new(),
+                    scheduler: s.scheduler.clone(),
                     theme: self.prefs.theme,
                     accent: self.prefs.accent,
                     category_subfolders: self.prefs.category_subfolders,
                     show_progress_on_start: self.prefs.show_progress_on_start,
                     open_folder_when_done: self.prefs.open_folder_when_done,
                     confirm_remove: self.prefs.confirm_remove,
-                    start_with_windows: startup::is_enabled(),
+                    start_with_windows: crate::service::platform::autostart_enabled(),
                     close_to_tray: self.prefs.close_to_tray,
                     start_minimized: self.prefs.start_minimized,
                     show_complete_dialog: self.prefs.show_complete_dialog,
@@ -1031,6 +1100,110 @@ impl IcedApp {
             Message::OptSegments(v) => self.options.max_segments = v,
             Message::OptRetries(v) => self.options.max_retries = v,
             Message::OptSpeedLimit(v) => self.options.speed_limit = v,
+            Message::OptSpeedMode(m) => self.options.speed_mode = m,
+            Message::OptUserAgent(v) => self.options.user_agent = v,
+            Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
+            Message::SchedStart(v) => self.options.scheduler.start_at = v,
+            Message::SchedStop(v) => self.options.scheduler.stop_at = v,
+            Message::SchedDay(i, b) => {
+                if let Some(d) = self.options.scheduler.days.get_mut(i) {
+                    *d = b;
+                }
+            }
+            Message::SchedWhenDone(w) => self.options.scheduler.when_done = w,
+            Message::OpenScheduler => {
+                let t = self.update(Message::OpenOptions);
+                self.options_tab = OptionsTab::Scheduler;
+                return t;
+            }
+            Message::AddTorrentFile => {
+                self.close_overlays();
+                return Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Add torrent")
+                            .add_filter("Torrent files", &["torrent"])
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    Message::TorrentFilePicked,
+                );
+            }
+            Message::TorrentFilePicked(Some(file)) => {
+                let qm = Arc::clone(&self.queue_manager);
+                let path = file.to_string_lossy().into_owned();
+                let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.set_note(format!("Adding torrent {}…", name));
+                crate::service::spawn(async move {
+                    if let Err(e) = qm.add_download(&path, None, true).await {
+                        tracing::warn!("Couldn't add torrent {}: {}", path, e);
+                    }
+                });
+            }
+            Message::TorrentFilePicked(None) => {}
+            Message::ToggleTorrentDropdown => {
+                let open = !self.torrent_dropdown;
+                self.close_overlays();
+                self.torrent_dropdown = open;
+            }
+            Message::OpenAddMagnet => {
+                let t = self.update(Message::OpenAddDialog);
+                if !self.add.url.trim_start().starts_with("magnet:") {
+                    self.add.url = "magnet:?xt=urn:btih:".into();
+                }
+                return t;
+            }
+            Message::OptProxyMode(m) => self.options.proxy_mode = m,
+            Message::OptProxyHost(v) => self.options.proxy_host = v,
+            Message::OptProxyPort(v) => self.options.proxy_port = v,
+            Message::OptProxyUser(v) => self.options.proxy_user = v,
+            Message::OptProxyPassword(v) => self.options.proxy_password = v,
+            Message::OptProxyBypass(v) => self.options.proxy_bypass = v,
+            Message::LoginSite(v) => self.options.login_site = v,
+            Message::LoginUser(v) => self.options.login_user = v,
+            Message::LoginPass(v) => self.options.login_pass = v,
+            Message::LoginAdd => {
+                let site = self.options.login_site.trim().trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_string();
+                if site.is_empty() || self.options.login_user.trim().is_empty() {
+                    self.options.error = Some("Enter a site and a user name.".into());
+                } else {
+                    self.options.logins.retain(|(s, _, _)| s != &site);
+                    self.options.logins.push((site, self.options.login_user.trim().to_string(), self.options.login_pass.clone()));
+                    self.options.login_site.clear();
+                    self.options.login_user.clear();
+                    self.options.login_pass.clear();
+                    self.options.error = None;
+                }
+            }
+            Message::LoginRemove(i) => {
+                if i < self.options.logins.len() {
+                    let (site, _, _) = self.options.logins.remove(i);
+                    self.options.removed_logins.push(site);
+                }
+            }
+            Message::OptFileExists(r) => self.options.if_file_exists = r,
+            Message::OptAddDate(b) => self.options.add_date_to_names = b,
+            Message::SetSpeedMode(mode) => {
+                self.close_overlays();
+                let mut s = self.settings.clone();
+                s.speed_mode = mode;
+                let to_save = s.clone();
+                if let Err(e) = Config::load().update(|x| *x = to_save) {
+                    self.set_note(format!("Couldn't save the speed mode: {}", e));
+                } else {
+                    self.queue_manager.update_settings(s.clone());
+                    self.settings = s;
+                    self.set_note(format!("Speed mode: {}", mode));
+                }
+            }
+            Message::SetPriority(prio) => {
+                self.close_overlays();
+                for id in self.selected.clone() {
+                    self.queue_manager.set_priority(id, prio);
+                }
+                self.set_note(format!("Priority: {}", prio));
+            }
             Message::OptTheme(t) => self.options.theme = t,
             Message::OptAccent(c) => self.options.accent = c,
             Message::SetAccent(c) => {
@@ -1059,6 +1232,25 @@ impl IcedApp {
                         self.options.error = Some(format!("Couldn't save settings: {}", e));
                         return Task::none();
                     }
+                    // Passwords go to the OS keychain only after the settings saved cleanly.
+                    let o = &self.options;
+                    if !o.proxy_password.is_empty() && !o.proxy_user.trim().is_empty() {
+                        if let Err(e) = crate::service::secrets::set(crate::service::secrets::PROXY, o.proxy_user.trim(), &o.proxy_password) {
+                            self.options.error = Some(format!("Couldn't store the proxy password: {}", e));
+                            return Task::none();
+                        }
+                    }
+                    for site in &o.removed_logins {
+                        crate::service::secrets::remove(crate::service::secrets::SITE_LOGIN, site);
+                    }
+                    for (site, _, pw) in &o.logins {
+                        if !pw.is_empty() {
+                            if let Err(e) = crate::service::secrets::set(crate::service::secrets::SITE_LOGIN, site, pw) {
+                                self.options.error = Some(format!("Couldn't store the password for {}: {}", site, e));
+                                return Task::none();
+                            }
+                        }
+                    }
                     self.queue_manager.update_settings(new_settings.clone());
                     self.settings = new_settings;
                     self.prefs.theme = self.options.theme;
@@ -1074,8 +1266,8 @@ impl IcedApp {
                         self.clip_baseline = false;
                     }
                     self.prefs.monitor_clipboard = self.options.monitor_clipboard;
-                    if self.options.start_with_windows != startup::is_enabled() {
-                        if let Err(e) = startup::set_enabled(self.options.start_with_windows) {
+                    if self.options.start_with_windows != crate::service::platform::autostart_enabled() {
+                        if let Err(e) = crate::service::platform::set_autostart(self.options.start_with_windows) {
                             self.options.error = Some(format!("Couldn't change the startup setting: {}", e));
                             return Task::none();
                         }
@@ -1284,6 +1476,44 @@ impl IcedApp {
         s.max_segments = parse("Connections per download", &o.max_segments, MIN_SEGMENTS, MAX_SEGMENTS)?;
         s.max_retries = parse("Retries", &o.max_retries, MIN_RETRIES, MAX_RETRIES_LIMIT)?;
         s.speed_limit_k_bps = speed;
+        s.speed_mode = o.speed_mode;
+        s.if_file_exists = o.if_file_exists;
+        s.add_date_to_names = o.add_date_to_names;
+        let mut sch = o.scheduler.clone();
+        sch.start_at = sch.start_at.trim().to_string();
+        sch.stop_at = sch.stop_at.trim().to_string();
+        for t in [&sch.start_at, &sch.stop_at] {
+            if !t.is_empty() && crate::config::parse_hhmm(t).is_none() {
+                return Err(format!("\"{}\" isn't a time. Use HH:MM, for example 02:30.", t));
+            }
+        }
+        if sch.enabled && sch.start_at.is_empty() && sch.stop_at.is_empty() {
+            return Err("Set a start or stop time for the scheduler.".into());
+        }
+        s.scheduler = sch;
+        s.user_agent = o.user_agent.trim().to_string();
+        let port = if o.proxy_port.trim().is_empty() {
+            0
+        } else {
+            o.proxy_port.trim().parse::<u16>().map_err(|_| "Proxy port must be a number from 1 to 65535.".to_string())?
+        };
+        if matches!(o.proxy_mode, crate::config::ProxyMode::Http | crate::config::ProxyMode::Socks5)
+            && (o.proxy_host.trim().is_empty() || port == 0)
+        {
+            return Err("Enter the proxy's address and port.".into());
+        }
+        s.proxy = crate::config::ProxySettings {
+            mode: o.proxy_mode,
+            host: o.proxy_host.trim().to_string(),
+            port,
+            username: o.proxy_user.trim().to_string(),
+            bypass: o.proxy_bypass.trim().to_string(),
+        };
+        s.site_logins = o
+            .logins
+            .iter()
+            .map(|(site, user, _)| crate::config::SiteLogin { site: site.clone(), username: user.clone() })
+            .collect();
         Ok(s)
     }
 
@@ -1428,67 +1658,7 @@ fn set_title_bar_dark(handle: iced::window::raw_window_handle::WindowHandle<'_>,
 #[cfg(not(windows))]
 fn set_title_bar_dark(_handle: iced::window::raw_window_handle::WindowHandle<'_>, _dark: bool) {}
 
-/// "Start with Windows": a value under HKCU\...\Run pointing at this exe.
-mod startup {
-    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const VALUE: &str = "1nternet Downloader";
-
-    #[cfg(windows)]
-    fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("reg").args(args).creation_flags(0x0800_0000).output()
-    }
-
-    #[cfg(windows)]
-    pub fn is_enabled() -> bool {
-        reg(&["query", RUN_KEY, "/v", VALUE]).map(|o| o.status.success()).unwrap_or(false)
-    }
-
-    #[cfg(windows)]
-    pub fn set_enabled(on: bool) -> Result<(), String> {
-        let out = if on {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let data = format!("\"{}\"", exe.display());
-            reg(&["add", RUN_KEY, "/v", VALUE, "/t", "REG_SZ", "/d", &data, "/f"])
-        } else {
-            reg(&["delete", RUN_KEY, "/v", VALUE, "/f"])
-        }
-        .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
-    }
-
-    #[cfg(not(windows))]
-    pub fn is_enabled() -> bool {
-        false
-    }
-
-    #[cfg(not(windows))]
-    pub fn set_enabled(_on: bool) -> Result<(), String> {
-        Err("only supported on Windows".into())
-    }
-}
-
-/// Opens a file with its default app, or shows it selected in Explorer.
+/// Opens a file with its default app, or shows it in the file manager.
 fn open_path(path: &str, reveal: bool) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = std::process::Command::new("explorer.exe");
-        if reveal {
-            cmd.raw_arg(format!("/select,\"{}\"", path));
-        } else {
-            cmd.raw_arg(format!("\"{}\"", path));
-        }
-        if let Err(e) = cmd.spawn() {
-            tracing::warn!("Couldn't open {}: {}", path, e);
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (path, reveal);
-    }
+    crate::service::platform::open_path(std::path::Path::new(path), reveal);
 }
