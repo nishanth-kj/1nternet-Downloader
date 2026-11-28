@@ -92,3 +92,12 @@ afterwards.
 
 Simultaneous downloads and the speed limit are saved but the engine doesn't enforce
 them yet.
+
+## Video streams (HLS)
+
+Links ending in `.m3u8` skip the probe and ranged download. `HlsServiceImpl` parses the
+playlist (master playlist → highest-bandwidth variant; `#EXT-X-MAP` init section;
+encrypted streams are refused), and `DownloadServiceImpl::run_hls` downloads the segments
+in parallel (up to the connection setting, max 8, 3 tries each), writes them in order to
+one `.ts` file, and then runs `ffmpeg -c copy` to make an `.mp4` when FFmpeg is on the PATH
+(Options › Files can keep `.ts`). Resuming a stream starts it over.

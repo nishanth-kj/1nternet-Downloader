@@ -570,6 +570,10 @@ impl IcedApp {
             folders,
             horizontal_rule(1),
             text("When a download finishes").size(11.5).color(p.muted),
+            checkbox("Convert video streams (.m3u8) to .mp4 with FFmpeg when it's installed", !o.keep_streams_as_ts)
+                .on_toggle(|b| Message::OptKeepTs(!b))
+                .size(14)
+                .text_size(12),
             row![
                 text("Move the file to").size(12).width(Length::Fixed(110.0)),
                 text_input("leave it where it was saved", &o.move_finished_to)
