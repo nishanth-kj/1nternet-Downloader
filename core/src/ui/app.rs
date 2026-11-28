@@ -133,6 +133,8 @@ pub struct AddForm {
     pub category_subfolder: bool,
     /// Category picked by hand; None means "detect from the file name".
     pub category: Option<FileCategory>,
+    /// Optional expected checksum (MD5, SHA-1 or SHA-256).
+    pub checksum: String,
     pub error: Option<String>,
 }
 
@@ -242,6 +244,9 @@ pub enum Message {
     ClipboardForAdd(Option<String>),
     PasteIntoAdd,
     AddUrlChanged(String),
+    AddChecksum(String),
+    ShowSha256(DownloadId),
+    Sha256Ready(DownloadId, Result<String, String>),
     AddFilenameChanged(String),
     AddFolderChanged(String),
     AddStartNow(bool),
@@ -1023,6 +1028,26 @@ impl IcedApp {
                     )
                 });
             }
+            Message::AddChecksum(v) => self.add.checksum = v,
+            Message::ShowSha256(id) => {
+                if let Some(d) = self.find(id) {
+                    let path = PathBuf::from(&d.destination);
+                    self.set_note("Computing SHA-256…");
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || crate::utils::file_checksum(&path, "SHA-256").map_err(|e| e.to_string()))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()))
+                        },
+                        move |r| Message::Sha256Ready(id, r),
+                    );
+                }
+            }
+            Message::Sha256Ready(_, Ok(hash)) => {
+                self.set_note(format!("SHA-256: {} (copied)", hash));
+                return iced::clipboard::write(hash);
+            }
+            Message::Sha256Ready(_, Err(e)) => self.set_note(format!("Couldn't hash the file: {}", e)),
             Message::AddUrlChanged(u) => {
                 self.add.url = u;
                 self.add.error = None;
@@ -1080,17 +1105,21 @@ impl IcedApp {
                     self.add.error = Some("Choose a folder to save to.".into());
                     return Task::none();
                 }
+                let checksum = self.add.checksum.trim().to_string();
+                if !checksum.is_empty() && crate::utils::parse_checksum(&checksum).is_none() {
+                    self.add.error = Some("The checksum must be an MD5 (32), SHA-1 (40) or SHA-256 (64) hex value.".into());
+                    return Task::none();
+                }
                 let dupe = self.downloads.iter().any(|d| d.url == url);
                 let qm = Arc::clone(&self.queue_manager);
                 let start = self.add.start_now;
                 let override_name = if name.is_empty() { None } else { Some(name) };
                 let url_for_task = url.clone();
                 crate::services::spawn(async move {
-                    if let Err(e) = qm
-                        .add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start)
-                        .await
-                    {
-                        tracing::warn!("Adding download {} failed: {}", url_for_task, e);
+                    match qm.add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start).await {
+                        Ok(id) if !checksum.is_empty() => qm.set_expected_checksum(id, &checksum),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("Adding download {} failed: {}", url_for_task, e),
                     }
                 });
                 self.dialog = None;
