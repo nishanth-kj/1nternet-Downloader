@@ -41,5 +41,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # TypeScript 7 (native compiler) type-checks the site; lint and Next.js use the 6.0 API.
+      - name: Type-check (TypeScript 7)
+        run: npm run typecheck
+
       - name: Build static site
         run: npm run build
