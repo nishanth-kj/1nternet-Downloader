@@ -1,4 +1,4 @@
-# core/ — Windows desktop app (Rust)
+# core/ — desktop app (Rust; Windows, macOS, Linux)
 
 Docs: [building](../docs/desktop/building.md) · [architecture](../docs/desktop/architecture.md) ·
 [UI](../docs/desktop/ui.md) · [torrents](../docs/desktop/torrents.md)
@@ -33,5 +33,6 @@ cargo check      # when the exe is locked by a running copy
 - Changing `DownloadSnapshot` fields breaks `tests/` (owner approval needed).
 - After engine changes, run the manual check in
   [testing.md](../docs/contributing/testing.md) with a scratch `APPDATA`.
-- `scripts/build.ps1` wraps cargo (`-Release`, `-Test`, `-InstallDeps` for libtorrent).
-  `build/` and `out/` are leftovers from the old C++ build.
+- The app targets Windows, macOS and Linux. Put OS-specific code in
+  `src/service/impl/platform.rs` (or behind `cfg`), never assume Windows elsewhere.
+- No setup scripts: the app registers `idr://` and start-at-login itself.

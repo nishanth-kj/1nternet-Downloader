@@ -4,6 +4,10 @@ pub mod format;
 pub mod prefs;
 pub mod theme;
 mod torrent_ui;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
+#[cfg(not(any(windows, target_os = "macos")))]
+#[path = "tray_stub.rs"]
 mod tray;
 mod view;
 

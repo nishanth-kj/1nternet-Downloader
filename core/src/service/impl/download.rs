@@ -187,6 +187,86 @@ impl SchedulerService for DynamicScheduler {
     }
 }
 
+/// Shared download bandwidth limit for every HTTP download (token bucket, allowing a
+/// little debt so large chunks don't stall). 0 = unlimited.
+pub struct RateLimiter {
+    rate: AtomicU64,
+    state: parking_lot::Mutex<(f64, Instant)>,
+}
+
+impl RateLimiter {
+    fn global() -> &'static RateLimiter {
+        static LIMITER: std::sync::OnceLock<RateLimiter> = std::sync::OnceLock::new();
+        LIMITER.get_or_init(|| RateLimiter { rate: AtomicU64::new(0), state: parking_lot::Mutex::new((0.0, Instant::now())) })
+    }
+
+    /// Sets the shared limit in bytes per second (0 = no limit).
+    pub fn set_limit(bytes_per_sec: u64) {
+        let l = Self::global();
+        l.rate.store(bytes_per_sec, Ordering::Relaxed);
+        *l.state.lock() = (bytes_per_sec as f64, Instant::now());
+    }
+
+    pub fn limit() -> u64 {
+        Self::global().rate.load(Ordering::Relaxed)
+    }
+
+    /// Bytes downloaded within the last `window` (for the download quota).
+    pub fn bytes_within(window: std::time::Duration) -> u64 {
+        let mut log = quota_log().lock();
+        let now = Instant::now();
+        while log.front().is_some_and(|(t, _)| now.duration_since(*t) > window) {
+            log.pop_front();
+        }
+        log.iter().map(|(_, b)| *b).sum()
+    }
+
+    /// Waits until `bytes` may be written under the current limit.
+    pub async fn acquire(bytes: usize) {
+        record_quota(bytes as u64);
+        let l = Self::global();
+        let rate = l.rate.load(Ordering::Relaxed);
+        if rate == 0 {
+            return;
+        }
+        let wait = {
+            let mut s = l.state.lock();
+            let now = Instant::now();
+            let rate_f = rate as f64;
+            // Refill, capped at one second of burst.
+            s.0 = (s.0 + now.duration_since(s.1).as_secs_f64() * rate_f).min(rate_f);
+            s.1 = now;
+            s.0 -= bytes as f64;
+            if s.0 >= 0.0 {
+                0.0
+            } else {
+                -s.0 / rate_f
+            }
+        };
+        if wait > 0.0 {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(wait.min(5.0))).await;
+        }
+    }
+}
+
+/// Per-second buckets of downloaded bytes, kept for up to 7 days (download quota).
+fn quota_log() -> &'static parking_lot::Mutex<VecDeque<(Instant, u64)>> {
+    static LOG: std::sync::OnceLock<parking_lot::Mutex<VecDeque<(Instant, u64)>>> = std::sync::OnceLock::new();
+    LOG.get_or_init(|| parking_lot::Mutex::new(VecDeque::new()))
+}
+
+fn record_quota(bytes: u64) {
+    let mut log = quota_log().lock();
+    let now = Instant::now();
+    match log.back_mut() {
+        Some((t, b)) if now.duration_since(*t).as_secs() < 1 => *b += bytes,
+        _ => log.push_back((now, bytes)),
+    }
+    while log.front().is_some_and(|(t, _)| now.duration_since(*t).as_secs() > 7 * 24 * 3600) {
+        log.pop_front();
+    }
+}
+
 /// Rolling Speed Meter calculation using a sliding window
 pub struct SpeedMeter {
     samples: VecDeque<(Instant, u64)>,
@@ -333,6 +413,28 @@ impl DownloadTask {
         snapshot
     }
 
+    /// Puts a task back into the state saved in the database (used at startup).
+    pub fn restore_state(&self, status: DownloadStatus, downloaded: u64, total: u64) {
+        self.total_bytes.store(total, Ordering::SeqCst);
+        self.downloaded_bytes.store(downloaded, Ordering::SeqCst);
+        // Unfinished downloads come back paused; the user (or the queue) resumes them.
+        *self.status.write() = match status {
+            DownloadStatus::Completed | DownloadStatus::Error => status,
+            _ => DownloadStatus::Paused,
+        };
+    }
+
+    /// Waiting for a free download slot.
+    pub fn mark_queued(&self) {
+        self.stop_requested.store(false, Ordering::SeqCst);
+        *self.status.write() = DownloadStatus::Queued;
+        let _ = self.snapshot_tx.send(self.get_snapshot());
+    }
+
+    pub fn status(&self) -> DownloadStatus {
+        *self.status.read()
+    }
+
     pub fn pause(&self) {
         self.stop_requested.store(true, Ordering::SeqCst);
         *self.status.write() = DownloadStatus::Paused;
@@ -412,7 +514,13 @@ impl DownloadTask {
 
     async fn run_segmented(&self, total_bytes: u64) -> Result<()> {
         let temp_path = self.destination.with_extension("idm_tmp");
-        let worker_count = (self.settings.max_segments as usize).clamp(MIN_CONNECTIONS, MAX_CONNECTIONS);
+        let mut worker_count = (self.settings.max_segments as usize).clamp(MIN_CONNECTIONS, MAX_CONNECTIONS);
+        // Per-server limit from Options › Connection.
+        if let Some(host) = url::Url::parse(&self.url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+            if let Some(limit) = self.settings.server_limits.iter().find(|l| l.matches(&host)) {
+                worker_count = worker_count.min((limit.max_connections as usize).max(1));
+            }
+        }
 
         let file = OpenOptions::new()
             .read(true)
@@ -501,6 +609,7 @@ impl DownloadTask {
                                 let allowed = (end - current_offset + 1).min(chunk.len() as u64) as usize;
                                 let data = &chunk[..allowed];
                                 let chunk_len = data.len() as u64;
+                                RateLimiter::acquire(data.len()).await;
 
                                 {
                                     let mut f = file_clone.lock().await;
@@ -625,6 +734,7 @@ impl DownloadTask {
             }
 
             let chunk = chunk_res?;
+            RateLimiter::acquire(chunk.len()).await;
             file.write_all(&chunk)
                 .await
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
