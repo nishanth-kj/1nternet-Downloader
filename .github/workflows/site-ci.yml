@@ -31,7 +31,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: site/package-lock.json
 
@@ -40,6 +40,10 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      # TypeScript 7 (native compiler) type-checks the site; lint and Next.js use the 6.0 API.
+      - name: Type-check (TypeScript 7)
+        run: npm run typecheck
 
       - name: Build static site
         run: npm run build
