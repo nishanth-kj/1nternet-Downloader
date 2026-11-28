@@ -3,6 +3,7 @@ use crate::config::system::{
     MAX_CONCURRENT_DOWNLOADS, MAX_RETRIES_LIMIT, MAX_SEGMENTS, MIN_CONCURRENT_DOWNLOADS,
     MIN_RETRIES, MIN_SEGMENTS,
 };
+use crate::constants::{FileExistsAction, ProxyMode, SpeedMode, WhenDone};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -53,31 +54,6 @@ pub struct Settings {
     pub sounds: SoundSettings,
     #[serde(default)]
     pub scheduler: SchedulerSettings,
-}
-
-/// What to do once every download has finished (after a scheduled start).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum WhenDone {
-    #[default]
-    Nothing,
-    ExitApp,
-    Sleep,
-    ShutDown,
-}
-
-impl WhenDone {
-    pub const ALL: [WhenDone; 4] = [WhenDone::Nothing, WhenDone::ExitApp, WhenDone::Sleep, WhenDone::ShutDown];
-}
-
-impl std::fmt::Display for WhenDone {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            WhenDone::Nothing => "Do nothing",
-            WhenDone::ExitApp => "Exit 1nternet Downloader",
-            WhenDone::Sleep => "Put the computer to sleep",
-            WhenDone::ShutDown => "Shut down the computer",
-        })
-    }
 }
 
 /// Start and stop downloads at set times on chosen days.
@@ -216,32 +192,6 @@ mod wildcard_tests {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ProxyMode {
-    /// Direct connection.
-    #[default]
-    None,
-    /// HTTP_PROXY / HTTPS_PROXY / ALL_PROXY environment settings.
-    System,
-    Http,
-    Socks5,
-}
-
-impl ProxyMode {
-    pub const ALL: [ProxyMode; 4] = [ProxyMode::None, ProxyMode::System, ProxyMode::Http, ProxyMode::Socks5];
-}
-
-impl std::fmt::Display for ProxyMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            ProxyMode::None => "No proxy",
-            ProxyMode::System => "Use system settings",
-            ProxyMode::Http => "HTTP proxy",
-            ProxyMode::Socks5 => "SOCKS5 proxy",
-        })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProxySettings {
@@ -266,66 +216,6 @@ impl SiteLogin {
         let site = self.site.trim().trim_start_matches("*.").to_ascii_lowercase();
         let host = host.to_ascii_lowercase();
         !site.is_empty() && (host == site || host.ends_with(&format!(".{}", site)))
-    }
-}
-
-/// Download speed presets (like the "traffic modes" of other download managers).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum SpeedMode {
-    #[default]
-    Unlimited,
-    Medium,
-    Low,
-    Snail,
-    Custom,
-}
-
-impl SpeedMode {
-    pub const ALL: [SpeedMode; 5] = [SpeedMode::Unlimited, SpeedMode::Medium, SpeedMode::Low, SpeedMode::Snail, SpeedMode::Custom];
-
-    /// Limit in KB/s for this mode (0 = no limit). `custom` is used for Custom.
-    pub fn limit_kbps(self, custom: i64) -> u64 {
-        match self {
-            SpeedMode::Unlimited => 0,
-            SpeedMode::Medium => 2048,
-            SpeedMode::Low => 512,
-            SpeedMode::Snail => 64,
-            SpeedMode::Custom => custom.max(0) as u64,
-        }
-    }
-}
-
-impl std::fmt::Display for SpeedMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            SpeedMode::Unlimited => "Unlimited",
-            SpeedMode::Medium => "Medium (2 MB/s)",
-            SpeedMode::Low => "Low (512 KB/s)",
-            SpeedMode::Snail => "Snail (64 KB/s)",
-            SpeedMode::Custom => "Custom limit",
-        })
-    }
-}
-
-/// Rule for a download whose file name already exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum FileExistsAction {
-    /// Save as "name (1).ext", "name (2).ext", …
-    #[default]
-    Rename,
-    Overwrite,
-}
-
-impl FileExistsAction {
-    pub const ALL: [FileExistsAction; 2] = [FileExistsAction::Rename, FileExistsAction::Overwrite];
-}
-
-impl std::fmt::Display for FileExistsAction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            FileExistsAction::Rename => "Save with a new name (1), (2)…",
-            FileExistsAction::Overwrite => "Overwrite the old file",
-        })
     }
 }
 

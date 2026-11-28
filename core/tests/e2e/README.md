@@ -2,7 +2,7 @@
 
 There is no automated test suite. This harness exercises the real app the same way
 the browser extensions do (`idr://` handoff) against a local server whose failure
-modes are deterministic. Run it after changing anything under `core/src/service/`.
+modes are deterministic. Run it after changing anything under `core/src/services/`.
 
 ## 1. Start the server
 

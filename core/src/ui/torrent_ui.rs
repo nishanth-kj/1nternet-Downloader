@@ -1,7 +1,7 @@
 //! Torrent screens: the details window, "Create torrent" and the Options › Torrent page.
 
 use crate::config::{TorrentEncryption, TorrentSettings};
-use crate::service::r#impl::torrent::{TorrentDetails, TrackerState};
+use crate::services::{TorrentDetails, TrackerState};
 use crate::ui::app::{IcedApp, Message};
 use crate::ui::format;
 use crate::ui::view::{flat_button, input_style, primary_button, secondary_button};

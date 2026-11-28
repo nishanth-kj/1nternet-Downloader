@@ -1,4 +1,4 @@
-use idm_lib::service::{fast_crc32, fast_is_all_zero};
+use idm_lib::services::{fast_crc32, fast_is_all_zero};
 
 #[test]
 fn test_fast_crc32() {

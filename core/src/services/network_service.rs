@@ -1,7 +1,12 @@
 use crate::exception::Result;
-use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::pin::Pin;
+use serde::{Deserialize, Serialize};
+
+/// Service trait defining remote endpoint probing contract
+pub trait NetworkServiceTrait: Send + Sync {
+    fn probe<'a>(&'a self, url: &'a str) -> Pin<Box<dyn Future<Output = Result<RemoteCapabilities>> + Send + 'a>>;
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteCapabilities {
@@ -20,10 +25,3 @@ impl RemoteCapabilities {
         self.accepts_ranges && self.content_length.map(|l| l > 1024 * 512).unwrap_or(false)
     }
 }
-
-/// Service trait defining remote endpoint probing contract
-pub trait NetworkService: Send + Sync {
-    fn probe<'a>(&'a self, url: &'a str) -> Pin<Box<dyn Future<Output = Result<RemoteCapabilities>> + Send + 'a>>;
-}
-
-pub use crate::service::r#impl::network::NetworkClient;

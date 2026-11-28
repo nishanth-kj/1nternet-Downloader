@@ -49,7 +49,7 @@ node --check browser/<name>/background.js           # extension (also popup.js, 
 
 ## Verify, then report
 
-A build that compiles proves nothing about downloads. After changing `core/src/service/`
+A build that compiles proves nothing about downloads. After changing `core/src/services/`
 or `core/cpp/`, run the manual check in [testing.md](docs/contributing/testing.md). Test
 with a scratch `APPDATA` so you don't touch the owner's downloads, and close the owner's
 running copy first only if they agree (a second launch hands its URL to the first).
