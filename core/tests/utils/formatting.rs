@@ -1,4 +1,4 @@
-use idm_lib::service::decode_idr_url;
+use idm_lib::services::decode_idr_url;
 use idm_lib::utils::format::{format_bytes, format_eta, format_percent, format_speed};
 
 #[test]

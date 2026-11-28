@@ -10,7 +10,7 @@ Each one comes from a real bug or a deliberate decision.
    the exact `Content-Range` asked for, before anything is written.
 2. **Never mark a download Completed without checking the size on disk** against the
    expected total.
-3. **All HTTP goes through `NetworkClient`** (`core/src/service/impl/network.rs`).
+3. **All HTTP goes through `NetworkServiceImpl`** (`core/src/services/impl/network_service_impl.rs`).
 4. **`DownloadStatus` values are stored as integers.** Add new values at the end; never
    renumber them.
 
@@ -18,7 +18,7 @@ Each one comes from a real bug or a deliberate decision.
 
 5. **libtorrent headers only in `core/cpp/torrent_manager.cpp` and
    `torrent_metainfo.cpp`.** Rust reaches libtorrent only through
-   `cpp/torrent_c_api.h`, from `service/impl/torrent.rs`.
+   `cpp/torrent_c_api.h`, from `services/impl/torrent_service_impl.rs`.
 6. **No hand-written BitTorrent or bencode code.**
 7. **The C API catches every C++ exception.** None may cross into Rust.
 
@@ -48,7 +48,12 @@ Each one comes from a real bug or a deliberate decision.
 - Edition 2021. Keep the build warning-free (`cargo build` shows warnings).
 - Errors are `IdmException` (`core/src/exception/`); return `Result`, don't panic in
   engine code.
-- Traits live in `service/*.rs`, implementations in `service/impl/`.
+- Services follow one naming rule: `services/<name>_service.rs` holds `pub trait <Name>ServiceTrait`,
+  and `services/impl/<name>_service_impl.rs` holds `pub struct <Name>ServiceImpl` with its
+  `impl` and `impl <Name>ServiceTrait for <Name>ServiceImpl`. One trait or struct per file.
+  A service's data types (e.g. `TorrentDetails`, `DownloadSnapshot`) live in its trait file;
+  its enums in `constants/` (`define_code_value_enum!`). C bindings for libtorrent sit in
+  `torrent_service_impl.rs`. `model/` only holds the SQLite tables (`model/database/`).
 - SQL lives next to its table struct in `model/database/`.
 - `unsafe` is allowed only for FFI, with a `// SAFETY:` comment.
 - Log through `tracing`: `info` for lifecycle, `warn` for retries, `error` for failures.

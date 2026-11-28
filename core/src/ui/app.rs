@@ -1,16 +1,19 @@
 //! Main window state and message handling. Rendering lives in `view.rs` and `dialogs.rs`.
 
 use crate::config::{Config, Settings};
+use crate::services::{SecretServiceImpl, SecretServiceTrait};
+use crate::services::{PlatformServiceImpl, PlatformServiceTrait};
 use crate::config::system::{
     MAX_CONCURRENT_DOWNLOADS, MAX_RETRIES_LIMIT, MAX_SEGMENTS, MIN_CONCURRENT_DOWNLOADS, MIN_RETRIES, MIN_SEGMENTS,
 };
-use crate::model::{DownloadId, DownloadSnapshot, DownloadStatus};
-use crate::service::QueueManager;
+use crate::model::{DownloadId, DownloadStatus};
+use crate::services::DownloadSnapshot;
+use crate::services::QueueServiceImpl;
 use crate::ui::format::{self, FileCategory};
 use crate::ui::prefs::{Column, UiPrefs};
 use crate::ui::theme::{Accent, Palette, ThemeMode};
 use crate::ui::torrent_ui::{CreateTorrentForm, FilePriority, PieceSize, TorrentDraft, TorrentOpt, TorrentTab};
-use crate::service::TorrentDetails;
+use crate::services::TorrentDetails;
 use crate::ui::tray::{Tray, TrayAction};
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::widget::{text_editor, text_input};
@@ -136,11 +139,11 @@ pub struct OptionsDraft {
     pub max_segments: String,
     pub max_retries: String,
     pub speed_limit: String,
-    pub speed_mode: crate::config::SpeedMode,
-    pub if_file_exists: crate::config::FileExistsAction,
+    pub speed_mode: crate::constants::SpeedMode,
+    pub if_file_exists: crate::constants::FileExistsAction,
     pub add_date_to_names: bool,
     pub user_agent: String,
-    pub proxy_mode: crate::config::ProxyMode,
+    pub proxy_mode: crate::constants::ProxyMode,
     pub proxy_host: String,
     pub proxy_port: String,
     pub proxy_user: String,
@@ -241,19 +244,19 @@ pub enum Message {
     OptSegments(String),
     OptRetries(String),
     OptSpeedLimit(String),
-    OptSpeedMode(crate::config::SpeedMode),
+    OptSpeedMode(crate::constants::SpeedMode),
     OptUserAgent(String),
     SchedEnabled(bool),
     SchedStart(String),
     SchedStop(String),
     SchedDay(usize, bool),
-    SchedWhenDone(crate::config::WhenDone),
+    SchedWhenDone(crate::constants::WhenDone),
     OpenScheduler,
     AddTorrentFile,
     ToggleTorrentDropdown,
     OpenAddMagnet,
     TorrentFilePicked(Option<std::path::PathBuf>),
-    OptProxyMode(crate::config::ProxyMode),
+    OptProxyMode(crate::constants::ProxyMode),
     OptProxyHost(String),
     OptProxyPort(String),
     OptProxyUser(String),
@@ -264,10 +267,10 @@ pub enum Message {
     LoginPass(String),
     LoginAdd,
     LoginRemove(usize),
-    OptFileExists(crate::config::FileExistsAction),
+    OptFileExists(crate::constants::FileExistsAction),
     OptAddDate(bool),
-    SetSpeedMode(crate::config::SpeedMode),
-    SetPriority(crate::service::Priority),
+    SetSpeedMode(crate::constants::SpeedMode),
+    SetPriority(crate::constants::Priority),
     OptTheme(ThemeMode),
     OptAccent(Accent),
     SetAccent(Accent),
@@ -313,7 +316,7 @@ pub enum Message {
 }
 
 pub struct IcedApp {
-    pub(super) queue_manager: Arc<QueueManager>,
+    pub(super) queue_manager: Arc<QueueServiceImpl>,
     pub(super) downloads: Vec<DownloadSnapshot>,
     pub(super) meta: HashMap<DownloadId, RowMeta>,
     pub(super) filter: Filter,
@@ -373,7 +376,7 @@ fn now() -> i64 {
 }
 
 impl IcedApp {
-    pub fn new(queue_manager: Arc<QueueManager>) -> (Self, Task<Message>) {
+    pub fn new(queue_manager: Arc<QueueServiceImpl>) -> (Self, Task<Message>) {
         let settings = Config::load().get();
         let prefs = UiPrefs::load();
         let mut app = Self {
@@ -588,9 +591,9 @@ impl IcedApp {
 
     fn refresh_add_suggestions(&mut self) {
         if !self.add.filename_edited {
-            let is_torrent = crate::service::TorrentManager::is_torrent_url(&self.add.url);
+            let is_torrent = crate::services::TorrentServiceImpl::is_torrent_url(&self.add.url);
             self.add.filename = if format::is_supported_link(&self.add.url) && !is_torrent {
-                crate::service::network::NetworkClient::extract_filename_from_url(self.add.url.trim())
+                crate::services::NetworkServiceImpl::extract_filename_from_url(self.add.url.trim())
             } else {
                 String::new()
             };
@@ -985,7 +988,7 @@ impl IcedApp {
                 let start = self.add.start_now;
                 let override_name = if name.is_empty() { None } else { Some(name) };
                 let url_for_task = url.clone();
-                crate::service::spawn(async move {
+                crate::services::spawn(async move {
                     if let Err(e) = qm
                         .add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start)
                         .await
@@ -1031,7 +1034,7 @@ impl IcedApp {
                 let qm = Arc::clone(&self.queue_manager);
                 let start = self.batch_start_now;
                 let n = links.len();
-                crate::service::spawn(async move {
+                crate::services::spawn(async move {
                     for link in links {
                         if let Err(e) = qm.add_download(&link, None, start).await {
                             tracing::warn!("Adding download {} failed: {}", link, e);
@@ -1073,7 +1076,7 @@ impl IcedApp {
                     show_progress_on_start: self.prefs.show_progress_on_start,
                     open_folder_when_done: self.prefs.open_folder_when_done,
                     confirm_remove: self.prefs.confirm_remove,
-                    start_with_windows: crate::service::platform::autostart_enabled(),
+                    start_with_windows: PlatformServiceImpl.autostart_enabled(),
                     close_to_tray: self.prefs.close_to_tray,
                     start_minimized: self.prefs.start_minimized,
                     show_complete_dialog: self.prefs.show_complete_dialog,
@@ -1135,7 +1138,7 @@ impl IcedApp {
                 let path = file.to_string_lossy().into_owned();
                 let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.set_note(format!("Adding torrent {}…", name));
-                crate::service::spawn(async move {
+                crate::services::spawn(async move {
                     if let Err(e) = qm.add_download(&path, None, true).await {
                         tracing::warn!("Couldn't add torrent {}: {}", path, e);
                     }
@@ -1235,17 +1238,17 @@ impl IcedApp {
                     // Passwords go to the OS keychain only after the settings saved cleanly.
                     let o = &self.options;
                     if !o.proxy_password.is_empty() && !o.proxy_user.trim().is_empty() {
-                        if let Err(e) = crate::service::secrets::set(crate::service::secrets::PROXY, o.proxy_user.trim(), &o.proxy_password) {
+                        if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_PROXY, o.proxy_user.trim(), &o.proxy_password) {
                             self.options.error = Some(format!("Couldn't store the proxy password: {}", e));
                             return Task::none();
                         }
                     }
                     for site in &o.removed_logins {
-                        crate::service::secrets::remove(crate::service::secrets::SITE_LOGIN, site);
+                        SecretServiceImpl.remove(crate::config::SECRET_SITE_LOGIN, site);
                     }
                     for (site, _, pw) in &o.logins {
                         if !pw.is_empty() {
-                            if let Err(e) = crate::service::secrets::set(crate::service::secrets::SITE_LOGIN, site, pw) {
+                            if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_SITE_LOGIN, site, pw) {
                                 self.options.error = Some(format!("Couldn't store the password for {}: {}", site, e));
                                 return Task::none();
                             }
@@ -1266,8 +1269,8 @@ impl IcedApp {
                         self.clip_baseline = false;
                     }
                     self.prefs.monitor_clipboard = self.options.monitor_clipboard;
-                    if self.options.start_with_windows != crate::service::platform::autostart_enabled() {
-                        if let Err(e) = crate::service::platform::set_autostart(self.options.start_with_windows) {
+                    if self.options.start_with_windows != PlatformServiceImpl.autostart_enabled() {
+                        if let Err(e) = PlatformServiceImpl.set_autostart(self.options.start_with_windows) {
                             self.options.error = Some(format!("Couldn't change the startup setting: {}", e));
                             return Task::none();
                         }
@@ -1380,8 +1383,8 @@ impl IcedApp {
                 return Task::perform(
                     async move {
                         let out = output.clone();
-                        let job = crate::service::get_runtime().spawn_blocking(move || {
-                            crate::service::TorrentManager::create_torrent_file(
+                        let job = crate::services::get_runtime().spawn_blocking(move || {
+                            crate::services::TorrentServiceImpl::create_torrent_file(
                                 &source, &out, &trackers, &web_seeds, &comment, piece, private,
                             )
                         });
@@ -1405,7 +1408,7 @@ impl IcedApp {
                                 .parent()
                                 .map(|p| p.to_path_buf());
                             let qm = Arc::clone(&self.queue_manager);
-                            crate::service::spawn(async move {
+                            crate::services::spawn(async move {
                                 if let Err(e) = qm.add_download_as(&path, folder, None, true).await {
                                     tracing::warn!("Seeding the new torrent failed: {}", e);
                                 }
@@ -1497,7 +1500,7 @@ impl IcedApp {
         } else {
             o.proxy_port.trim().parse::<u16>().map_err(|_| "Proxy port must be a number from 1 to 65535.".to_string())?
         };
-        if matches!(o.proxy_mode, crate::config::ProxyMode::Http | crate::config::ProxyMode::Socks5)
+        if matches!(o.proxy_mode, crate::constants::ProxyMode::Http | crate::constants::ProxyMode::Socks5)
             && (o.proxy_host.trim().is_empty() || port == 0)
         {
             return Err("Enter the proxy's address and port.".into());
@@ -1660,5 +1663,5 @@ fn set_title_bar_dark(_handle: iced::window::raw_window_handle::WindowHandle<'_>
 
 /// Opens a file with its default app, or shows it in the file manager.
 fn open_path(path: &str, reveal: bool) {
-    crate::service::platform::open_path(std::path::Path::new(path), reveal);
+    PlatformServiceImpl.open_path(std::path::Path::new(path), reveal);
 }

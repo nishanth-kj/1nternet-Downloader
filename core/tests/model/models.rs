@@ -1,6 +1,5 @@
-use idm_lib::model::{
-    AddDownloadRequest, DownloadAction, DownloadActionRequest, DownloadSnapshot, DownloadStatus,
-};
+use idm_lib::model::DownloadStatus;
+use idm_lib::services::DownloadSnapshot;
 
 #[test]
 fn test_download_snapshot_calculations() {
@@ -25,18 +24,4 @@ fn test_download_snapshot_calculations() {
 
     assert_eq!(snap.calculate_progress(), 50.0);
     assert_eq!(snap.calculate_eta(), Some(5)); // (1000-500)/100 = 5 seconds
-}
-
-#[test]
-fn test_request_models() {
-    let req = AddDownloadRequest::new("https://example.com/test.iso");
-    assert_eq!(req.url, "https://example.com/test.iso");
-    assert!(req.auto_start);
-
-    let action = DownloadActionRequest {
-        id: 42,
-        action: DownloadAction::Pause,
-    };
-    assert_eq!(action.id, 42);
-    assert_eq!(action.action, DownloadAction::Pause);
 }

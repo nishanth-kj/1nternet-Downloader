@@ -310,7 +310,7 @@ impl IcedApp {
                     .style(input_style(p)),
                 row![
                     text("If the file name exists").size(11.5).color(p.muted).width(Length::Fixed(150.0)),
-                    pick_list(&crate::config::FileExistsAction::ALL[..], Some(o.if_file_exists), Message::OptFileExists).text_size(12),
+                    pick_list(&crate::constants::FileExistsAction::ALL[..], Some(o.if_file_exists), Message::OptFileExists).text_size(12),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -380,7 +380,7 @@ impl IcedApp {
                 ),
                 row![
                     text("Speed mode").size(11.5).color(p.muted).width(Length::Fixed(190.0)),
-                    pick_list(&crate::config::SpeedMode::ALL[..], Some(o.speed_mode), Message::OptSpeedMode).text_size(12),
+                    pick_list(&crate::constants::SpeedMode::ALL[..], Some(o.speed_mode), Message::OptSpeedMode).text_size(12),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -452,7 +452,7 @@ impl IcedApp {
     fn options_proxy_page(&self) -> Element<'_, Message> {
         let p = self.palette;
         let o = &self.options;
-        let manual = matches!(o.proxy_mode, crate::config::ProxyMode::Http | crate::config::ProxyMode::Socks5);
+        let manual = matches!(o.proxy_mode, crate::constants::ProxyMode::Http | crate::constants::ProxyMode::Socks5);
         let lbl = |s: &'static str| text(s).size(11.5).color(p.muted).width(Length::Fixed(120.0));
         let input = |ph: &'static str, v: &str, f: fn(String) -> Message, w: f32| {
             text_input(ph, v)
@@ -465,7 +465,7 @@ impl IcedApp {
         column![
             row![
                 lbl("Proxy"),
-                pick_list(&crate::config::ProxyMode::ALL[..], Some(o.proxy_mode), Message::OptProxyMode).text_size(12),
+                pick_list(&crate::constants::ProxyMode::ALL[..], Some(o.proxy_mode), Message::OptProxyMode).text_size(12),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -525,7 +525,7 @@ impl IcedApp {
             row![lbl("On these days"), days].spacing(8).align_y(Alignment::Center),
             row![
                 lbl("When all are finished"),
-                pick_list(&crate::config::WhenDone::ALL[..], Some(s.when_done), Message::SchedWhenDone).text_size(12),
+                pick_list(&crate::constants::WhenDone::ALL[..], Some(s.when_done), Message::SchedWhenDone).text_size(12),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

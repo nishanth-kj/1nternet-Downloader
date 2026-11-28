@@ -4,9 +4,9 @@ Torrents use **libtorrent-rasterbar 2.x** through a small C++ bridge. Rust never
 libtorrent types; it calls a plain C API.
 
 ```text
-src/service/impl/queue.rs   ── QueueManager: torrents in the normal list
+src/services/impl/queue_service_impl.rs   ── QueueManager: torrents in the normal list
         │
-src/service/impl/torrent.rs ── TorrentManager: safe Rust wrapper, FFI declarations
+src/services/impl/torrent_service_impl.rs ── TorrentManager: safe Rust wrapper, FFI declarations
         │  extern "C"
 cpp/torrent_c_api.{h,cpp}   ── C API; catches every C++ exception
         │
@@ -19,7 +19,7 @@ cpp/torrent_manager.cpp     ── the one lt::session and the torrent handles
 `build.rs` compiles `cpp/torrent_manager.cpp` and `cpp/torrent_c_api.cpp` (C++17) with
 the same defines as vcpkg's `LibtorrentRasterbar` target, links `torrent-rasterbar.lib`,
 and sets `cfg(idr_libtorrent)`. If libtorrent isn't found, that cfg isn't set and
-every `TorrentManager` call reports torrent support as unavailable, instead of the
+every `TorrentServiceImpl` call reports torrent support as unavailable, instead of the
 build failing.
 
 Keep the defines in `build.rs` in step with
@@ -35,7 +35,7 @@ whenever libtorrent is upgraded. A mismatch breaks the ABI.
 - **Start and pause:** torrents are added *without* `auto_managed`, so libtorrent's
   queue never overrides a user's pause. Because libtorrent adds torrents paused by
   default, the bridge clears `paused` explicitly when the download should start.
-- **In the list:** `QueueManager::torrent_snapshots` maps each torrent to a
+- **In the list:** `QueueServiceImpl::torrent_snapshots` maps each torrent to a
   `DownloadSnapshot` (`is_torrent`, seeds and peers, speed, size). Seeding counts as
   Completed. Status changes are written to the database.
 - **Restart:** saved torrents are re-added from their source; libtorrent re-checks

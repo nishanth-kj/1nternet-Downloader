@@ -41,7 +41,7 @@ console window; debug builds keep it for logs.
 
 ## `idr://` links and start at login
 
-There are no setup scripts. The app does this itself (`src/service/impl/platform.rs`):
+There are no setup scripts. The app does this itself (`src/services/impl/platform_service_impl.rs`):
 
 - **`idr://` links** (from the browser extension) are registered at startup if missing:
   Windows under `HKCU\Software\Classes\idr`; Linux with a `.desktop` file and `xdg-mime`.

@@ -28,38 +28,39 @@ where
 }
 
 // -----------------------------------------------------------------------------
-// Service Traits (Contracts) defined in service/
+// Service traits: `<name>_service.rs` holds `<Name>ServiceTrait`.
 // -----------------------------------------------------------------------------
-pub mod download;
-pub mod fast_c;
-pub mod ipc;
-pub mod network;
-pub mod queue;
-pub mod torrent;
+pub mod download_service;
+pub mod fast_ops_service;
+pub mod ipc_service;
+pub mod network_service;
+pub mod platform_service;
+pub mod queue_service;
+pub mod rate_limiter_service;
+pub mod scheduler_service;
+pub mod secret_service;
+pub mod speed_meter_service;
+pub mod torrent_service;
 
-pub use download::{DownloadService, SchedulerService, SpeedMeterService};
-pub use fast_c::FastOpsService;
-pub use ipc::IpcService;
-pub use network::NetworkService;
-pub use queue::QueueService;
-pub use torrent::TorrentService;
+pub use download_service::*;
+pub use fast_ops_service::*;
+pub use ipc_service::*;
+pub use network_service::*;
+pub use platform_service::*;
+pub use queue_service::*;
+pub use rate_limiter_service::*;
+pub use scheduler_service::*;
+pub use secret_service::*;
+pub use speed_meter_service::*;
+pub use torrent_service::*;
 
 // -----------------------------------------------------------------------------
-// Concrete Implementations & Logic from service/impl/
+// Implementations: `impl/<name>_service_impl.rs` holds `<Name>ServiceImpl`.
 // -----------------------------------------------------------------------------
 pub mod r#impl;
 
-pub use r#impl::download::{DownloadTask, DynamicScheduler, SpeedMeter, WorkerAssignment};
-pub use r#impl::fast_c::{fast_crc32, fast_is_all_zero, FastCOps};
-pub use r#impl::ipc::{decode_idr_url, single_instance, WindowsIpcService};
-pub use r#impl::platform;
-pub use r#impl::secrets;
-pub use r#impl::queue::Priority;
-pub use r#impl::network::NetworkClient;
-pub use r#impl::queue::QueueManager;
-pub use r#impl::torrent::{TorrentDetails, TorrentManager, TorrentTask, TrackerState};
+pub use r#impl::*;
+pub use r#impl::ipc_service_impl::single_instance;
 
-// Models and definitions
-pub use network::RemoteCapabilities;
-pub use queue::QueueCommand;
-pub use torrent::{TorrentSnapshot, TorrentStatus};
+// Enums used by the services live in constants/.
+pub use crate::constants::{Priority, TorrentStatus, TrackerState};
