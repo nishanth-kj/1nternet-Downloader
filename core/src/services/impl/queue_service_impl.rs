@@ -197,7 +197,21 @@ impl QueueServiceImpl {
         let filename = filename_override
             .map(|f| f.trim().to_string())
             .filter(|f| !f.is_empty() && !f.contains(['/', '\\', ':']) && f != "." && f != "..")
-            .unwrap_or_else(|| crate::services::NetworkServiceImpl::extract_filename_from_url(url));
+            .unwrap_or_else(|| {
+                let name = crate::services::NetworkServiceImpl::extract_filename_from_url(url);
+                // A stream playlist becomes one video file.
+                if crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
+                    let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
+                    let stem = if stem.is_empty() || stem.eq_ignore_ascii_case("index") || stem.eq_ignore_ascii_case("playlist") || stem.eq_ignore_ascii_case("master") {
+                        "video".to_string()
+                    } else {
+                        stem.to_string()
+                    };
+                    format!("{}.ts", stem)
+                } else {
+                    name
+                }
+            });
         // Options › Save to: a folder per category, else the default folder.
         let dest_dir = destination.unwrap_or_else(|| {
             let cat = crate::utils::file_category::FileCategory::from_filename(&filename);

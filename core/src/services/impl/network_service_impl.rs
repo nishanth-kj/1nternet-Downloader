@@ -133,6 +133,31 @@ impl NetworkServiceImpl {
         None
     }
 
+    /// GET a small document (e.g. a playlist) as text; 4xx/5xx are errors.
+    pub async fn fetch_text(&self, url: &str) -> Result<String> {
+        let bytes = self.fetch_bytes(url).await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// GET a whole response body (e.g. one stream segment); 4xx/5xx are errors.
+    pub async fn fetch_bytes(&self, url: &str) -> Result<Bytes> {
+        let resp = self
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| IdmException::Network(NetworkException::ConnectionFailed(e.to_string())))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(IdmException::Network(NetworkException::HttpStatus {
+                code: status.as_u16(),
+                message: status.canonical_reason().unwrap_or("").to_string(),
+            }));
+        }
+        resp.bytes()
+            .await
+            .map_err(|e| IdmException::Network(NetworkException::TransferInterrupted(e.to_string())))
+    }
+
     pub async fn probe(&self, url: &str) -> Result<RemoteCapabilities> {
         info!("Probing capabilities for URL: {}", url);
 
