@@ -267,6 +267,7 @@ pub enum TorrentOpt {
     ProxyPassword(String),
     ProxyPeers(bool),
     IpFilter(String),
+    WatchFolder(String),
 }
 
 impl TorrentDraft {
@@ -283,6 +284,7 @@ impl TorrentDraft {
             TorrentOpt::ProxyPassword(v) => self.proxy_password = v,
             TorrentOpt::ProxyPeers(b) => self.s.proxy_peers = b,
             TorrentOpt::IpFilter(v) => self.s.ip_filter_file = v,
+            TorrentOpt::WatchFolder(v) => self.s.watch_folder = v,
             TorrentOpt::RandomPort(b) => self.s.random_port = b,
             TorrentOpt::MaxConn(v) => self.max_conn = v,
             TorrentOpt::MaxPeers(v) => self.max_peers = v,
@@ -417,6 +419,8 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             check("Send peer connections through the proxy too", t.s.proxy_peers, TorrentOpt::ProxyPeers),
+            heading("Watched folder"),
+            field("Add .torrent files from", inp(&t.s.watch_folder, TorrentOpt::WatchFolder, 300.0), "checked every 5 seconds"),
             heading("IP filter"),
             field("Filter file (.dat / .p2p)", inp(&t.s.ip_filter_file, TorrentOpt::IpFilter, 300.0), "blocked addresses can't connect"),
             heading("Trackers"),

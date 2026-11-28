@@ -752,6 +752,11 @@ impl IcedApp {
                 item("Remove…", "Del", any.then_some(Message::RequestDeleteSelected)),
                 item("Download window / properties", "Enter", any.then_some(Message::ShowProperties)),
                 Separator,
+                item("Export download list…", "", Some(Message::ExportList)),
+                item("Import download list…", "", Some(Message::ImportList)),
+                item("Export settings…", "", Some(Message::ExportSettings)),
+                item("Import settings…", "", Some(Message::ImportSettings)),
+                Separator,
                 Heading("Priority".into()),
                 check_priority(self, crate::constants::Priority::High, any),
                 check_priority(self, crate::constants::Priority::Normal, any),
@@ -847,6 +852,7 @@ impl IcedApp {
                 v
             }
             MenuKind::Help => vec![
+                item("Statistics…", "", Some(Message::OpenStatistics)),
                 item("Keyboard shortcuts & about…", "", Some(Message::OpenAbout)),
             ],
         }
