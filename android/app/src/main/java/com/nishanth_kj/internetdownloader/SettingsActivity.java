@@ -59,6 +59,20 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.CATCH_CLIPBOARD, "Offer copied links",
                 "When you open the app with a link copied, ask to download it", settings.catchClipboard());
 
+        heading("Torrents");
+        toggle(AppSettings.T_DHT, "DHT (find peers without trackers)", "", settings.torrentDht());
+        toggle(AppSettings.T_LSD, "Local peer discovery", "Find peers on the same network", settings.torrentLsd());
+        toggle(AppSettings.T_PORT_MAPPING, "Port mapping (UPnP / NAT-PMP)", "Lets other peers connect to you", settings.torrentPortMapping());
+        toggle(AppSettings.T_RANDOM_PORT, "Random port each start", "", settings.torrentRandomPort());
+        toggle(AppSettings.T_SEQUENTIAL, "Download in order (sequential)", "Lets you play a video while it downloads", settings.torrentSequential());
+        toggle(AppSettings.T_KEEP_SEEDING, "Keep sharing after downloading", "Off: pause each torrent when it finishes", settings.torrentKeepSeeding());
+        number(AppSettings.T_DOWN_KBPS, "Download limit (KB/s, 0 = none)", settings.torrentDownKbps());
+        number(AppSettings.T_UP_KBPS, "Upload limit (KB/s, 0 = none)", settings.torrentUpKbps());
+        number(AppSettings.T_MAX_CONN, "Maximum connections (20–1000)", settings.torrentMaxConnections());
+
+        heading("Battery");
+        toggle(AppSettings.PAUSE_LOW_BATTERY, "Pause downloads when the battery is low", "", settings.pauseOnLowBattery());
+
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
                 "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());
@@ -88,6 +102,32 @@ public class SettingsActivity extends AppCompatActivity {
         sw.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sw.setOnCheckedChangeListener((b, on) -> settings.raw().edit().putBoolean(key, on).apply());
         list.addView(sw);
+    }
+
+    private void number(String key, String title, int value) {
+        label(title);
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        e.setText(String.valueOf(value));
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                try {
+                    settings.raw().edit().putInt(key, Integer.parseInt(s.toString().trim())).apply();
+                } catch (NumberFormatException ignored) {
+                    // keep the last valid value
+                }
+            }
+        });
+        list.addView(e);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Push changed torrent options to the running session.
+        TorrentEngine.get().configure(settings);
     }
 
     private int dp(int v) {

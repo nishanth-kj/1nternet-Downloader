@@ -15,6 +15,7 @@ import org.libtorrent4j.TorrentFlags;
 import org.libtorrent4j.TorrentHandle;
 import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
+import org.libtorrent4j.swig.settings_pack;
 import org.libtorrent4j.swig.torrent_flags_t;
 
 /**
@@ -55,16 +56,44 @@ public final class TorrentEngine {
     private final Map<Integer, Task> tasks = new LinkedHashMap<>();
     private int nextId = ID_BASE;
     private boolean started;
+    /** Torrent options from Settings (applied on start and whenever they change). */
+    private volatile boolean sequential;
+    private volatile boolean keepSeeding = true;
+    private final java.util.Set<Integer> pausedWhenFinished = new java.util.HashSet<>();
+    private SettingsPack pending;
 
     private TorrentEngine() {}
 
     public synchronized void start() {
         if (started && session.isRunning()) return;
+        SettingsPack pack = pending != null ? pending : defaultPack();
+        session.start(new SessionParams(pack));
+        started = true;
+    }
+
+    private static SettingsPack defaultPack() {
         SettingsPack pack = new SettingsPack();
         pack.setEnableDht(true);
         pack.listenInterfaces("0.0.0.0:6881");
-        session.start(new SessionParams(pack));
-        started = true;
+        return pack;
+    }
+
+    /** Applies Settings › Torrents to the running session (or the next start). */
+    public synchronized void configure(AppSettings s) {
+        SettingsPack pack = new SettingsPack();
+        pack.setBoolean(settings_pack.bool_types.enable_dht.swigValue(), s.torrentDht());
+        pack.setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), s.torrentLsd());
+        pack.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), s.torrentPortMapping());
+        pack.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), s.torrentPortMapping());
+        int port = s.torrentRandomPort() ? 0 : 6881;
+        pack.setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:" + port + ",[::]:" + port);
+        pack.setInteger(settings_pack.int_types.download_rate_limit.swigValue(), s.torrentDownKbps() * 1024);
+        pack.setInteger(settings_pack.int_types.upload_rate_limit.swigValue(), s.torrentUpKbps() * 1024);
+        pack.setInteger(settings_pack.int_types.connections_limit.swigValue(), s.torrentMaxConnections());
+        sequential = s.torrentSequential();
+        keepSeeding = s.torrentKeepSeeding();
+        pending = pack;
+        if (started && session.isRunning()) session.applySettings(pack);
     }
 
     public synchronized int add(String source, File saveDir) {
@@ -97,6 +126,10 @@ public final class TorrentEngine {
         }
 
         tasks.put(task.id, task);
+        if (sequential) {
+            TorrentHandle handle = handleFor(task.id);
+            if (handle != null && handle.isValid()) handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD);
+        }
         return task.id;
     }
 
@@ -144,6 +177,11 @@ public final class TorrentEngine {
             TorrentHandle handle = handleFor(task);
             if (handle != null && handle.isValid()) {
                 TorrentStatus st = handle.status();
+                // "Keep seeding" off: pause once when the download completes.
+                if (!keepSeeding && st.isFinished() && !pausedWhenFinished.contains(task.id)) {
+                    pausedWhenFinished.add(task.id);
+                    handle.pause();
+                }
                 if (st.name() != null && !st.name().isEmpty()) {
                     task.name = st.name();
                     snap.name = st.name();

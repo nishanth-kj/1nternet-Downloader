@@ -61,7 +61,9 @@ public class DownloadService extends Service {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT));
         }
         startForeground(ONGOING_ID, build("Downloads running", null, 0, 0));
+        TorrentEngine.get().configure(settings);
         TorrentEngine.get().start();
+        registerReceiver(lowBattery, new android.content.IntentFilter(Intent.ACTION_BATTERY_LOW));
         handler.post(tick);
     }
 
@@ -77,8 +79,33 @@ public class DownloadService extends Service {
         return START_STICKY;
     }
 
+    /** Settings › Battery: pause everything when Android reports low battery. */
+    private final android.content.BroadcastReceiver lowBattery = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!settings.pauseOnLowBattery()) return;
+            NativeEngine.pauseAll();
+            TorrentEngine.get().pauseAll();
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.notify(2, new NotificationCompat.Builder(context, CHANNEL_DONE)
+                        .setContentTitle("Downloads paused")
+                        .setContentText("The battery is low. Resume them from the app or this notification.")
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .addAction(0, "Resume all", action(ACTION_RESUME_ALL))
+                        .setAutoCancel(true)
+                        .build());
+            }
+        }
+    };
+
     @Override
     public void onDestroy() {
+        try {
+            unregisterReceiver(lowBattery);
+        } catch (IllegalArgumentException ignored) {
+            // wasn't registered
+        }
         handler.removeCallbacks(tick);
         super.onDestroy();
     }
