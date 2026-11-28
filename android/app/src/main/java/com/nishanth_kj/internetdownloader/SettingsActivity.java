@@ -72,6 +72,9 @@ public class SettingsActivity extends AppCompatActivity {
 
         heading("Battery");
         toggle(AppSettings.PAUSE_LOW_BATTERY, "Pause downloads when the battery is low", "", settings.pauseOnLowBattery());
+        heading("Browser");
+        toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
+        toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",

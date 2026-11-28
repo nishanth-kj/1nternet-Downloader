@@ -25,6 +25,8 @@ public final class AppSettings {
     public static final String T_MAX_CONN = "t_max_conn";
     public static final String T_SEQUENTIAL = "t_sequential";
     public static final String T_KEEP_SEEDING = "t_keep_seeding";
+    public static final String BLOCK_ADS = "block_ads";
+    public static final String DESKTOP_SITE = "desktop_site";
 
     private final SharedPreferences prefs;
 
@@ -96,6 +98,14 @@ public final class AppSettings {
 
     public boolean torrentKeepSeeding() {
         return prefs.getBoolean(T_KEEP_SEEDING, true);
+    /** Built-in browser: block well-known ad and tracking domains. */
+    public boolean blockAds() {
+        return prefs.getBoolean(BLOCK_ADS, true);
+    }
+
+    /** Built-in browser: ask sites for their desktop version. */
+    public boolean desktopSite() {
+        return prefs.getBoolean(DESKTOP_SITE, false);
     }
 
     public SharedPreferences raw() {
