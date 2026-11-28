@@ -790,4 +790,24 @@ extern "C"
         idr_android::NativeDownloadEngine::GetInstance().RemoveDownload(id, deleteFile == JNI_TRUE);
     }
 
+    // Static entry points for NativeEngine (used by the download service).
+    JNIEXPORT jstring JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_getAllDownloads(JNIEnv *env, jclass /* cls */)
+    {
+        std::string json = idr_android::NativeDownloadEngine::GetInstance().GetAllDownloadsJson();
+        return env->NewStringUTF(json.c_str());
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().PauseAll();
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resumeAll(JNIEnv * /* env */, jclass /* cls */)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().ResumeAll();
+    }
+
 } // extern "C"

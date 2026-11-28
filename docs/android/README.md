@@ -40,3 +40,14 @@ The APK is written to `android/app/build/outputs/apk/`.
 - Validate ranged responses (206 and the exact `Content-Range`) before writing, and
   check segments before publishing the output.
 - An APK that builds isn't tested. Verify downloads on a physical arm64 device.
+
+## Settings, sharing and notifications
+
+- **Settings** (menu › Settings, `SettingsActivity` + `AppSettings`): connections per
+  download, rename on duplicate names, Wi-Fi only, offer copied links, progress and
+  "finished" notifications.
+- **Adding downloads from other apps:** Share a link (`ACTION_SEND` text), or open web
+  files (video, audio, `application/*`) with the app; magnet and `.torrent` as before.
+- **Notifications** (`DownloadService`): live count, speed and progress with
+  Pause all / Resume all, plus a notification when a download finishes. The service
+  reads the native engine through `NativeEngine` (static JNI functions).
