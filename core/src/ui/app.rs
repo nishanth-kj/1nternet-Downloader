@@ -299,6 +299,11 @@ pub enum Message {
     SchedStop(String),
     SchedDay(usize, bool),
     SchedWhenDone(crate::constants::WhenDone),
+    SchedSpeedEnabled(bool),
+    SchedSpeedFrom(String),
+    SchedSpeedTo(String),
+    SchedSpeedDay(usize, bool),
+    SchedSpeedMode(crate::constants::SpeedMode),
     OpenScheduler,
     AddTorrentFile,
     TorrentLimitDl(String),
@@ -1369,6 +1374,15 @@ impl IcedApp {
                 }
             }
             Message::SchedWhenDone(w) => self.options.scheduler.when_done = w,
+            Message::SchedSpeedEnabled(b) => self.options.scheduler.speed_enabled = b,
+            Message::SchedSpeedFrom(v) => self.options.scheduler.speed_from = v,
+            Message::SchedSpeedTo(v) => self.options.scheduler.speed_to = v,
+            Message::SchedSpeedDay(i, b) => {
+                if let Some(d) = self.options.scheduler.speed_days.get_mut(i) {
+                    *d = b;
+                }
+            }
+            Message::SchedSpeedMode(m) => self.options.scheduler.speed_mode = m,
             Message::OpenScheduler => {
                 let t = self.update(Message::OpenOptions);
                 self.options_tab = OptionsTab::Scheduler;
@@ -1811,6 +1825,11 @@ impl IcedApp {
             if !t.is_empty() && crate::config::parse_hhmm(t).is_none() {
                 return Err(format!("\"{}\" isn't a time. Use HH:MM, for example 02:30.", t));
             }
+        }
+        sch.speed_from = sch.speed_from.trim().to_string();
+        sch.speed_to = sch.speed_to.trim().to_string();
+        if sch.speed_enabled && (crate::config::parse_hhmm(&sch.speed_from).is_none() || crate::config::parse_hhmm(&sch.speed_to).is_none()) {
+            return Err("Speed window times must be HH:MM, for example 09:00 and 18:00.".into());
         }
         if sch.enabled && sch.start_at.is_empty() && sch.stop_at.is_empty() {
             return Err("Set a start or stop time for the scheduler.".into());
