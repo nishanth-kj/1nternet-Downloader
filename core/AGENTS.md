@@ -19,7 +19,7 @@ cargo check      # when the exe is locked by a running copy
   `src/services/impl/`: one struct per file (`<name>_service_impl.rs` → `<Name>ServiceImpl`),
   e.g. `network_service_impl.rs` (HTTP), `download_service_impl.rs` (engine),
   `queue_service_impl.rs` (list, persistence, torrents), `torrent_service_impl.rs`.
-- `src/model/database/`: SQLite tables with their SQL.
+- `src/model/database/`: SQLite tables through Diesel (one struct per table).
 - `src/ui/`: `app.rs` (state and messages), `view.rs` (main window), `dialogs.rs`,
   `prefs.rs`, `theme.rs`, `format.rs`.
 - `cpp/`: libtorrent bridge. `c/`: small C helpers.

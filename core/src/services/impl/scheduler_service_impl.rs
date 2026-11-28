@@ -4,7 +4,7 @@ use crate::config::{
 use crate::services::DownloadSegment;
 use crate::services::{SchedulerServiceTrait, WorkerAssignment};
 
-/// Dynamic Work-Stealing Segment Scheduler inspired by IDM
+/// Work-stealing segment scheduler: idle connections split the largest remaining segment.
 pub struct SchedulerServiceImpl {
     pub total_bytes: u64,
     pub segments: Vec<DownloadSegment>,
