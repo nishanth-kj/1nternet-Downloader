@@ -54,7 +54,9 @@ Each one comes from a real bug or a deliberate decision.
   A service's data types (e.g. `TorrentDetails`, `DownloadSnapshot`) live in its trait file;
   its enums in `constants/` (`define_code_value_enum!`). C bindings for libtorrent sit in
   `torrent_service_impl.rs`. `model/` only holds the SQLite tables (`model/database/`).
-- SQL lives next to its table struct in `model/database/`.
+- Database access goes through Diesel: each table file in `model/database/` has its
+  `diesel::table!`, one struct (`Queryable`, `Selectable`, `Insertable`) and its query
+  functions. Only the `CREATE TABLE IF NOT EXISTS` statements are SQL text.
 - `unsafe` is allowed only for FFI, with a `// SAFETY:` comment.
 - Log through `tracing`: `info` for lifecycle, `warn` for retries, `error` for failures.
 

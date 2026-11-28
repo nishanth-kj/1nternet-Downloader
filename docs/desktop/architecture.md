@@ -13,7 +13,7 @@ core/
 ├─ src/constants/        Persisted enums (DownloadStatus, error codes, categories)
 ├─ src/exception/        IdmException and per-area error types
 ├─ src/model/
-│  └─ database/          SQLite tables: downloads, segments, torrents (SQL lives here)
+│  └─ database/          SQLite tables via Diesel: downloads, segments, torrents
 ├─ src/services/          One trait per file: <name>_service.rs → <Name>ServiceTrait
 │  │                     (download, scheduler, speed_meter, rate_limiter, network, queue,
 │  │                      torrent, ipc, fast_ops, platform, secret) plus runtime helpers
