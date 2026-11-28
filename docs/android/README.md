@@ -51,3 +51,13 @@ The APK is written to `android/app/build/outputs/apk/`.
 - **Notifications** (`DownloadService`): live count, speed and progress with
   Pause all / Resume all, plus a notification when a download finishes. The service
   reads the native engine through `NativeEngine` (static JNI functions).
+
+## Built-in browser
+
+- **Media finder:** requests for video/audio files (by extension or `Accept`) are listed
+  under the **Media (N)** button for the current page. Streams (`.m3u8`/`.mpd`) are
+  listed, but the Android engine can't download them yet; the link is copied for the
+  desktop app.
+- **Ad blocker** (Settings › Browser, on by default): requests to a short list of
+  well-known ad/tracking domains (`BrowserGuard`) get an empty response.
+- **Desktop site** (Settings › Browser): desktop user agent and wide viewport.

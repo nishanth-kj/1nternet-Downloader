@@ -229,11 +229,99 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         }
     }
 
+    /** Media the current page loaded (url -> kind), newest last. Cleared on navigation. */
+    private final java.util.LinkedHashMap<String, String> pageMedia = new java.util.LinkedHashMap<>();
+    private String defaultUserAgent;
+
+    private void applyBrowserSettings() {
+        if (defaultUserAgent == null) defaultUserAgent = webView.getSettings().getUserAgentString();
+        boolean desktop = new AppSettings(this).desktopSite();
+        String ua = desktop ? BrowserGuard.DESKTOP_UA : defaultUserAgent;
+        if (!ua.equals(webView.getSettings().getUserAgentString())) {
+            webView.getSettings().setUserAgentString(ua);
+            webView.getSettings().setUseWideViewPort(desktop);
+            webView.getSettings().setLoadWithOverviewMode(desktop);
+            if (webView.getUrl() != null) webView.reload();
+        }
+    }
+
+    private void updateMediaButton() {
+        android.widget.Button b = findViewById(R.id.btnBrowserMedia);
+        if (b == null) return;
+        int n;
+        synchronized (pageMedia) {
+            n = pageMedia.size();
+        }
+        b.setEnabled(n > 0);
+        b.setText(n > 0 ? "Media (" + n + ")" : "Media");
+    }
+
+    /** Lists the media the page loaded; streams need the desktop app for now. */
+    private void showPageMedia() {
+        final java.util.List<String> urls = new java.util.ArrayList<>();
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        synchronized (pageMedia) {
+            for (java.util.Map.Entry<String, String> e : pageMedia.entrySet()) {
+                urls.add(e.getKey());
+                String name = URLUtil.guessFileName(e.getKey(), null, null);
+                labels.add(("stream".equals(e.getValue()) ? "[stream] " : "[" + e.getValue() + "] ") + name);
+            }
+        }
+        if (urls.isEmpty()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Media on this page")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    String url = urls.get(which);
+                    if (labels.get(which).startsWith("[stream]")) {
+                        copyToClipboard(url);
+                        Toast.makeText(this, "Streams (.m3u8/.mpd) download in the desktop app; the link was copied", Toast.LENGTH_LONG).show();
+                    } else {
+                        startDownloadFromUrl(url);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("link", text));
+    }
+
     private void setupWebView() {
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+        applyBrowserSettings();
+        findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (blockAdsCached && BrowserGuard.isAd(uri)) {
+                    // Empty response instead of the ad/tracker.
+                    return new android.webkit.WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                }
+                String kind = BrowserGuard.mediaKind(uri, request.getRequestHeaders() == null ? null : request.getRequestHeaders().get("Accept"));
+                if (kind != null && !request.isForMainFrame()) {
+                    boolean added;
+                    synchronized (pageMedia) {
+                        added = pageMedia.put(uri.toString(), kind) == null;
+                    }
+                    if (added) runOnUiThread(MainActivity.this::updateMediaButton);
+                }
+                return null;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                synchronized (pageMedia) {
+                    pageMedia.clear();
+                }
+                blockAdsCached = new AppSettings(MainActivity.this).blockAds();
+                updateMediaButton();
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -384,11 +472,15 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     protected void onResume() {
         super.onResume();
         updateHandler.post(updateRunnable);
+        if (webView != null) applyBrowserSettings();
+        blockAdsCached = new AppSettings(this).blockAds();
         // Android only lets the app read the clipboard once it has focus.
         getWindow().getDecorView().post(this::offerCopiedLink);
     }
 
     private String lastOfferedLink;
+    /** Read on the UI thread; shouldInterceptRequest runs on a background thread. */
+    private volatile boolean blockAdsCached = true;
 
     /** Asks to download a link that was copied before opening the app (Settings). */
     private void offerCopiedLink() {
