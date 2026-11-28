@@ -108,8 +108,8 @@ impl From<reqwest::Error> for IdmException {
     }
 }
 
-impl From<rusqlite::Error> for IdmException {
-    fn from(err: rusqlite::Error) -> Self {
+impl From<diesel::result::Error> for IdmException {
+    fn from(err: diesel::result::Error) -> Self {
         IdmException::Database(DatabaseException::Sqlite(err.to_string()))
     }
 }

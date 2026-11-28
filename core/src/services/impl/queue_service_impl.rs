@@ -12,7 +12,7 @@ use crate::services::RateLimiterServiceImpl;
 use crate::services::{TorrentDetails, TorrentServiceImpl};
 use crate::services::TorrentStatus;
 use parking_lot::RwLock;
-use rusqlite::Connection;
+use diesel::sqlite::SqliteConnection;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -28,7 +28,7 @@ pub(crate) fn priorities_path() -> PathBuf {
 pub const TORRENT_MIME: &str = "application/x-bittorrent";
 
 pub struct QueueServiceImpl {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<Mutex<SqliteConnection>>,
     tasks: Arc<RwLock<HashMap<DownloadId, ManagedTask>>>,
     torrents: Arc<RwLock<HashMap<DownloadId, TorrentEntry>>>,
     torrent_settings: Arc<RwLock<TorrentSettings>>,
@@ -41,7 +41,7 @@ pub struct QueueServiceImpl {
 }
 
 impl QueueServiceImpl {
-    pub fn new(conn: Arc<Mutex<Connection>>, settings: Settings) -> Arc<Self> {
+    pub fn new(conn: Arc<Mutex<SqliteConnection>>, settings: Settings) -> Arc<Self> {
         let (event_tx, _) = broadcast::channel(64);
         let qm = Arc::new(Self {
             conn,
@@ -130,11 +130,11 @@ impl QueueServiceImpl {
 
     fn load_history(&self) {
         let items_res = {
-            let conn_guard = match self.conn.lock() {
+            let mut conn_guard = match self.conn.lock() {
                 Ok(guard) => guard,
                 Err(_) => return,
             };
-            downloads::select_all_downloads(&conn_guard)
+            downloads::select_all_downloads(&mut conn_guard)
         };
 
         if let Ok(items) = items_res {
@@ -149,7 +149,7 @@ impl QueueServiceImpl {
                 }
                 let dest = PathBuf::from(&item.destination);
                 if let Ok(task) = DownloadServiceImpl::new(item.id, item.url, dest, settings.clone()) {
-                    task.restore_state(item.status, item.downloaded_bytes, item.total_bytes);
+                    task.restore_state(item.status, item.downloaded_bytes.max(0) as u64, item.total_bytes.max(0) as u64);
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
                     self.attach_listener(&task, item.status == DownloadStatus::Completed);
@@ -215,11 +215,11 @@ impl QueueServiceImpl {
         };
 
         let id = {
-            let conn = self
+            let mut conn = self
                 .conn
                 .lock()
                 .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-            downloads::insert_download(&conn, &item)?
+            downloads::insert_download(&mut conn, &item)?
         };
 
         let task = Arc::new(DownloadServiceImpl::new(
@@ -286,11 +286,11 @@ impl QueueServiceImpl {
             }
         }
         let id = {
-            let conn = self
+            let mut conn = self
                 .conn
                 .lock()
                 .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-            match downloads::insert_download(&conn, &item) {
+            match downloads::insert_download(&mut conn, &item) {
                 Ok(id) => id,
                 Err(e) => {
                     TorrentServiceImpl::remove(lt_id, false);
@@ -390,9 +390,9 @@ impl QueueServiceImpl {
             }
         }
         if !changed.is_empty() {
-            if let Ok(conn) = self.conn.lock() {
+            if let Ok(mut conn) = self.conn.lock() {
                 for (id, done, total, status) in changed {
-                    let _ = downloads::update_download_progress(&conn, id, done, total, status);
+                    let _ = downloads::update_download_progress(&mut conn, id, done, total, status);
                 }
             }
         }
@@ -424,9 +424,9 @@ impl QueueServiceImpl {
                         (s.automation.clone(), s.antivirus.clone())
                     };
                     if let Some(moved) = move_finished(&task, &automation.move_finished_to).await {
-                        if let Ok(c) = conn.lock() {
+                        if let Ok(mut c) = conn.lock() {
                             let name = moved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            let _ = downloads::update_download_destination(&c, snap.id, &moved.to_string_lossy(), &name);
+                            let _ = downloads::update_download_destination(&mut c, snap.id, &moved.to_string_lossy(), &name);
                         }
                         snap = task.get_snapshot();
                     }
@@ -438,8 +438,8 @@ impl QueueServiceImpl {
                 let is_terminal = matches!(snap.status, DownloadStatus::Completed | DownloadStatus::Error | DownloadStatus::Paused);
                 if is_terminal || last_saved.elapsed().as_millis() >= 500 {
                     last_saved = std::time::Instant::now();
-                    if let Ok(c) = conn.lock() {
-                        let _ = downloads::update_download_progress(&c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
+                    if let Ok(mut c) = conn.lock() {
+                        let _ = downloads::update_download_progress(&mut c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
                     }
                 }
             }
@@ -455,7 +455,7 @@ impl QueueServiceImpl {
         }
         let cutoff = chrono::Utc::now().timestamp() - i64::from(days) * 86_400;
         let old: Vec<DownloadId> = match self.conn.lock() {
-            Ok(c) => downloads::select_all_downloads(&c)
+            Ok(mut c) => downloads::select_all_downloads(&mut c)
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|i| i.status == DownloadStatus::Completed && i.updated_at > 0 && i.updated_at < cutoff)
@@ -525,8 +525,8 @@ impl QueueServiceImpl {
             Arc::clone(&m.task)
         };
         task.resume();
-        if let Ok(conn) = self.conn.lock() {
-            let _ = downloads::update_download_status(&conn, id, DownloadStatus::Downloading);
+        if let Ok(mut conn) = self.conn.lock() {
+            let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Downloading);
         }
         let task_clone = Arc::clone(&task);
         let handle = crate::services::spawn(async move {
@@ -753,11 +753,11 @@ impl QueueServiceImpl {
     }
 
     pub fn get_segments(&self, download_id: DownloadId) -> Result<Vec<SegmentItem>> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-        segments::select_segments_by_download_id(&conn, download_id)
+        segments::select_segments_by_download_id(&mut conn, download_id)
     }
 }
 
@@ -773,8 +773,8 @@ impl QueueServiceTrait for QueueServiceImpl {
         }
         if let Some(m) = self.tasks.read().get(&id) {
             m.task.pause();
-            if let Ok(conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&conn, id, DownloadStatus::Paused);
+            if let Ok(mut conn) = self.conn.lock() {
+                let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Paused);
             }
         }
     }
@@ -792,8 +792,8 @@ impl QueueServiceTrait for QueueServiceImpl {
             // Through the queue, so the simultaneous-download limit holds.
             task.mark_queued();
             self.ready.write().insert(id);
-            if let Ok(conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&conn, id, DownloadStatus::Queued);
+            if let Ok(mut conn) = self.conn.lock() {
+                let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Queued);
             }
             self.fill_free_slots();
         }
@@ -804,8 +804,8 @@ impl QueueServiceTrait for QueueServiceImpl {
             if t.lt_id >= 0 {
                 TorrentServiceImpl::remove(t.lt_id, delete_file);
             }
-            if let Ok(conn) = self.conn.lock() {
-                let _ = downloads::delete_download_by_id(&conn, id);
+            if let Ok(mut conn) = self.conn.lock() {
+                let _ = downloads::delete_download_by_id(&mut conn, id);
             }
             return;
         }
@@ -816,8 +816,8 @@ impl QueueServiceTrait for QueueServiceImpl {
                 let _ = std::fs::remove_file(&m.task.destination());
             }
         }
-        if let Ok(conn) = self.conn.lock() {
-            let _ = downloads::delete_download_by_id(&conn, id);
+        if let Ok(mut conn) = self.conn.lock() {
+            let _ = downloads::delete_download_by_id(&mut conn, id);
         }
     }
 
@@ -830,8 +830,8 @@ impl QueueServiceTrait for QueueServiceImpl {
         let tasks = self.tasks.read();
         for m in tasks.values() {
             m.task.pause();
-            if let Ok(conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&conn, m.task.id, DownloadStatus::Paused);
+            if let Ok(mut conn) = self.conn.lock() {
+                let _ = downloads::update_download_status(&mut conn, m.task.id, DownloadStatus::Paused);
             }
         }
     }
