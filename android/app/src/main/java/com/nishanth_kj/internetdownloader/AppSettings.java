@@ -15,6 +15,8 @@ public final class AppSettings {
     public static final String RENAME_DUPLICATES = "rename_duplicates";
     public static final String PROGRESS_NOTIFICATION = "progress_notification";
     public static final String NOTIFY_FINISHED = "notify_finished";
+    public static final String BLOCK_ADS = "block_ads";
+    public static final String DESKTOP_SITE = "desktop_site";
 
     private final SharedPreferences prefs;
 
@@ -45,6 +47,16 @@ public final class AppSettings {
 
     public boolean notifyFinished() {
         return prefs.getBoolean(NOTIFY_FINISHED, true);
+    }
+
+    /** Built-in browser: block well-known ad and tracking domains. */
+    public boolean blockAds() {
+        return prefs.getBoolean(BLOCK_ADS, true);
+    }
+
+    /** Built-in browser: ask sites for their desktop version. */
+    public boolean desktopSite() {
+        return prefs.getBoolean(DESKTOP_SITE, false);
     }
 
     public SharedPreferences raw() {
