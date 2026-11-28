@@ -285,9 +285,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .setTitle("Media on this page")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     String url = urls.get(which);
-                    if (labels.get(which).startsWith("[stream]")) {
+                    if (url.toLowerCase(Locale.US).contains(".mpd")) {
                         copyToClipboard(url);
-                        Toast.makeText(this, "Streams (.m3u8/.mpd) download in the desktop app; the link was copied", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "DASH streams (.mpd) aren't supported yet; the link was copied", Toast.LENGTH_LONG).show();
                     } else {
                         startDownloadFromUrl(url);
                     }
@@ -455,6 +455,21 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
 
+        if (HlsEngine.isHls(url)) {
+            String stem = URLUtil.guessFileName(url, null, null);
+            int dot = stem.lastIndexOf('.');
+            stem = dot > 0 ? stem.substring(0, dot) : stem;
+            if (stem.isEmpty() || stem.equalsIgnoreCase("index") || stem.equalsIgnoreCase("master") || stem.equalsIgnoreCase("playlist")) {
+                stem = "video";
+            }
+            File target = freeName(new File(destFolder, stem + ".ts"));
+            HlsEngine.get().add(url, target);
+            Toast.makeText(this, "Video stream added", Toast.LENGTH_SHORT).show();
+            DownloadService.ensureRunning(this);
+            showDownloadsTab();
+            refreshDownloads();
+            return;
+        }
         if (TorrentEngine.isTorrentSource(url)) {
             int id = TorrentEngine.get().add(url, destFolder);
             if (id < 0) {
@@ -597,6 +612,21 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 if (matches) list.add(item);
             }
 
+            for (HlsEngine.Snapshot snap : HlsEngine.get().snapshots()) {
+                DownloadItem item = new DownloadItem(
+                        snap.id, snap.name, snap.url, snap.path,
+                        snap.downloaded, snap.total, snap.speed, snap.status,
+                        4, false);
+                boolean matches;
+                switch (selectedFilter) {
+                    case 1: matches = (item.status == 1 || item.status == 0); break;
+                    case 2: matches = (item.status == 3); break;
+                    case 3: matches = false; break;
+                    default: matches = selectedFilter == 0; break;
+                }
+                if (matches) list.add(item);
+            }
+
             adapter.updateList(list);
             if (!browserVisible) {
                 layoutEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
@@ -643,7 +673,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             Toast.makeText(this, "Select a download first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (item.isTorrent) {
+        if (HlsEngine.owns(item.id)) {
+            if (pause) HlsEngine.get().pause(item.id);
+            if (resume) HlsEngine.get().resume(item.id);
+        } else if (item.isTorrent) {
             if (pause) TorrentEngine.get().pause(item.id);
             if (resume) TorrentEngine.get().resume(item.id);
         } else {
@@ -659,7 +692,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             Toast.makeText(this, "Select a download first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (item.isTorrent) {
+        if (HlsEngine.owns(item.id)) {
+            HlsEngine.get().pause(item.id);
+            HlsEngine.get().resume(item.id);
+        } else if (item.isTorrent) {
             TorrentEngine.get().remove(item.id);
             startDownloadFromUrl(item.url, item.threads);
         } else {
@@ -674,7 +710,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             Toast.makeText(this, "Select a download first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (item.isTorrent) TorrentEngine.get().remove(item.id);
+        if (HlsEngine.owns(item.id)) HlsEngine.get().remove(item.id, false);
+        else if (item.isTorrent) TorrentEngine.get().remove(item.id);
         else nativeRemoveDownload(item.id, false);
         store.delete(item.url);
         refreshDownloads();
@@ -906,21 +943,24 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     @Override
     public void onPause(DownloadItem item) {
-        if (item.isTorrent) TorrentEngine.get().pause(item.id);
+        if (HlsEngine.owns(item.id)) HlsEngine.get().pause(item.id);
+        else if (item.isTorrent) TorrentEngine.get().pause(item.id);
         else nativePauseDownload(item.id);
         refreshDownloads();
     }
 
     @Override
     public void onResume(DownloadItem item) {
-        if (item.isTorrent) TorrentEngine.get().resume(item.id);
+        if (HlsEngine.owns(item.id)) HlsEngine.get().resume(item.id);
+        else if (item.isTorrent) TorrentEngine.get().resume(item.id);
         else nativeResumeDownload(item.id);
         refreshDownloads();
     }
 
     @Override
     public void onCancel(DownloadItem item) {
-        if (item.isTorrent) TorrentEngine.get().remove(item.id);
+        if (HlsEngine.owns(item.id)) HlsEngine.get().remove(item.id, false);
+        else if (item.isTorrent) TorrentEngine.get().remove(item.id);
         else nativeRemoveDownload(item.id, false);
         store.delete(item.url);
         refreshDownloads();
