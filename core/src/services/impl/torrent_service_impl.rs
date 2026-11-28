@@ -6,6 +6,7 @@
 //! support is unavailable instead of failing to link.
 
 use crate::exception::{IdmException, NetworkException, Result};
+use crate::services::SecretServiceTrait;
 use crate::constants::{TorrentStatus, TrackerState};
 use crate::services::{
     TorrentDetails, TorrentExtra, TorrentFileEntry, TorrentPeerEntry, TorrentServiceTrait, TorrentSnapshot,
@@ -278,6 +279,11 @@ impl TorrentServiceImpl {
                 uploaded: snap.as_ref().map(|s| s.uploaded_bytes).unwrap_or(0),
                 // SAFETY: plain value call.
                 sequential: unsafe { ffi2::idr_torrent_is_sequential(id) } != 0,
+                download_limit_kbps: Self::limits(id).0,
+                upload_limit_kbps: Self::limits(id).1,
+                super_seeding: Self::flags(id) & 1 != 0,
+                first_last_pieces: Self::flags(id) & 2 != 0,
+                queued: Self::flags(id) & 4 != 0,
             })
         }
         #[cfg(not(idr_libtorrent))]
@@ -326,6 +332,99 @@ impl TorrentServiceImpl {
         };
         #[cfg(not(idr_libtorrent))]
         let _ = id;
+    }
+
+    /// This torrent's download / upload limits in KB/s (0 = none).
+    pub fn set_limits(id: i32, download_kbps: u32, upload_kbps: u32) {
+        #[cfg(idr_libtorrent)]
+        // SAFETY: plain value call.
+        unsafe {
+            ffi2::idr_torrent_set_limits(id, download_kbps as i32, upload_kbps as i32)
+        };
+        #[cfg(not(idr_libtorrent))]
+        let _ = (id, download_kbps, upload_kbps);
+    }
+
+    pub fn limits(id: i32) -> (u32, u32) {
+        #[cfg(idr_libtorrent)]
+        {
+            let (mut d, mut u) = (0i32, 0i32);
+            // SAFETY: both pointers are to live locals for the call.
+            if unsafe { ffi2::idr_torrent_get_limits(id, &mut d, &mut u) } == 1 {
+                return (d.max(0) as u32, u.max(0) as u32);
+            }
+        }
+        let _ = id;
+        (0, 0)
+    }
+
+    pub fn force_start(id: i32) {
+        #[cfg(idr_libtorrent)]
+        // SAFETY: plain value call.
+        unsafe {
+            ffi2::idr_torrent_force_start(id)
+        };
+        #[cfg(not(idr_libtorrent))]
+        let _ = id;
+    }
+
+    pub fn set_super_seeding(id: i32, on: bool) {
+        #[cfg(idr_libtorrent)]
+        // SAFETY: plain value call.
+        unsafe {
+            ffi2::idr_torrent_set_super_seeding(id, on as i32)
+        };
+        #[cfg(not(idr_libtorrent))]
+        let _ = (id, on);
+    }
+
+    pub fn set_first_last(id: i32, on: bool) {
+        #[cfg(idr_libtorrent)]
+        // SAFETY: plain value call.
+        unsafe {
+            ffi2::idr_torrent_set_first_last(id, on as i32)
+        };
+        #[cfg(not(idr_libtorrent))]
+        let _ = (id, on);
+    }
+
+    /// bit 0 = super seeding, bit 1 = first/last pieces first, bit 2 = queued.
+    pub fn flags(id: i32) -> i32 {
+        #[cfg(idr_libtorrent)]
+        // SAFETY: plain value call.
+        return unsafe { ffi2::idr_torrent_flags(id) }.max(0);
+        #[cfg(not(idr_libtorrent))]
+        {
+            let _ = id;
+            0
+        }
+    }
+
+    /// Connects to a peer by address. False if the address isn't valid.
+    pub fn connect_peer(id: i32, ip: &str, port: u16) -> bool {
+        #[cfg(idr_libtorrent)]
+        {
+            let ip = to_cstring(ip);
+            // SAFETY: `ip` outlives the call.
+            return unsafe { ffi2::idr_torrent_connect_peer(id, ip.as_ptr(), i32::from(port)) } == 1;
+        }
+        #[cfg(not(idr_libtorrent))]
+        {
+            let _ = (id, ip, port);
+            false
+        }
+    }
+
+    /// Moves the torrent's data to another folder (libtorrent does it in the background).
+    pub fn move_storage(id: i32, dir: &Path) {
+        #[cfg(idr_libtorrent)]
+        {
+            let d = to_cstring(&dir.to_string_lossy());
+            // SAFETY: `d` outlives the call.
+            unsafe { ffi2::idr_torrent_move_storage(id, d.as_ptr()) };
+        }
+        #[cfg(not(idr_libtorrent))]
+        let _ = (id, dir);
     }
 
     pub fn force_reannounce(id: i32) {
@@ -387,6 +486,24 @@ impl TorrentServiceImpl {
                 announce_all_trackers: s.announce_to_all_trackers as i32,
                 validate_https_trackers: s.validate_https_trackers as i32,
                 user_agent: ua,
+                active_downloads: s.active_downloads as i32,
+                active_seeds: s.active_seeds as i32,
+                active_limit: s.active_limit as i32,
+                proxy_type: match s.proxy_mode {
+                    crate::constants::ProxyMode::Socks5 => 1,
+                    crate::constants::ProxyMode::Http => 2,
+                    _ => 0,
+                },
+                proxy_port: i32::from(s.proxy_port),
+                proxy_peers: s.proxy_peers as i32,
+                proxy_host: c_buf(&s.proxy_host),
+                proxy_user: c_buf(&s.proxy_user),
+                proxy_password: c_buf(
+                    &crate::services::SecretServiceImpl
+                        .get(crate::config::SECRET_TORRENT_PROXY, &s.proxy_user)
+                        .unwrap_or_default(),
+                ),
+                ip_filter_file: c_buf(&s.ip_filter_file),
             };
             // SAFETY: pointer to a fully initialised struct, valid for the call.
             unsafe { ffi2::idr_torrent_apply_settings(&c) };
@@ -547,6 +664,25 @@ pub(crate) struct CTorrentSessionSettings {
     pub(crate) announce_all_trackers: i32,
     pub(crate) validate_https_trackers: i32,
     pub(crate) user_agent: [c_char; 128],
+    pub(crate) active_downloads: i32,
+    pub(crate) active_seeds: i32,
+    pub(crate) active_limit: i32,
+    pub(crate) proxy_type: i32,
+    pub(crate) proxy_port: i32,
+    pub(crate) proxy_peers: i32,
+    pub(crate) proxy_host: [c_char; 256],
+    pub(crate) proxy_user: [c_char; 128],
+    pub(crate) proxy_password: [c_char; 128],
+    pub(crate) ip_filter_file: [c_char; 520],
+}
+
+/// Copies a string into a fixed C buffer (NUL-terminated, truncated if needed).
+pub(crate) fn c_buf<const N: usize>(s: &str) -> [c_char; N] {
+    let mut out = [0 as c_char; N];
+    for (dst, b) in out.iter_mut().zip(s.bytes().take(N - 1)) {
+        *dst = b as c_char;
+    }
+    out
 }
 
 #[cfg(idr_libtorrent)]
@@ -567,6 +703,14 @@ pub(crate) mod ffi2 {
         pub fn idr_torrent_add_tracker(id: i32, url: *const c_char);
         pub fn idr_torrent_force_recheck(id: i32);
         pub fn idr_torrent_force_reannounce(id: i32);
+        pub fn idr_torrent_set_limits(id: i32, download_kbps: i32, upload_kbps: i32);
+        pub fn idr_torrent_get_limits(id: i32, download_kbps: *mut i32, upload_kbps: *mut i32) -> i32;
+        pub fn idr_torrent_force_start(id: i32);
+        pub fn idr_torrent_set_super_seeding(id: i32, on: i32);
+        pub fn idr_torrent_set_first_last(id: i32, on: i32);
+        pub fn idr_torrent_flags(id: i32) -> i32;
+        pub fn idr_torrent_connect_peer(id: i32, ip: *const c_char, port: i32) -> i32;
+        pub fn idr_torrent_move_storage(id: i32, new_dir: *const c_char);
         pub fn idr_torrent_create(
             source_path: *const c_char,
             output_file: *const c_char,
