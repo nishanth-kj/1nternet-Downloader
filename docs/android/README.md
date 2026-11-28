@@ -51,3 +51,12 @@ The APK is written to `android/app/build/outputs/apk/`.
 - **Notifications** (`DownloadService`): live count, speed and progress with
   Pause all / Resume all, plus a notification when a download finishes. The service
   reads the native engine through `NativeEngine` (static JNI functions).
+
+## Torrent and battery settings
+
+Settings › Torrents: DHT, local peer discovery, UPnP/NAT-PMP, random port, download /
+upload limits, maximum connections, sequential download by default, keep sharing after
+downloading (off = pause each torrent when it finishes). `TorrentEngine.configure()`
+applies them to the running session when Settings closes and at service start.
+Settings › Battery: pause all downloads on `ACTION_BATTERY_LOW` (on by default), with a
+notification to resume.
