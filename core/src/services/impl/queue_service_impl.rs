@@ -675,6 +675,51 @@ impl QueueServiceImpl {
         }
     }
 
+    pub fn set_torrent_limits(&self, id: DownloadId, download_kbps: u32, upload_kbps: u32) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::set_limits(lt, download_kbps, upload_kbps);
+        }
+    }
+
+    pub fn torrent_force_start(&self, id: DownloadId) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::force_start(lt);
+        }
+    }
+
+    pub fn set_torrent_super_seeding(&self, id: DownloadId, on: bool) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::set_super_seeding(lt, on);
+        }
+    }
+
+    pub fn set_torrent_first_last(&self, id: DownloadId, on: bool) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::set_first_last(lt, on);
+        }
+    }
+
+    pub fn torrent_connect_peer(&self, id: DownloadId, ip: &str, port: u16) -> bool {
+        self.live_torrent(id).is_some_and(|lt| TorrentServiceImpl::connect_peer(lt, ip, port))
+    }
+
+    /// Moves a torrent's files to `dir` and records the new folder.
+    pub fn move_torrent(&self, id: DownloadId, dir: &std::path::Path) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::move_storage(lt, dir);
+            let name = match self.torrents.write().get_mut(&id) {
+                Some(t) => {
+                    t.dest_dir = dir.to_path_buf();
+                    t.fallback_name.clone()
+                }
+                None => String::new(),
+            };
+            if let Ok(mut c) = self.conn.lock() {
+                let _ = downloads::update_download_destination(&mut c, id, &dir.join(&name).to_string_lossy(), &name);
+            }
+        }
+    }
+
     pub fn add_torrent_tracker(&self, id: DownloadId, url: &str) {
         if let Some(lt) = self.live_torrent(id) {
             TorrentServiceImpl::add_tracker(lt, url);

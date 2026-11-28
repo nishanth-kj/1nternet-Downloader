@@ -18,6 +18,8 @@
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/bencode.hpp>
 #include <libtorrent/entry.hpp>
+#include <libtorrent/ip_filter.hpp>
+#include <libtorrent/address.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -68,6 +70,25 @@ lt::settings_pack BuildSettingsPack(const TorrentSessionSettings& s) {
     pack.set_bool(lt::settings_pack::announce_to_all_tiers, s.announceToAllTrackers);
     pack.set_bool(lt::settings_pack::validate_https_trackers, s.validateHttpsTrackers);
     if (!s.userAgent.empty()) pack.set_str(lt::settings_pack::user_agent, s.userAgent);
+    // Queue limits only affect auto-managed torrents, which we use only when a queue is set.
+    pack.set_int(lt::settings_pack::active_downloads, s.activeDownloads > 0 ? s.activeDownloads : -1);
+    pack.set_int(lt::settings_pack::active_seeds, s.activeSeeds > 0 ? s.activeSeeds : -1);
+    pack.set_int(lt::settings_pack::active_limit, s.activeLimit > 0 ? s.activeLimit : -1);
+    // Proxy
+    const bool auth = !s.proxyUser.empty();
+    int type = lt::settings_pack::none;
+    if (s.proxyType == 1) type = auth ? lt::settings_pack::socks5_pw : lt::settings_pack::socks5;
+    if (s.proxyType == 2) type = auth ? lt::settings_pack::http_pw : lt::settings_pack::http;
+    pack.set_int(lt::settings_pack::proxy_type, type);
+    if (type != lt::settings_pack::none) {
+        pack.set_str(lt::settings_pack::proxy_hostname, s.proxyHost);
+        pack.set_int(lt::settings_pack::proxy_port, s.proxyPort);
+        pack.set_str(lt::settings_pack::proxy_username, s.proxyUser);
+        pack.set_str(lt::settings_pack::proxy_password, s.proxyPassword);
+        pack.set_bool(lt::settings_pack::proxy_hostnames, true);
+        pack.set_bool(lt::settings_pack::proxy_peer_connections, s.proxyPeers);
+        pack.set_bool(lt::settings_pack::proxy_tracker_connections, true);
+    }
     return pack;
 }
 
@@ -85,6 +106,52 @@ std::string HexOf(const Hash& hash) {
     return os.str();
 }
 
+// Reads an IP filter: eMule .dat ("1.2.3.0 - 1.2.3.255 , 100 , name"; level <= 127 blocks)
+// or .p2p ("name:1.2.3.0-1.2.3.255"). Lines that don't parse are skipped.
+lt::ip_filter LoadIpFilter(const std::string& file, int& rules) {
+    lt::ip_filter f;
+    rules = 0;
+    std::ifstream in(file);
+    std::string line;
+    auto trim = [](std::string v) {
+        const auto b = v.find_first_not_of(" \t\r");
+        const auto e = v.find_last_not_of(" \t\r");
+        return b == std::string::npos ? std::string() : v.substr(b, e - b + 1);
+    };
+    // "001.002.003.004" -> "1.2.3.4" (leading zeros would be read as octal)
+    auto clean = [&](const std::string& ip) {
+        std::string out, part;
+        std::istringstream ss(trim(ip));
+        while (std::getline(ss, part, '.')) {
+            part = trim(part);
+            const auto nz = part.find_first_not_of('0');
+            out += (out.empty() ? "" : ".") + (nz == std::string::npos ? std::string("0") : part.substr(nz));
+        }
+        return out;
+    };
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#' || line.rfind("//", 0) == 0) continue;
+        std::string range = line;
+        if (const auto colon = line.rfind(':'); colon != std::string::npos && line.find(',') == std::string::npos) {
+            range = line.substr(colon + 1); // .p2p
+        } else if (const auto comma = line.find(','); comma != std::string::npos) {
+            const auto comma2 = line.find(',', comma + 1);
+            const int level = std::atoi(trim(line.substr(comma + 1, comma2 - comma - 1)).c_str());
+            if (level > 127) continue; // .dat: above 127 means allowed
+            range = line.substr(0, comma);
+        }
+        const auto dash = range.find('-');
+        if (dash == std::string::npos) continue;
+        lt::error_code e1, e2;
+        const auto first = lt::make_address(clean(range.substr(0, dash)), e1);
+        const auto last = lt::make_address(clean(range.substr(dash + 1)), e2);
+        if (e1 || e2 || first.is_v4() != last.is_v4()) continue;
+        f.add_rule(first, last, lt::ip_filter::blocked);
+        ++rules;
+    }
+    return f;
+}
+
 std::filesystem::path ResumeFile(const std::string& dir, const lt::info_hash_t& ih) {
     return std::filesystem::path(dir) / (HexOf(ih.get_best()) + ".fastresume");
 }
@@ -96,6 +163,7 @@ std::filesystem::path ResumeFile(const std::string& dir, const lt::info_hash_t& 
 // ---------------------------------------------------------------------------
 
 struct TorrentTask::Impl {
+    bool firstLast{false};
     lt::torrent_handle handle;
 };
 
@@ -156,7 +224,12 @@ void TorrentTask::Pause() {
 
 void TorrentTask::Resume() {
     if (m_impl && m_impl->handle.is_valid()) {
-        m_impl->handle.unset_flags(lt::torrent_flags::auto_managed);
+        // With a queue, the session decides when it actually runs.
+        if (CurrentSettings().activeLimit > 0 || CurrentSettings().activeDownloads > 0) {
+            m_impl->handle.set_flags(lt::torrent_flags::auto_managed);
+        } else {
+            m_impl->handle.unset_flags(lt::torrent_flags::auto_managed);
+        }
         m_impl->handle.resume();
     }
 }
@@ -289,6 +362,77 @@ void TorrentTask::ForceReannounce() {
     if (m_impl && m_impl->handle.is_valid()) m_impl->handle.force_reannounce();
 }
 
+void TorrentTask::SetLimits(int downloadKBps, int uploadKBps) {
+    if (!m_impl || !m_impl->handle.is_valid()) return;
+    m_impl->handle.set_download_limit(downloadKBps > 0 ? downloadKBps * 1024 : -1);
+    m_impl->handle.set_upload_limit(uploadKBps > 0 ? uploadKBps * 1024 : -1);
+}
+
+void TorrentTask::GetLimits(int& downloadKBps, int& uploadKBps) const {
+    downloadKBps = uploadKBps = 0;
+    if (!m_impl || !m_impl->handle.is_valid()) return;
+    const int d = m_impl->handle.download_limit();
+    const int u = m_impl->handle.upload_limit();
+    downloadKBps = d > 0 ? d / 1024 : 0;
+    uploadKBps = u > 0 ? u / 1024 : 0;
+}
+
+void TorrentTask::ForceStart() {
+    if (!m_impl || !m_impl->handle.is_valid()) return;
+    m_impl->handle.unset_flags(lt::torrent_flags::auto_managed);
+    m_impl->handle.resume();
+}
+
+void TorrentTask::SetSuperSeeding(bool on) {
+    if (!m_impl || !m_impl->handle.is_valid()) return;
+    if (on) m_impl->handle.set_flags(lt::torrent_flags::super_seeding);
+    else m_impl->handle.unset_flags(lt::torrent_flags::super_seeding);
+}
+
+void TorrentTask::SetFirstLastPiecesFirst(bool on) {
+    if (!m_impl || !m_impl->handle.is_valid()) return;
+    m_impl->firstLast = on;
+    auto ti = m_impl->handle.torrent_file();
+    if (!ti) return; // magnet without metadata yet
+    const lt::file_storage& fs = ti->layout();
+    const auto prio = on ? lt::top_priority : lt::default_priority;
+    for (lt::file_index_t f : fs.file_range()) {
+        const std::int64_t size = fs.file_size(f);
+        if (size <= 0) continue;
+        const lt::piece_index_t first = fs.map_file(f, 0, 0).piece;
+        const lt::piece_index_t last = fs.map_file(f, size - 1, 0).piece;
+        m_impl->handle.piece_priority(first, prio);
+        m_impl->handle.piece_priority(last, prio);
+    }
+}
+
+int TorrentTask::GetFlags() const {
+    if (!m_impl || !m_impl->handle.is_valid()) return 0;
+    const auto fl = m_impl->handle.flags();
+    int out = 0;
+    if (fl & lt::torrent_flags::super_seeding) out |= 1;
+    if (m_impl->firstLast) out |= 2;
+    if (fl & lt::torrent_flags::auto_managed) out |= 4;
+    return out;
+}
+
+bool TorrentTask::ConnectPeer(const std::string& ip, int port) {
+    if (!m_impl || !m_impl->handle.is_valid() || port <= 0 || port > 65535) return false;
+    lt::error_code ec;
+    const auto addr = lt::make_address(ip, ec);
+    if (ec) return false;
+    m_impl->handle.connect_peer(lt::tcp::endpoint(addr, static_cast<std::uint16_t>(port)));
+    return true;
+}
+
+void TorrentTask::MoveStorage(const std::string& newDir) {
+    if (!m_impl || !m_impl->handle.is_valid() || newDir.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(newDir, ec);
+    m_impl->handle.move_storage(newDir, lt::move_flags_t::dont_replace);
+    m_destinationDir = newDir;
+}
+
 std::vector<uint8_t> TorrentTask::GetPieces() const {
     std::vector<uint8_t> out;
     if (!m_impl || !m_impl->handle.is_valid()) return out;
@@ -316,7 +460,12 @@ struct TorrentManager::Impl {
     std::string resumeDir;
     int nextId{1};
 
-    Impl() : session(BuildSessionParams()) {}
+    Impl() : session(BuildSessionParams()) { ApplyIpFilter(session, CurrentSettings()); }
+
+    static void ApplyIpFilter(lt::session& s, const TorrentSessionSettings& settings) {
+        int rules = 0;
+        s.set_ip_filter(settings.ipFilterFile.empty() ? lt::ip_filter() : LoadIpFilter(settings.ipFilterFile, rules));
+    }
 };
 
 TorrentManager::TorrentManager() : m_impl(std::make_unique<Impl>()) {
@@ -333,6 +482,7 @@ void TorrentManager::ApplySettings(const TorrentSessionSettings& settings) {
     }
     if (TorrentManager* live = g_liveManager.load()) {
         live->m_impl->session.apply_settings(BuildSettingsPack(settings));
+        Impl::ApplyIpFilter(live->m_impl->session, settings);
     }
 }
 
@@ -392,10 +542,16 @@ std::shared_ptr<TorrentTask> TorrentManager::AddTorrent(const std::string& sourc
     // libtorrent adds torrents paused + auto-managed and lets its queue start them. We
     // manage start/pause ourselves (so a user pause sticks), so set the state explicitly.
     atp.flags &= ~lt::torrent_flags::auto_managed;
-    if (autoStart) {
-        atp.flags &= ~lt::torrent_flags::paused;
-    } else {
-        atp.flags |= lt::torrent_flags::paused;
+    {
+        const TorrentSessionSettings s = CurrentSettings();
+        const bool queued = s.activeLimit > 0 || s.activeDownloads > 0;
+        if (autoStart && queued) {
+            atp.flags |= lt::torrent_flags::auto_managed; // the queue starts it
+        } else if (autoStart) {
+            atp.flags &= ~lt::torrent_flags::paused;
+        } else {
+            atp.flags |= lt::torrent_flags::paused;
+        }
     }
 
     lt::torrent_handle handle;

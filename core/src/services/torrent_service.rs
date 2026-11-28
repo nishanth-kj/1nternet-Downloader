@@ -72,6 +72,13 @@ pub struct TorrentDetails {
     pub upload_speed: f64,
     pub uploaded: u64,
     pub sequential: bool,
+    /// This torrent's own limits in KB/s (0 = none).
+    pub download_limit_kbps: u32,
+    pub upload_limit_kbps: u32,
+    pub super_seeding: bool,
+    pub first_last_pieces: bool,
+    /// Waiting in / managed by the torrent queue.
+    pub queued: bool,
 }
 
 impl TorrentDetails {

@@ -260,6 +260,16 @@ void idr_torrent_apply_settings(const struct CTorrentSessionSettings* s) {
         x.announceToAllTrackers = s->announce_all_trackers != 0;
         x.validateHttpsTrackers = s->validate_https_trackers != 0;
         x.userAgent = std::string(s->user_agent, strnlen(s->user_agent, sizeof(s->user_agent)));
+        x.activeDownloads = s->active_downloads;
+        x.activeSeeds = s->active_seeds;
+        x.activeLimit = s->active_limit;
+        x.proxyType = s->proxy_type;
+        x.proxyPort = s->proxy_port;
+        x.proxyPeers = s->proxy_peers != 0;
+        x.proxyHost = std::string(s->proxy_host, strnlen(s->proxy_host, sizeof(s->proxy_host)));
+        x.proxyUser = std::string(s->proxy_user, strnlen(s->proxy_user, sizeof(s->proxy_user)));
+        x.proxyPassword = std::string(s->proxy_password, strnlen(s->proxy_password, sizeof(s->proxy_password)));
+        x.ipFilterFile = std::string(s->ip_filter_file, strnlen(s->ip_filter_file, sizeof(s->ip_filter_file)));
         idr::torrent::TorrentManager::ApplySettings(x);
     } catch (...) {
     }
@@ -299,6 +309,73 @@ void idr_torrent_force_recheck(int32_t id) {
 void idr_torrent_force_reannounce(int32_t id) {
     try {
         if (auto t = Find(id)) t->ForceReannounce();
+    } catch (...) {
+    }
+}
+
+void idr_torrent_set_limits(int32_t id, int32_t download_kbps, int32_t upload_kbps) {
+    try {
+        if (auto t = Find(id)) t->SetLimits(download_kbps, upload_kbps);
+    } catch (...) {
+    }
+}
+
+int32_t idr_torrent_get_limits(int32_t id, int32_t* download_kbps, int32_t* upload_kbps) {
+    try {
+        auto t = Find(id);
+        if (!t || !download_kbps || !upload_kbps) return 0;
+        int d = 0, u = 0;
+        t->GetLimits(d, u);
+        *download_kbps = d;
+        *upload_kbps = u;
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+void idr_torrent_force_start(int32_t id) {
+    try {
+        if (auto t = Find(id)) t->ForceStart();
+    } catch (...) {
+    }
+}
+
+void idr_torrent_set_super_seeding(int32_t id, int32_t on) {
+    try {
+        if (auto t = Find(id)) t->SetSuperSeeding(on != 0);
+    } catch (...) {
+    }
+}
+
+void idr_torrent_set_first_last(int32_t id, int32_t on) {
+    try {
+        if (auto t = Find(id)) t->SetFirstLastPiecesFirst(on != 0);
+    } catch (...) {
+    }
+}
+
+int32_t idr_torrent_flags(int32_t id) {
+    try {
+        auto t = Find(id);
+        return t ? t->GetFlags() : -1;
+    } catch (...) {
+        return -1;
+    }
+}
+
+int32_t idr_torrent_connect_peer(int32_t id, const char* ip, int32_t port) {
+    try {
+        auto t = Find(id);
+        return (t && ip && t->ConnectPeer(ip, port)) ? 1 : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
+void idr_torrent_move_storage(int32_t id, const char* new_dir) {
+    try {
+        if (auto t = Find(id); t && new_dir) t->MoveStorage(new_dir);
     } catch (...) {
     }
 }
