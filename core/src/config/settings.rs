@@ -54,6 +54,18 @@ pub struct Settings {
     pub sounds: SoundSettings,
     #[serde(default)]
     pub scheduler: SchedulerSettings,
+    #[serde(default)]
+    pub automation: AutomationSettings,
+}
+
+/// What happens to finished downloads (Options › Files).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AutomationSettings {
+    /// Move each finished file to this folder; empty = leave it where it was saved.
+    pub move_finished_to: String,
+    /// Remove finished downloads from the list after this many days (files are kept); 0 = never.
+    pub remove_finished_after_days: u32,
 }
 
 /// Start and stop downloads at set times on chosen days.
@@ -260,6 +272,7 @@ impl Default for Settings {
             antivirus: AntivirusSettings::default(),
             sounds: SoundSettings::default(),
             scheduler: SchedulerSettings::default(),
+            automation: AutomationSettings::default(),
         }
     }
 }

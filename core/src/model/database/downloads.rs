@@ -147,6 +147,19 @@ pub fn update_download_status(
     Ok(())
 }
 
+/// Records a new location for a download's file (after "move finished files").
+pub fn update_download_destination(conn: &Connection, id: DownloadId, destination: &str, filename: &str) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    conn.execute(
+        "UPDATE downloads
+        SET destination = ?1, filename = ?2, updated_at = ?3
+        WHERE downloads_id = ?4;",
+        params![destination, filename, now, id],
+    )
+    .map_err(|e| DatabaseException::Sqlite(format!("Failed to update destination: {}", e)))?;
+    Ok(())
+}
+
 /// Native query function to query a download item by its primary key id
 pub fn select_download_by_id(
     conn: &Connection,

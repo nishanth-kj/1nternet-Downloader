@@ -24,8 +24,9 @@ use crate::services::*;
 pub struct DownloadServiceImpl {
     pub id: DownloadId,
     pub url: String,
-    pub destination: PathBuf,
-    pub filename: String,
+    /// Where the finished file goes; changes if "move finished files" relocates it.
+    destination: RwLock<PathBuf>,
+    filename: RwLock<String>,
     pub total_bytes: Arc<AtomicU64>,
     pub downloaded_bytes: Arc<AtomicU64>,
     pub status: Arc<RwLock<DownloadStatus>>,
@@ -59,8 +60,8 @@ impl DownloadServiceImpl {
         Ok(Self {
             id,
             url,
-            destination,
-            filename,
+            destination: RwLock::new(destination),
+            filename: RwLock::new(filename),
             total_bytes: Arc::new(AtomicU64::new(0)),
             downloaded_bytes: Arc::new(AtomicU64::new(0)),
             status: Arc::new(RwLock::new(DownloadStatus::Queued)),
@@ -76,6 +77,23 @@ impl DownloadServiceImpl {
 
     pub fn subscribe(&self) -> broadcast::Receiver<DownloadSnapshot> {
         self.snapshot_tx.subscribe()
+    }
+
+    pub fn destination(&self) -> PathBuf {
+        self.destination.read().clone()
+    }
+
+    pub fn filename(&self) -> String {
+        self.filename.read().clone()
+    }
+
+    /// Points the task at the file's new location and tells listeners.
+    pub fn set_destination(&self, path: PathBuf) {
+        if let Some(name) = path.file_name() {
+            *self.filename.write() = name.to_string_lossy().into_owned();
+        }
+        *self.destination.write() = path;
+        let _ = self.snapshot_tx.send(self.get_snapshot());
     }
 
     pub fn get_snapshot(&self) -> DownloadSnapshot {
@@ -94,8 +112,8 @@ impl DownloadServiceImpl {
         let mut snapshot = DownloadSnapshot {
             id: self.id,
             url: self.url.clone(),
-            destination: self.destination.to_string_lossy().to_string(),
-            filename: self.filename.clone(),
+            destination: self.destination().to_string_lossy().to_string(),
+            filename: self.filename(),
             total_bytes: total,
             downloaded_bytes: downloaded,
             speed_bytes_per_sec: speed,
@@ -155,7 +173,7 @@ impl DownloadServiceImpl {
 
         info!("Starting download #{} for {}", self.id, self.url);
 
-        if let Some(parent) = self.destination.parent() {
+        if let Some(parent) = self.destination().parent() {
             tokio::fs::create_dir_all(parent)
                 .await
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
@@ -182,7 +200,7 @@ impl DownloadServiceImpl {
                 // The probe said ranges work but real requests got 200: use one connection.
                 Err(IdmException::Network(NetworkException::RangeNotSupported(why))) => {
                     warn!("Download #{}: ranges refused ({}), using a single connection", self.id, why);
-                    let _ = tokio::fs::remove_file(self.destination.with_extension("idm_tmp")).await;
+                    let _ = tokio::fs::remove_file(self.destination().with_extension("idm_tmp")).await;
                     self.downloaded_bytes.store(0, Ordering::SeqCst);
                     self.live_segments.write().clear();
                     self.run_single_stream().await
@@ -206,7 +224,7 @@ impl DownloadServiceImpl {
                     *self.status.write() = DownloadStatus::Error;
                     error!("Download #{} failed: {}", self.id, e);
                     // Nothing arrived (e.g. 404): don't leave an empty temp file behind.
-                    let temp = self.destination.with_extension("idm_tmp");
+                    let temp = self.destination().with_extension("idm_tmp");
                     if tokio::fs::metadata(&temp).await.is_ok_and(|m| m.len() == 0) {
                         let _ = tokio::fs::remove_file(&temp).await;
                     }
@@ -219,7 +237,7 @@ impl DownloadServiceImpl {
     }
 
     async fn run_segmented(&self, total_bytes: u64) -> Result<()> {
-        let temp_path = self.destination.with_extension("idm_tmp");
+        let temp_path = self.destination().with_extension("idm_tmp");
         let mut worker_count = (self.settings.max_segments as usize).clamp(MIN_CONNECTIONS, MAX_CONNECTIONS);
         // Per-server limit from Options › Connection.
         if let Some(host) = url::Url::parse(&self.url).ok().and_then(|u| u.host_str().map(str::to_string)) {
@@ -406,7 +424,7 @@ impl DownloadServiceImpl {
     }
 
     async fn run_single_stream(&self) -> Result<()> {
-        let temp_path = self.destination.with_extension("idm_tmp");
+        let temp_path = self.destination().with_extension("idm_tmp");
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -471,19 +489,19 @@ impl DownloadServiceImpl {
     }
 
     async fn atomic_finalize(&self, temp_path: &Path) -> Result<()> {
-        let backup_path = self.destination.with_extension("previous");
-        let had_dest = self.destination.exists();
+        let backup_path = self.destination().with_extension("previous");
+        let had_dest = self.destination().exists();
 
         if had_dest {
             let _ = tokio::fs::remove_file(&backup_path).await;
-            tokio::fs::rename(&self.destination, &backup_path)
+            tokio::fs::rename(self.destination(), &backup_path)
                 .await
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
         }
 
-        if let Err(e) = tokio::fs::rename(temp_path, &self.destination).await {
+        if let Err(e) = tokio::fs::rename(temp_path, self.destination()).await {
             if had_dest {
-                let _ = tokio::fs::rename(&backup_path, &self.destination).await;
+                let _ = tokio::fs::rename(&backup_path, self.destination()).await;
             }
             return Err(IdmException::Storage(StorageException::Io(e)));
         }
