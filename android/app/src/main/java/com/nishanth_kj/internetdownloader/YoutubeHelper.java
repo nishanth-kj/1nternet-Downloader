@@ -198,7 +198,6 @@ public final class YoutubeHelper {
     }
 
     /** Public InnerTube ANDROID key (embedded in the YouTube Android app). */
-    private static final String ANDROID_API_KEY = "";
     public static final String ANDROID_UA =
             "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
 
@@ -224,7 +223,6 @@ public final class YoutubeHelper {
         c.setReadTimeout(20_000);
         c.setRequestProperty("User-Agent", ANDROID_UA);
         c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("X-Goog-Api-Key", ANDROID_API_KEY);
         c.setFixedLengthStreamingMode(data.length);
         try (OutputStream os = c.getOutputStream()) {
             os.write(data);
