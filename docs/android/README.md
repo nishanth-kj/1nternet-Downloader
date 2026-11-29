@@ -46,6 +46,16 @@ The APK is written to `android/app/build/outputs/apk/`.
 - **Settings** (menu › Settings, `SettingsActivity` + `AppSettings`): connections per
   download, rename on duplicate names, Wi-Fi only, offer copied links, progress and
   "finished" notifications.
+- **Speed limit** (Settings › Downloads): one budget in KB/s shared by every connection of
+  every normal download (`Throttle` in the native write callback, set through
+  `NativeEngine.setSpeedLimit`). Applied at start (`App`) and when Settings closes. HLS
+  streams aren't limited yet.
+- **Theme** (Settings › Appearance): follow the system, light or dark
+  (`AppCompatDelegate`; dark colours in `res/values-night/colors.xml`).
+- **App lock** (Settings › Privacy): fingerprint, face or the screen lock
+  (`androidx.biometric`) when the app starts and whenever it returns from the background.
+  It can only be turned on when the phone has a screen lock. While it is on, screens use
+  `FLAG_SECURE`, so the list isn't shown in recent apps.
 - **Adding downloads from other apps:** Share a link (`ACTION_SEND` text), or open web
   files (video, audio, `application/*`) with the app; magnet and `.torrent` as before.
 - **Notifications** (`DownloadService`): live count, speed and progress with

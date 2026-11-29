@@ -17,4 +17,7 @@ public final class NativeEngine {
     public static native void pauseAll();
 
     public static native void resumeAll();
+
+    /** Total download speed for all normal downloads, bytes per second (0 = no limit). */
+    public static native void setSpeedLimit(long bytesPerSecond);
 }

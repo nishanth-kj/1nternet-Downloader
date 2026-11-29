@@ -50,6 +50,42 @@ public class SettingsActivity extends AppCompatActivity {
         list.addView(conn);
         toggle(AppSettings.RENAME_DUPLICATES, "Save with a new name if the file exists",
                 "Otherwise the old file is replaced", settings.renameDuplicates());
+        number(AppSettings.SPEED_KBPS, "Speed limit for all downloads (KB/s, 0 = none)", settings.speedLimitKbps());
+
+        heading("Appearance");
+        android.widget.RadioGroup theme = new android.widget.RadioGroup(this);
+        String[] themeNames = {"Follow the system", "Light", "Dark"};
+        for (int i = 0; i < themeNames.length; i++) {
+            android.widget.RadioButton r = new android.widget.RadioButton(this);
+            r.setId(android.view.View.generateViewId());
+            r.setText(themeNames[i]);
+            r.setTag(i);
+            theme.addView(r);
+            if (i == settings.theme()) r.setChecked(true);
+        }
+        theme.setOnCheckedChangeListener((g, id) -> {
+            int chosen = (int) g.findViewById(id).getTag();
+            if (chosen == settings.theme()) return;
+            settings.raw().edit().putInt(AppSettings.THEME, chosen).apply();
+            App.applyTheme(settings); // recreates open screens in the new theme
+        });
+        list.addView(theme);
+
+        heading("Privacy");
+        MaterialSwitch lock = new MaterialSwitch(this);
+        lock.setText("App lock\nAsk for your fingerprint, face or screen lock to open the app");
+        lock.setChecked(settings.appLock());
+        lock.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        lock.setOnCheckedChangeListener((b, on) -> {
+            if (on && !App.canLock(this)) {
+                b.setChecked(false);
+                android.widget.Toast.makeText(this, "Set up a screen lock or fingerprint on this phone first",
+                        android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            settings.raw().edit().putBoolean(AppSettings.APP_LOCK, on).apply();
+        });
+        list.addView(lock);
 
         heading("Network");
         toggle(AppSettings.WIFI_ONLY, "Download on Wi-Fi only",
@@ -134,6 +170,7 @@ public class SettingsActivity extends AppCompatActivity {
         super.onPause();
         // Push changed torrent options to the running session.
         TorrentEngine.get().configure(settings);
+        App.applySpeedLimit(settings);
     }
 
     private int dp(int v) {

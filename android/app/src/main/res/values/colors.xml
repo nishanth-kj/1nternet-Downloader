@@ -9,5 +9,6 @@
     <color name="classic_muted">#444444</color>
     <color name="classic_white">#FFFFFF</color>
     <color name="classic_row">#FFFFFF</color>
+    <color name="classic_selected">#DCE8F7</color>
     <color name="classic_danger">#8B1A1A</color>
 </resources>
