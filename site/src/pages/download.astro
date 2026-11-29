@@ -1,0 +1,53 @@
+---
+import DocPage from "@/layouts/DocPage.astro";
+import { SITE_CONFIG } from "@/lib/site";
+---
+
+<DocPage
+  title="Download | 1IDM"
+  description="How to get 1IDM: GitHub releases, building the desktop app from source, the Android APK, and the browser extension."
+  canonicalPath="/download/"
+>
+  <p class="text-sm font-semibold text-primary">Download</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get 1IDM</h1>
+  <p class="mt-4 text-muted-foreground leading-7">
+    1IDM is source-first. There is no signed Windows installer, macOS .dmg, or Linux package
+    yet. Use a GitHub Release when one exists, or build from this repository.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">GitHub Releases</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Published artifacts, when present, are on
+    <a class="text-primary underline-offset-2 hover:underline" href={SITE_CONFIG.releaseUrl}>GitHub Releases</a>.
+    Checksums are only valid if that release attaches them. This page does not invent hashes.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Desktop (Windows, source)</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Needs a Rust toolchain, and libtorrent via vcpkg for torrents. From the repo:
+  </p>
+  <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd core
+cargo run</code></pre>
+  <p class="mt-3 text-sm text-muted-foreground leading-7">
+    The binary is <code>core/target/debug/1idm.exe</code> (or <code>release</code> after
+    <code>cargo build --release</code>). macOS and Linux compile; tray and packaging are incomplete there.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Android</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Not on Google Play. Build a debug APK with JDK 21, Android SDK, NDK, and:
+  </p>
+  <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd android
+.\gradlew.bat assembleDebug</code></pre>
+  <p class="mt-3 text-sm text-muted-foreground leading-7">
+    Output: <code>android/app/build/outputs/apk/debug/app-debug.apk</code>, arm64-v8a, minSdk 24.
+    Sideload with <code>adb install</code>.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Browser extension</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Load unpacked from <code>browser/chrome/</code> (Chromium) or the matching folder for
+    Firefox / Safari. The extension does not download files itself; it hands the link to the
+    desktop app over <code>idr://</code>. You need the desktop app running for that handoff.
+  </p>
+</DocPage>

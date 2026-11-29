@@ -4,7 +4,7 @@ import Navbar from "@/components/Navbar.astro";
 import Footer from "@/components/Footer.astro";
 import DownloadRow from "@/components/DownloadRow.astro";
 import Icon from "@/components/Icon.astro";
-import { SITE_CONFIG } from "@/lib/site";
+import { SITE_CONFIG, withBase } from "@/lib/site";
 
 const releaseUrl = SITE_CONFIG.releaseUrl;
 const repositoryUrl = SITE_CONFIG.repositoryUrl;
@@ -134,17 +134,24 @@ const steps = [
           Ready when you are.
         </h2>
         <p class="mt-4 text-muted-foreground">
-          Download the latest desktop release, or read the project details on GitHub.
+          Build from source, grab a GitHub Release when one exists, or load the browser extension unpacked.
+          Signed installers are not published yet.
         </p>
         <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <a
+            href={withBase("/download/")}
+            class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Icon name="download" class="h-4 w-4" />
+            <span>How to get 1IDM</span>
+          </a>
           <a
             href={releaseUrl}
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            class="inline-flex items-center justify-center rounded-md border px-5 py-3 text-sm font-medium transition-colors hover:bg-muted"
           >
-            <Icon name="download" class="h-4 w-4" />
-            <span>View releases</span>
+            GitHub Releases
           </a>
           <a
             href={repositoryUrl}
@@ -153,11 +160,11 @@ const steps = [
             class="inline-flex items-center justify-center gap-2 rounded-md border px-5 py-3 text-sm font-medium transition-colors hover:bg-muted"
           >
             <Icon name="github" class="h-4 w-4" />
-            <span>Project on GitHub</span>
+            <span>Source</span>
           </a>
         </div>
         <p class="mt-5 text-xs text-muted-foreground">
-          Platform support and feature availability can vary. Review the release notes before installing.
+          Windows desktop is the main target. Android is a sideloaded APK. Review the docs before installing.
         </p>
       </section>
     </main>

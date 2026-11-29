@@ -1,0 +1,42 @@
+---
+import DocPage from "@/layouts/DocPage.astro";
+---
+
+<DocPage
+  title="Privacy | 1IDM"
+  description="1IDM stores downloads and settings on your device. There is no account, no analytics, and no cloud sync."
+  canonicalPath="/privacy/"
+>
+  <p class="text-sm font-semibold text-primary">Privacy</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Privacy</h1>
+  <p class="mt-4 text-muted-foreground leading-7">
+    1IDM is a local download manager. It does not create an account, does not talk to a 1IDM
+    backend, and does not send usage data to the author.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">What stays on your device</h2>
+  <ul class="mt-3 list-disc space-y-2 pl-5 text-muted-foreground leading-7">
+    <li>Desktop settings, history and the SQLite database live in <code>%APPDATA%\InternetDownloader\</code> on Windows (the equivalent app-data folder on other desktops).</li>
+    <li>Android stores the same kind of data in the app’s private storage, plus files you save to shared storage.</li>
+    <li>Partial downloads use a sidecar next to the destination (<code>.idm_tmp</code> on desktop, <code>.part</code> on Android DirectFetch).</li>
+  </ul>
+
+  <h2 class="mt-10 text-xl font-semibold">What leaves the device</h2>
+  <ul class="mt-3 list-disc space-y-2 pl-5 text-muted-foreground leading-7">
+    <li>HTTP(S) and BitTorrent traffic to the servers and peers you asked it to contact.</li>
+    <li>Optional site logins, cookies and a Referer that you (or the browser extension) attach so a host will serve the file.</li>
+    <li>The browser extension only opens <code>idr://</code> with the link; it does not upload that link to us.</li>
+  </ul>
+
+  <h2 class="mt-10 text-xl font-semibold">Capture and DRM</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Stream capture is off by default. 1IDM does not bypass DRM. YouTube and similar sites are
+    fetched through public player APIs or yt-dlp where you install it; encrypted HLS is refused.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">This website</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    The site is static on GitHub Pages. It does not set an analytics cookie. GitHub’s own
+    logs for Pages are outside this project.
+  </p>
+</DocPage>

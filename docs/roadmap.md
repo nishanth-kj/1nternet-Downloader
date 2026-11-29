@@ -33,8 +33,8 @@ Still open:
 - Full `cargo test --release` of the Iced GUI stack can OOM on this machine under
   rustc 1.98 with `gpu-allocator` 0.25 (`AllocationError: Display`). Engine tests
   are the release gate for the download core.
-- The Astro site is still a landing page plus 404; docs, changelog and download
-  pages listed in the sprint prompt are not generated yet.
+- The Astro site now has docs, download, FAQ, privacy and license pages. There is
+  still no changelog feed and no generated blog.
 - No Windows/macOS/Linux installers, and no signed/notarized macOS build.
 
 ## Cross-platform gaps

@@ -1,6 +1,6 @@
 ---
 import Logo from "./Logo.astro";
-import { SITE_CONFIG } from "@/lib/site";
+import { SITE_CONFIG, withBase } from "@/lib/site";
 ---
 
 <footer class="border-t">
@@ -9,7 +9,12 @@ import { SITE_CONFIG } from "@/lib/site";
       <Logo size={20} alt="1IDM icon" />
       <span>1IDM · 1nternet Downloader</span>
     </p>
-    <div class="flex gap-5">
+    <div class="flex flex-wrap gap-5">
+      <a href={withBase("/download/")} class="hover:text-foreground">Download</a>
+      <a href={withBase("/docs/")} class="hover:text-foreground">Docs</a>
+      <a href={withBase("/faq/")} class="hover:text-foreground">FAQ</a>
+      <a href={withBase("/privacy/")} class="hover:text-foreground">Privacy</a>
+      <a href={withBase("/license/")} class="hover:text-foreground">License</a>
       <a
         href={SITE_CONFIG.repositoryUrl}
         target="_blank"
@@ -17,14 +22,6 @@ import { SITE_CONFIG } from "@/lib/site";
         class="hover:text-foreground"
       >
         GitHub
-      </a>
-      <a
-        href={SITE_CONFIG.licenseUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="hover:text-foreground"
-      >
-        License
       </a>
     </div>
   </div>
