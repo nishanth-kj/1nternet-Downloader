@@ -12,4 +12,4 @@ pub use secret_kind::*;
 pub use settings::*;
 pub use storage::*;
 pub use system::*;
-pub use torrent::{SearchSource, TorrentCategory, TorrentEncryption, TorrentSettings};
+pub use torrent::{TorrentCategory, TorrentEncryption, TorrentSettings};

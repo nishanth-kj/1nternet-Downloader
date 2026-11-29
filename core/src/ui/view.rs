@@ -570,7 +570,7 @@ impl IcedApp {
         let p = self.palette;
         let tab = |glyph: &'static str, label: String, t: MainTab| {
             let active = self.main_tab == t;
-            button(row![icon(glyph, 13.0, if active { p.accent } else { p.muted }), text(label).size(12.5)].spacing(7).align_y(Alignment::Center))
+            button(row![icon(glyph, 13.0, if active { p.text } else { p.muted }), text(label).size(12.5)].spacing(7).align_y(Alignment::Center))
                 .padding([6, 16])
                 .on_press(Message::SetMainTab(t))
                 .style(move |_t: &iced::Theme, status| {
@@ -578,7 +578,7 @@ impl IcedApp {
                     iced::widget::button::Style {
                         background: Some(iced::Background::Color(if active { p.panel } else if hover { p.hover } else { p.toolbar })),
                         text_color: if active { p.text } else { p.muted },
-                        border: iced::Border { color: if active { p.accent } else { p.border }, width: if active { 1.0 } else { 0.0 }, radius: 4.0.into() },
+                        border: iced::Border { color: if active { p.selection_border } else { p.border }, width: if active { 1.0 } else { 0.0 }, radius: 4.0.into() },
                         ..Default::default()
                     }
                 })
@@ -610,7 +610,7 @@ impl IcedApp {
         let tab = |glyph: &'static str, label: &'static str, t: DetailsTab| {
             let active = self.details_tab == t;
             button(
-                row![icon(glyph, 12.0, if active { p.accent } else { p.muted }), text(label).size(11.5)]
+                row![icon(glyph, 12.0, if active { p.text } else { p.muted }), text(label).size(11.5)]
                     .spacing(6)
                     .align_y(Alignment::Center),
             )
@@ -621,7 +621,7 @@ impl IcedApp {
                 iced::widget::button::Style {
                     background: Some(iced::Background::Color(if active { p.selection } else if hover { p.hover } else { p.toolbar })),
                     text_color: p.text,
-                    border: iced::Border { color: if active { p.accent } else { p.border }, width: 1.0, radius: 3.0.into() },
+                    border: iced::Border { color: if active { p.selection_border } else { p.border }, width: 1.0, radius: 3.0.into() },
                     ..Default::default()
                 }
             })

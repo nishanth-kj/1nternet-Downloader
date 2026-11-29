@@ -1,0 +1,32 @@
+{
+  "name": "Jackett",
+  "version": "1.0",
+  "url": "http://127.0.0.1:9117",
+  "settings": {
+    "address": "http://127.0.0.1:9117",
+    "api_key": ""
+  },
+  "search": "{setting:address}/api/v2.0/indexers/all/results?apikey={setting:api_key}&Query={query}{category}",
+  "categories": {
+    "all": "",
+    "movies": "&Category[]=2000",
+    "tv": "&Category[]=5000",
+    "music": "&Category[]=3000",
+    "games": "&Category[]=1000&Category[]=4050",
+    "anime": "&Category[]=5070",
+    "software": "&Category[]=4000",
+    "pictures": "&Category[]=8000",
+    "books": "&Category[]=7000"
+  },
+  "type": "json",
+  "results": "Results",
+  "fields": {
+    "name": "Title",
+    "link": "MagnetUri|Link",
+    "size": "Size",
+    "seeds": "Seeders",
+    "leech": "Peers",
+    "page": "Details",
+    "date": "PublishDate"
+  }
+}
