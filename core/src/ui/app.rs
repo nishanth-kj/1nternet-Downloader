@@ -93,6 +93,7 @@ pub enum OptionsTab {
     Proxy,
     Logins,
     Scheduler,
+    Rss,
     Files,
     Notifications,
     Torrent,
@@ -132,6 +133,8 @@ pub struct AddForm {
     pub category_subfolder: bool,
     /// Category picked by hand; None means "detect from the file name".
     pub category: Option<FileCategory>,
+    /// Optional expected checksum (MD5, SHA-1 or SHA-256).
+    pub checksum: String,
     pub error: Option<String>,
 }
 
@@ -160,6 +163,11 @@ pub struct OptionsDraft {
     pub login_user: String,
     pub login_pass: String,
     pub scheduler: crate::config::SchedulerSettings,
+    pub rss: crate::config::RssSettings,
+    pub rss_refresh: String,
+    pub rss_new_url: String,
+    pub rss_new_contains: String,
+    pub rss_new_not: String,
     /// (category label, folder); empty folder = the default download folder.
     pub category_folders: Vec<(&'static str, String)>,
     pub move_finished_to: String,
@@ -236,6 +244,9 @@ pub enum Message {
     ClipboardForAdd(Option<String>),
     PasteIntoAdd,
     AddUrlChanged(String),
+    AddChecksum(String),
+    ShowSha256(DownloadId),
+    Sha256Ready(DownloadId, Result<String, String>),
     AddFilenameChanged(String),
     AddFolderChanged(String),
     AddStartNow(bool),
@@ -266,6 +277,14 @@ pub enum Message {
     OptSpeedMode(crate::constants::SpeedMode),
     OptUserAgent(String),
     SchedEnabled(bool),
+    RssEnabled(bool),
+    RssRefresh(String),
+    RssNewUrl(String),
+    RssNewContains(String),
+    RssNewNot(String),
+    RssAdd,
+    RssRemove(usize),
+    RssCheckNow,
     OptCategoryFolder(usize, String),
     OptMoveFinishedTo(String),
     OptRunOnFinish(String),
@@ -1014,6 +1033,26 @@ impl IcedApp {
                     )
                 });
             }
+            Message::AddChecksum(v) => self.add.checksum = v,
+            Message::ShowSha256(id) => {
+                if let Some(d) = self.find(id) {
+                    let path = PathBuf::from(&d.destination);
+                    self.set_note("Computing SHA-256…");
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || crate::utils::file_checksum(&path, "SHA-256").map_err(|e| e.to_string()))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()))
+                        },
+                        move |r| Message::Sha256Ready(id, r),
+                    );
+                }
+            }
+            Message::Sha256Ready(_, Ok(hash)) => {
+                self.set_note(format!("SHA-256: {} (copied)", hash));
+                return iced::clipboard::write(hash);
+            }
+            Message::Sha256Ready(_, Err(e)) => self.set_note(format!("Couldn't hash the file: {}", e)),
             Message::AddUrlChanged(u) => {
                 self.add.url = u;
                 self.add.error = None;
@@ -1071,17 +1110,21 @@ impl IcedApp {
                     self.add.error = Some("Choose a folder to save to.".into());
                     return Task::none();
                 }
+                let checksum = self.add.checksum.trim().to_string();
+                if !checksum.is_empty() && crate::utils::parse_checksum(&checksum).is_none() {
+                    self.add.error = Some("The checksum must be an MD5 (32), SHA-1 (40) or SHA-256 (64) hex value.".into());
+                    return Task::none();
+                }
                 let dupe = self.downloads.iter().any(|d| d.url == url);
                 let qm = Arc::clone(&self.queue_manager);
                 let start = self.add.start_now;
                 let override_name = if name.is_empty() { None } else { Some(name) };
                 let url_for_task = url.clone();
                 crate::services::spawn(async move {
-                    if let Err(e) = qm
-                        .add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start)
-                        .await
-                    {
-                        tracing::warn!("Adding download {} failed: {}", url_for_task, e);
+                    match qm.add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start).await {
+                        Ok(id) if !checksum.is_empty() => qm.set_expected_checksum(id, &checksum),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("Adding download {} failed: {}", url_for_task, e),
                     }
                 });
                 self.dialog = None;
@@ -1158,6 +1201,11 @@ impl IcedApp {
                     login_user: String::new(),
                     login_pass: String::new(),
                     scheduler: s.scheduler.clone(),
+                    rss: s.rss.clone(),
+                    rss_refresh: s.rss.refresh_minutes.to_string(),
+                    rss_new_url: String::new(),
+                    rss_new_contains: String::new(),
+                    rss_new_not: String::new(),
                     category_folders: crate::utils::file_category::FileCategory::ALL
                         .iter()
                         .map(|c| (c.label(), s.category_folders.get(c.label()).cloned().unwrap_or_default()))
@@ -1211,6 +1259,38 @@ impl IcedApp {
             Message::OptSpeedMode(m) => self.options.speed_mode = m,
             Message::OptUserAgent(v) => self.options.user_agent = v,
             Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
+            Message::RssEnabled(b) => self.options.rss.enabled = b,
+            Message::RssRefresh(v) => self.options.rss_refresh = v,
+            Message::RssNewUrl(v) => self.options.rss_new_url = v,
+            Message::RssNewContains(v) => self.options.rss_new_contains = v,
+            Message::RssNewNot(v) => self.options.rss_new_not = v,
+            Message::RssAdd => {
+                let url = self.options.rss_new_url.trim().to_string();
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    self.options.error = Some("Enter the feed's http(s) address.".into());
+                } else {
+                    self.options.rss.feeds.retain(|f| f.url != url);
+                    self.options.rss.feeds.push(crate::config::RssFeed {
+                        url,
+                        must_contain: self.options.rss_new_contains.trim().to_string(),
+                        must_not_contain: self.options.rss_new_not.trim().to_string(),
+                    });
+                    self.options.rss_new_url.clear();
+                    self.options.rss_new_contains.clear();
+                    self.options.rss_new_not.clear();
+                    self.options.error = None;
+                }
+            }
+            Message::RssRemove(i) => {
+                if i < self.options.rss.feeds.len() {
+                    self.options.rss.feeds.remove(i);
+                }
+            }
+            Message::RssCheckNow => {
+                let qm = Arc::clone(&self.queue_manager);
+                crate::services::spawn(async move { qm.check_feeds().await });
+                self.set_note("Checking RSS feeds…");
+            }
             Message::OptCategoryFolder(i, v) => {
                 if let Some(e) = self.options.category_folders.get_mut(i) {
                     e.1 = v;
@@ -1835,6 +1915,9 @@ impl IcedApp {
             return Err("Set a start or stop time for the scheduler.".into());
         }
         s.scheduler = sch;
+        let mut rss = o.rss.clone();
+        rss.refresh_minutes = parse("RSS check interval (minutes)", &o.rss_refresh, 5, 1440)?;
+        s.rss = rss;
         s.category_folders = o
             .category_folders
             .iter()

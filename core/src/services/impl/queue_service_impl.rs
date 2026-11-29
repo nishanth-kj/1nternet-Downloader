@@ -93,6 +93,27 @@ impl QueueServiceImpl {
                 .ok();
         }
         {
+            // RSS feeds (Options › RSS): checked every refresh period.
+            let weak = Arc::downgrade(&qm);
+            std::thread::Builder::new()
+                .name("rss".into())
+                .spawn(move || {
+                    let mut last: Option<std::time::Instant> = None;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(30));
+                        let Some(qm) = weak.upgrade() else { break };
+                        let rss = qm.settings.read().rss.clone();
+                        let due = last.is_none_or(|t| t.elapsed().as_secs() >= u64::from(rss.refresh_minutes.max(5)) * 60);
+                        if rss.enabled && !rss.feeds.is_empty() && due {
+                            last = Some(std::time::Instant::now());
+                            let qm2 = Arc::clone(&qm);
+                            crate::services::spawn(async move { qm2.check_feeds().await });
+                        }
+                    }
+                })
+                .ok();
+        }
+        {
             // Remove old finished downloads from the list (Options › Files).
             let weak = Arc::downgrade(&qm);
             std::thread::Builder::new()
@@ -200,14 +221,15 @@ impl QueueServiceImpl {
             .unwrap_or_else(|| {
                 let name = crate::services::NetworkServiceImpl::extract_filename_from_url(url);
                 // A stream playlist becomes one video file.
-                if crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
+                let dash = crate::services::DashServiceTrait::is_dash_url(&crate::services::DashServiceImpl, url);
+                if dash || crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
                     let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
                     let stem = if stem.is_empty() || stem.eq_ignore_ascii_case("index") || stem.eq_ignore_ascii_case("playlist") || stem.eq_ignore_ascii_case("master") {
                         "video".to_string()
                     } else {
                         stem.to_string()
                     };
-                    format!("{}.ts", stem)
+                    format!("{}.{}", if stem == "manifest" { "video" } else { &stem }, if dash { "mp4" } else { "ts" })
                 } else {
                     name
                 }
@@ -467,6 +489,33 @@ impl QueueServiceImpl {
                         }
                         snap = task.get_snapshot();
                     }
+                    // Expected checksum (Add dialog): verify before anything else runs on the file.
+                    let expected = conn
+                        .lock()
+                        .ok()
+                        .and_then(|mut c| downloads::select_download_by_id(&mut c, snap.id).ok().flatten())
+                        .and_then(|i| i.checksum);
+                    if let Some((algo, want)) = expected.as_deref().and_then(crate::utils::parse_checksum) {
+                        let path = std::path::PathBuf::from(&snap.destination);
+                        let got = tokio::task::spawn_blocking(move || crate::utils::file_checksum(&path, algo))
+                            .await
+                            .ok()
+                            .and_then(|r| r.ok());
+                        match got {
+                            Some(h) if h == want => info!("Download #{}: {} checksum OK", snap.id, algo),
+                            other => {
+                                let msg = format!(
+                                    "{} checksum doesn't match: expected {}, got {}",
+                                    algo,
+                                    want,
+                                    other.unwrap_or_else(|| "(couldn't read the file)".into())
+                                );
+                                tracing::warn!("Download #{}: {}", snap.id, msg);
+                                task.mark_error(msg);
+                                continue; // the error snapshot follows
+                            }
+                        }
+                    }
                     if av.enabled && !av.program.trim().is_empty() {
                         scan_file(&av, &snap.destination);
                     }
@@ -517,6 +566,61 @@ impl QueueServiceImpl {
                     tracing::warn!("Watched folder: couldn't add {}: {}", src, e);
                 }
             });
+        }
+    }
+
+    /// Checks every RSS feed once and adds new items that pass its rule. A feed with no
+    /// rule only records its current items on the first check (so adding a feed doesn't
+    /// download its whole history); after that, new items are added.
+    pub async fn check_feeds(self: &Arc<Self>) {
+        use crate::services::{RssRule, RssServiceImpl, RssServiceTrait};
+        let path = crate::config::Config::app_data_dir().join("rss_seen.json");
+        let mut seen: std::collections::HashMap<String, Vec<String>> = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let settings = self.settings.read().clone();
+        let Ok(client) = NetworkServiceImpl::with_settings(&settings) else { return };
+        for feed in settings.rss.feeds.iter().filter(|f| !f.url.trim().is_empty()) {
+            let xml = match client.fetch_text(feed.url.trim()).await {
+                Ok(x) => x,
+                Err(e) => {
+                    tracing::warn!("RSS: couldn't read {}: {}", feed.url, e);
+                    continue;
+                }
+            };
+            let items = RssServiceImpl.parse(&xml);
+            let rule = RssRule { must_contain: feed.must_contain.clone(), must_not_contain: feed.must_not_contain.clone() };
+            let first_check = !seen.contains_key(&feed.url);
+            let known = seen.entry(feed.url.clone()).or_default();
+            for item in items {
+                if known.contains(&item.id) {
+                    continue;
+                }
+                known.push(item.id.clone());
+                let skip_history = first_check && rule.must_contain.trim().is_empty();
+                if !skip_history && RssServiceImpl.matches(&rule, &item) {
+                    info!("RSS: adding \"{}\" from {}", item.title, feed.url);
+                    if let Err(e) = self.add_download(&item.url, None, true).await {
+                        tracing::warn!("RSS: couldn't add {}: {}", item.url, e);
+                    }
+                }
+            }
+            // Keep the most recent ids only.
+            if known.len() > 2000 {
+                let cut = known.len() - 2000;
+                known.drain(..cut);
+            }
+        }
+        if let Ok(json) = serde_json::to_string(&seen) {
+            let _ = std::fs::write(&path, json);
+        }
+    }
+
+    /// Remembers the checksum to verify when this download finishes.
+    pub fn set_expected_checksum(&self, id: DownloadId, checksum: &str) {
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = downloads::update_download_checksum(&mut c, id, checksum.trim());
         }
     }
 

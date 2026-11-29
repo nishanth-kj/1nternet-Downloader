@@ -201,11 +201,13 @@
       menu.appendChild(row);
     }
     for (const s of streams) {
-      const row = el("div", "item off");
+      const row = el("div", "item");
+      row.setAttribute("role", "menuitem");
       row.appendChild(el("span", "name", s.name));
       row.appendChild(el("span", "tag", s.type));
-      row.appendChild(el("span", "meta", "Streaming playlist: the desktop app can't download these yet"));
+      row.appendChild(el("span", "meta", `Streaming playlist · saved as one video · ${new URL(s.url).hostname}`));
       row.title = s.url;
+      row.addEventListener("click", (e) => { e.stopPropagation(); send(s.url); });
       menu.appendChild(row);
     }
     const foot = el("div", "foot");
