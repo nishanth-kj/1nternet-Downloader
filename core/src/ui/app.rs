@@ -115,6 +115,22 @@ pub enum Dialog {
     Statistics,
     /// Tags for the selected downloads.
     EditTags(Vec<DownloadId>),
+    Search,
+}
+
+/// The torrent search window.
+#[derive(Debug, Default)]
+pub struct SearchState {
+    pub query: String,
+    pub results: Vec<crate::services::SearchResult>,
+    pub errors: Vec<String>,
+    pub busy: bool,
+    /// A search has run (so "no results" can be shown).
+    pub searched: bool,
+    pub show_sources: bool,
+    pub new_name: String,
+    pub new_url: String,
+    pub new_key: String,
 }
 
 /// Per-row facts the engine snapshot doesn't carry, tracked while the app runs.
@@ -239,6 +255,19 @@ pub enum Message {
     OpenFile,
     OpenFolder,
     CopyUrls,
+    OpenSearch,
+    SearchQuery(String),
+    RunSearch,
+    SearchDone(Vec<crate::services::SearchResult>, Vec<String>),
+    SearchDownload(usize),
+    SearchAdded(Result<String, String>),
+    SearchToggleSources,
+    SearchSrcName(String),
+    SearchSrcUrl(String),
+    SearchSrcKey(String),
+    SearchSrcAdd,
+    SearchSrcRemove(usize),
+    SearchSrcEnabled(usize, bool),
     BanPeer(String),
     UnbanPeer(String),
     OpenEditTags,
@@ -480,6 +509,7 @@ pub struct IcedApp {
     pub(super) tags_input: String,
     /// A newer published version, once found.
     pub(super) update: Option<crate::services::ReleaseInfo>,
+    pub(super) tsearch: SearchState,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -556,6 +586,7 @@ impl IcedApp {
             tag_filter: None,
             tags_input: String::new(),
             update: None,
+            tsearch: SearchState::default(),
             tray: None,
             window_hidden: false,
         };
@@ -841,6 +872,103 @@ impl IcedApp {
             Message::ModifiersChanged(m) => self.modifiers = m,
             Message::KeyPressed(key, mods) => return self.on_key(key, mods),
 
+            Message::OpenSearch => {
+                self.close_overlays();
+                self.tsearch.show_sources = self.queue_manager.torrent_settings().search_sources.is_empty();
+                self.dialog = Some(Dialog::Search);
+            }
+            Message::SearchQuery(q) => self.tsearch.query = q,
+            Message::RunSearch => {
+                let q = self.tsearch.query.trim().to_string();
+                let sources = self.queue_manager.torrent_settings().search_sources;
+                if q.is_empty() || self.tsearch.busy {
+                    return Task::none();
+                }
+                if !sources.iter().any(|s| s.enabled) {
+                    self.tsearch.errors = vec!["Add a search source first (Sources).".into()];
+                    self.tsearch.show_sources = true;
+                    return Task::none();
+                }
+                self.tsearch.busy = true;
+                self.tsearch.errors.clear();
+                return Task::perform(
+                    async move { crate::services::SearchServiceImpl.search(&sources, &q).await },
+                    |(r, e)| Message::SearchDone(r, e),
+                );
+            }
+            Message::SearchDone(results, errors) => {
+                self.tsearch.busy = false;
+                self.tsearch.searched = true;
+                self.tsearch.results = results;
+                self.tsearch.errors = errors;
+            }
+            Message::SearchDownload(i) => {
+                if let Some(r) = self.tsearch.results.get(i) {
+                    let link = r.link.clone();
+                    self.set_note(format!("Adding {}…", r.title));
+                    return Task::perform(
+                        async move { crate::services::SearchServiceImpl.resolve(&link).await },
+                        Message::SearchAdded,
+                    );
+                }
+            }
+            Message::SearchAdded(Ok(source)) => {
+                let qm = Arc::clone(&self.queue_manager);
+                crate::services::spawn(async move {
+                    if let Err(e) = qm.add_download(&source, None, true).await {
+                        tracing::warn!("Adding a search result failed: {}", e);
+                    }
+                });
+                self.set_note("Torrent added");
+            }
+            Message::SearchAdded(Err(e)) => self.set_note(format!("Couldn't add it: {}", e)),
+            Message::SearchToggleSources => self.tsearch.show_sources = !self.tsearch.show_sources,
+            Message::SearchSrcName(v) => self.tsearch.new_name = v,
+            Message::SearchSrcUrl(v) => self.tsearch.new_url = v,
+            Message::SearchSrcKey(v) => self.tsearch.new_key = v,
+            Message::SearchSrcAdd => {
+                let url = self.tsearch.new_url.trim().to_string();
+                if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                    self.tsearch.errors = vec!["The source address must start with http:// or https://".into()];
+                    return Task::none();
+                }
+                let name = match self.tsearch.new_name.trim() {
+                    "" => url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "Source".into()),
+                    n => n.to_string(),
+                };
+                if !self.tsearch.new_key.trim().is_empty() {
+                    if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_SEARCH_SOURCE, &url, self.tsearch.new_key.trim()) {
+                        self.tsearch.errors = vec![format!("Couldn't store the API key: {}", e)];
+                        return Task::none();
+                    }
+                }
+                let mut s = self.queue_manager.torrent_settings();
+                s.search_sources.retain(|x| x.url != url);
+                s.search_sources.push(crate::config::SearchSource { name, url, enabled: true });
+                if let Err(e) = self.queue_manager.update_torrent_settings(s) {
+                    self.tsearch.errors = vec![e];
+                    return Task::none();
+                }
+                self.tsearch.new_name.clear();
+                self.tsearch.new_url.clear();
+                self.tsearch.new_key.clear();
+                self.tsearch.errors.clear();
+            }
+            Message::SearchSrcRemove(i) => {
+                let mut s = self.queue_manager.torrent_settings();
+                if i < s.search_sources.len() {
+                    let removed = s.search_sources.remove(i);
+                    SecretServiceImpl.remove(crate::config::SECRET_SEARCH_SOURCE, &removed.url);
+                    let _ = self.queue_manager.update_torrent_settings(s);
+                }
+            }
+            Message::SearchSrcEnabled(i, on) => {
+                let mut s = self.queue_manager.torrent_settings();
+                if let Some(src) = s.search_sources.get_mut(i) {
+                    src.enabled = on;
+                    let _ = self.queue_manager.update_torrent_settings(s);
+                }
+            }
             Message::SelectTag(t) => {
                 self.filter = Filter::All;
                 self.tag_filter = Some(t);

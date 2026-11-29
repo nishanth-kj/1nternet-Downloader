@@ -827,6 +827,7 @@ impl IcedApp {
                 vec![
                     item("Add magnet or .torrent link…", "Ctrl+N", Some(Message::OpenAddDialog)),
                     item("Create torrent…", "", Some(Message::OpenCreateTorrent)),
+                    item("Search torrents…", "", Some(Message::OpenSearch)),
                     Separator,
                     Heading("Selected torrent".into()),
                     item("Torrent details…", "Enter", tid.map(|id| Message::OpenTorrentDetails(id, crate::ui::torrent_ui::TorrentTab::General))),
