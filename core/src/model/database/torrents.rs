@@ -1,6 +1,7 @@
 use crate::constants::DownloadStatus;
-use crate::exception::{DatabaseException, Result};
-use crate::model::database::downloads::DownloadId;
+use crate::exception::Result;
+use crate::model::database::db_err;
+use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use serde::{Deserialize, Serialize};
@@ -24,8 +25,8 @@ diesel::table! {
 #[diesel(table_name = torrents, check_for_backend(Sqlite))]
 pub struct TorrentItem {
     /// Assigned by SQLite on insert.
-    #[diesel(column_name = torrent_id, skip_insertion)]
-    pub id: DownloadId,
+    #[diesel(skip_insertion)]
+    pub torrent_id: i64,
     pub info_hash: String,
     pub name: String,
     pub save_path: String,
@@ -37,9 +38,24 @@ pub struct TorrentItem {
 }
 
 impl TorrentItem {
+    /// Diesel can't create tables, so this one statement is SQL.
+    const CREATE_TABLE_SQL: &'static str = "
+        CREATE TABLE IF NOT EXISTS torrents (
+            torrent_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            info_hash TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            save_path TEXT NOT NULL,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+            status INTEGER NOT NULL DEFAULT 0,
+            seed_ratio REAL NOT NULL DEFAULT 0.0,
+            created_at INTEGER NOT NULL DEFAULT 0
+        );
+    ";
+
     pub fn new(info_hash: String, name: String, save_path: String) -> Self {
         Self {
-            id: 0,
+            torrent_id: 0,
             info_hash,
             name,
             save_path,
@@ -50,74 +66,69 @@ impl TorrentItem {
             created_at: chrono::Utc::now().timestamp(),
         }
     }
-}
 
-/// Creates the table if it doesn't exist (run once at startup by `init_schema`).
-pub const CREATE_TABLE_SQL: &str = "
-    CREATE TABLE IF NOT EXISTS torrents (
-        torrent_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        info_hash TEXT NOT NULL UNIQUE,
-        name TEXT NOT NULL,
-        save_path TEXT NOT NULL,
-        total_bytes INTEGER DEFAULT 0,
-        downloaded_bytes INTEGER DEFAULT 0,
-        status INTEGER DEFAULT 0,
-        seed_ratio REAL DEFAULT 0.0,
-        created_at INTEGER
-    );
-";
+    pub fn create_table(conn: &mut SqliteConnection) -> Result<()> {
+        conn.batch_execute(Self::CREATE_TABLE_SQL).map_err(|e| db_err("Failed to create torrents table", e))
+    }
 
-fn db_err(context: &str, e: diesel::result::Error) -> crate::exception::IdmException {
-    DatabaseException::Sqlite(format!("{}: {}", context, e)).into()
-}
+    /// Inserts the row and returns its new `torrent_id`.
+    pub fn insert(&self, conn: &mut SqliteConnection) -> Result<i64> {
+        diesel::insert_into(torrents::table)
+            .values(self)
+            .returning(torrents::torrent_id)
+            .get_result(conn)
+            .map_err(|e| db_err("Failed to insert torrent", e))
+    }
 
-pub fn insert_torrent(conn: &mut SqliteConnection, item: &TorrentItem) -> Result<DownloadId> {
-    diesel::insert_into(torrents::table)
-        .values(item)
-        .returning(torrents::torrent_id)
-        .get_result(conn)
-        .map_err(|e| db_err("Failed to insert torrent", e))
-}
+    pub fn find(conn: &mut SqliteConnection, torrent_id: i64) -> Result<Option<Self>> {
+        torrents::table
+            .find(torrent_id)
+            .select(Self::as_select())
+            .first(conn)
+            .optional()
+            .map_err(|e| db_err("Failed to query torrent", e))
+    }
 
-pub fn select_torrent_by_id(conn: &mut SqliteConnection, id: DownloadId) -> Result<Option<TorrentItem>> {
-    torrents::table
-        .find(id)
-        .select(TorrentItem::as_select())
-        .first(conn)
-        .optional()
-        .map_err(|e| db_err("Failed to query torrent", e))
-}
+    pub fn find_by_info_hash(conn: &mut SqliteConnection, info_hash: &str) -> Result<Option<Self>> {
+        torrents::table
+            .filter(torrents::info_hash.eq(info_hash))
+            .select(Self::as_select())
+            .first(conn)
+            .optional()
+            .map_err(|e| db_err("Failed to query torrent", e))
+    }
 
-/// Newest first.
-pub fn select_all_torrents(conn: &mut SqliteConnection) -> Result<Vec<TorrentItem>> {
-    torrents::table
-        .order(torrents::created_at.desc())
-        .select(TorrentItem::as_select())
-        .load(conn)
-        .map_err(|e| db_err("Failed to list torrents", e))
-}
+    /// Newest first.
+    pub fn all(conn: &mut SqliteConnection) -> Result<Vec<Self>> {
+        torrents::table
+            .order(torrents::created_at.desc())
+            .select(Self::as_select())
+            .load(conn)
+            .map_err(|e| db_err("Failed to list torrents", e))
+    }
 
-pub fn delete_torrent_by_id(conn: &mut SqliteConnection, id: DownloadId) -> Result<()> {
-    diesel::delete(torrents::table.find(id))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to delete torrent", e))
-}
+    pub fn update_progress(
+        conn: &mut SqliteConnection,
+        torrent_id: i64,
+        downloaded_bytes: u64,
+        status: DownloadStatus,
+        seed_ratio: f32,
+    ) -> Result<()> {
+        diesel::update(torrents::table.find(torrent_id))
+            .set((
+                torrents::downloaded_bytes.eq(downloaded_bytes as i64),
+                torrents::status.eq(status),
+                torrents::seed_ratio.eq(seed_ratio),
+            ))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to update torrent progress", e))
+    }
 
-pub fn update_torrent_progress(
-    conn: &mut SqliteConnection,
-    id: DownloadId,
-    downloaded_bytes: u64,
-    status: DownloadStatus,
-    seed_ratio: f32,
-) -> Result<()> {
-    diesel::update(torrents::table.find(id))
-        .set((
-            torrents::downloaded_bytes.eq(downloaded_bytes as i64),
-            torrents::status.eq(status),
-            torrents::seed_ratio.eq(seed_ratio),
-        ))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to update torrent progress", e))
+    pub fn delete(conn: &mut SqliteConnection, torrent_id: i64) -> Result<()> {
+        diesel::delete(torrents::table.find(torrent_id))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to delete torrent", e))
+    }
 }
