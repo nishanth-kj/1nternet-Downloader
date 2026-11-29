@@ -95,13 +95,20 @@ impl ExtractServiceImpl {
         );
         let target = if settings.into_subfolder { dir.join(&stem) } else { dir.clone() };
         let _ = std::fs::create_dir_all(&target);
+        let low = settings.low_priority;
         let quiet = |cmd: &mut Command| {
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x0800_0000);
+                // No console window; BELOW_NORMAL_PRIORITY_CLASS when asked.
+                cmd.creation_flags(0x0800_0000 | if low { 0x0000_4000 } else { 0 });
             }
-            let _ = cmd;
+            let _ = (cmd, low);
+        };
+        let overwrite = match settings.if_exists {
+            crate::constants::ExtractExists::Overwrite => "-aoa",
+            crate::constants::ExtractExists::Skip => "-aos",
+            crate::constants::ExtractExists::Rename => "-aou",
         };
         let ok = if let Some(seven) = Self::seven_zip(settings) {
             let mut passwords: Vec<String> = vec![String::new()];
@@ -109,7 +116,7 @@ impl ExtractServiceImpl {
             passwords.into_iter().any(|pw| {
                 let mut cmd = Command::new(&seven);
                 // -p with an empty value stops 7-Zip from asking for a password.
-                cmd.arg("x").arg("-y").arg(format!("-p{}", pw)).arg(format!("-o{}", target.display()));
+                cmd.arg("x").arg("-y").arg(overwrite).arg(format!("-p{}", pw)).arg(format!("-o{}", target.display()));
                 for skip in settings.skip_patterns.iter().filter(|s| !s.trim().is_empty()) {
                     cmd.arg(format!("-xr!{}", skip.trim()));
                 }

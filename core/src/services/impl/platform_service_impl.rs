@@ -380,6 +380,63 @@ impl PlatformServiceTrait for PlatformServiceImpl {
         set_autostart(on)
     }
 
+    fn battery(&self) -> Option<(u8, bool)> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+            let mut st: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+            if unsafe { GetSystemPowerStatus(&mut st) } == 0 || st.BatteryFlag == 128 || st.BatteryLifePercent > 100 {
+                return None; // no battery
+            }
+            Some((st.BatteryLifePercent, st.ACLineStatus == 0))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("pmset").args(["-g", "batt"]).output().ok()?;
+            let t = String::from_utf8_lossy(&out.stdout);
+            let pct = t.split('%').next()?.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+            Some((pct, t.contains("Battery Power")))
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let dir = std::fs::read_dir("/sys/class/power_supply").ok()?.flatten().map(|e| e.path()).find(|p| p.join("capacity").is_file())?;
+            let pct = std::fs::read_to_string(dir.join("capacity")).ok()?.trim().parse().ok()?;
+            let status = std::fs::read_to_string(dir.join("status")).unwrap_or_default();
+            Some((pct, status.trim() == "Discharging"))
+        }
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        // Title and text go through environment variables, never into the script itself.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const SCRIPT: &str = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+                $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+                $t = $x.GetElementsByTagName('text'); $t.Item(0).InnerText = $env:IDR_TITLE; $t.Item(1).InnerText = $env:IDR_BODY; \
+                $n = [Windows.UI.Notifications.ToastNotification]::new($x); \
+                [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($n)";
+            let _ = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+                .env("IDR_TITLE", title)
+                .env("IDR_BODY", body)
+                .creation_flags(0x0800_0000)
+                .spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("osascript")
+                .args(["-e", "display notification (system attribute \"IDR_BODY\") with title (system attribute \"IDR_TITLE\")"])
+                .env("IDR_TITLE", title)
+                .env("IDR_BODY", body)
+                .spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("notify-send").arg("--").arg(title).arg(body).spawn();
+        }
+    }
+
     fn free_space(&self, path: &Path) -> Option<u64> {
         // The folder may not exist yet: use the closest existing parent.
         let mut p = path.to_path_buf();

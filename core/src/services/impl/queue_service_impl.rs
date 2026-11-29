@@ -23,6 +23,28 @@ pub(crate) fn priorities_path() -> PathBuf {
     crate::config::Config::app_data_dir().join("priorities.json")
 }
 
+/// Queue order changed with Move up / down / top / bottom.
+pub(crate) fn order_path() -> PathBuf {
+    crate::config::Config::app_data_dir().join("order.json")
+}
+
+/// Folder macros (Add URL, category folders): %server%, %date%, %year%, %month%, %day%,
+/// %content_type% (the file's category, e.g. "Video").
+pub(crate) fn expand_folder_macros(dir: &str, url: &str, filename: &str) -> String {
+    if !dir.contains('%') {
+        return dir.to_string();
+    }
+    let now = chrono::Local::now();
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "unknown".into());
+    let kind = crate::utils::file_category::FileCategory::from_filename(filename).label().to_string();
+    dir.replace("%server%", &host)
+        .replace("%date%", &now.format("%Y-%m-%d").to_string())
+        .replace("%year%", &now.format("%Y").to_string())
+        .replace("%month%", &now.format("%m").to_string())
+        .replace("%day%", &now.format("%d").to_string())
+        .replace("%content_type%", &kind)
+}
+
 /// MIME type stored in the downloads table to mark a row as a torrent.
 pub const TORRENT_MIME: &str = "application/x-bittorrent";
 
@@ -47,6 +69,10 @@ pub struct QueueServiceImpl {
     skipped: Arc<RwLock<std::collections::HashSet<DownloadId>>>,
     /// Downloads that were running or waiting when the app last closed.
     unfinished_at_start: RwLock<Vec<DownloadId>>,
+    /// Queue position (Move up / down); downloads without one keep their id order.
+    order: Arc<RwLock<HashMap<DownloadId, i64>>>,
+    /// The user's comment per download (searchable).
+    comments: RwLock<HashMap<DownloadId, String>>,
 }
 
 impl QueueServiceImpl {
@@ -63,7 +89,16 @@ impl QueueServiceImpl {
             .ok()
             .and_then(|mut c| crate::model::CategoryItem::all_by_download(&mut c).ok())
             .unwrap_or_default();
+        let comment_map = conn
+            .lock()
+            .ok()
+            .and_then(|mut c| crate::model::CommentItem::all_by_download(&mut c).ok())
+            .unwrap_or_default();
         let qm = Arc::new(Self {
+            order: Arc::new(RwLock::new(
+                std::fs::read_to_string(order_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+            )),
+            comments: RwLock::new(comment_map),
             categories: Arc::new(RwLock::new(cat_map)),
             stop_sign: Arc::new(RwLock::new(None)),
             skipped: Arc::new(RwLock::new(std::collections::HashSet::new())),
@@ -94,6 +129,23 @@ impl QueueServiceImpl {
             for id in ids {
                 qm.resume_download(id);
             }
+        }
+        {
+            // Options › Advanced: copy the download list every N minutes, keep the last 5.
+            let weak = Arc::downgrade(&qm);
+            let _ = std::thread::Builder::new().name("list-backup".into()).spawn(move || loop {
+                let minutes = match weak.upgrade() {
+                    Some(qm) => qm.settings.read().backup_minutes,
+                    None => break,
+                };
+                std::thread::sleep(std::time::Duration::from_secs(60 * minutes.max(1) as u64));
+                let Some(qm) = weak.upgrade() else { break };
+                if qm.settings.read().backup_minutes > 0 {
+                    if let Err(e) = qm.backup_list() {
+                        tracing::warn!("Download list backup failed: {}", e);
+                    }
+                }
+            });
         }
         {
             // Scheduler: start/stop at set times; act once everything has finished.
@@ -314,6 +366,7 @@ impl QueueServiceImpl {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from(&settings.download_dir))
         });
+        let dest_dir = PathBuf::from(expand_folder_macros(&dest_dir.to_string_lossy(), url, &filename));
         let filename = if settings.add_date_to_names { with_date(&filename) } else { filename };
         let full_path = self.free_path(dest_dir.join(&filename), settings.if_file_exists);
         let filename = full_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(filename);
@@ -836,6 +889,116 @@ impl QueueServiceImpl {
         Ok(())
     }
 
+    /// Queue position: lower starts first (Move up / down). Defaults to the download's id.
+    pub fn order_key(&self, id: DownloadId) -> i64 {
+        self.order.read().get(&id).copied().unwrap_or(id)
+    }
+
+    /// Moves the selected downloads up, down, to the top or to the bottom of the queue.
+    pub fn move_downloads(&self, ids: &[DownloadId], to: crate::constants::MoveTo) {
+        use crate::constants::MoveTo;
+        let mut all: Vec<DownloadId> = self.tasks.read().keys().copied().chain(self.torrents.read().keys().copied()).collect();
+        all.sort_by_key(|id| self.order_key(*id));
+        let picked: std::collections::HashSet<DownloadId> = ids.iter().copied().collect();
+        match to {
+            MoveTo::Top | MoveTo::Bottom => {
+                let (mut sel, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|id| picked.contains(id));
+                all = if to == MoveTo::Top { sel.extend(rest); sel } else { let mut r = rest; r.extend(sel); r };
+            }
+            MoveTo::Up => {
+                for i in 1..all.len() {
+                    if picked.contains(&all[i]) && !picked.contains(&all[i - 1]) {
+                        all.swap(i, i - 1);
+                    }
+                }
+            }
+            MoveTo::Down => {
+                for i in (0..all.len().saturating_sub(1)).rev() {
+                    if picked.contains(&all[i]) && !picked.contains(&all[i + 1]) {
+                        all.swap(i, i + 1);
+                    }
+                }
+            }
+        }
+        let map: HashMap<DownloadId, i64> = all.iter().enumerate().map(|(i, id)| (*id, i as i64)).collect();
+        if let Ok(json) = serde_json::to_string(&map) {
+            let _ = std::fs::write(order_path(), json);
+        }
+        *self.order.write() = map;
+    }
+
+    pub fn comment(&self, id: DownloadId) -> Option<String> {
+        self.comments.read().get(&id).cloned()
+    }
+
+    pub fn set_comment(&self, id: DownloadId, text: &str) {
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = crate::model::CommentItem::save(&mut c, id, text);
+        }
+        let mut m = self.comments.write();
+        if text.trim().is_empty() {
+            m.remove(&id);
+        } else {
+            m.insert(id, text.trim().to_string());
+        }
+    }
+
+    /// Starts a stopped download over: deletes its file and partial data.
+    pub fn reset(&self, id: DownloadId) -> std::result::Result<(), String> {
+        let task = self.tasks.read().get(&id).map(|m| Arc::clone(&m.task)).ok_or("only files can be reset")?;
+        if task.status() == DownloadStatus::Downloading {
+            return Err("pause it first".into());
+        }
+        let dest = task.destination();
+        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_file(dest.with_extension("idm_tmp"));
+        task.restore_state(DownloadStatus::Queued, 0, 0);
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = SegmentItem::save_all(&mut c, id, &[]);
+            let _ = DownloadItem::update_progress(&mut c, id, 0, 0, DownloadStatus::Queued);
+        }
+        Ok(())
+    }
+
+    /// Takes finished downloads whose files were deleted or moved away off the list.
+    pub fn remove_missing_files(&self) -> usize {
+        let gone: Vec<DownloadId> = self
+            .tasks
+            .read()
+            .iter()
+            .filter(|(_, m)| m.task.status() == DownloadStatus::Completed && !m.task.destination().exists())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &gone {
+            self.delete_download(*id, false);
+        }
+        gone.len()
+    }
+
+    /// Copies the download list database into backups\ (keeps the 5 newest).
+    pub fn backup_list(&self) -> std::result::Result<std::path::PathBuf, String> {
+        use diesel::RunQueryDsl;
+        let dir = crate::config::Config::app_data_dir().join("backups");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = dir.join(format!("downloads-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+        let path = file.to_string_lossy().replace('\'', "''");
+        {
+            let mut c = self.conn.lock().map_err(|_| "database busy".to_string())?;
+            diesel::sql_query(format!("VACUUM INTO '{}'", path)).execute(&mut *c).map_err(|e| e.to_string())?;
+        }
+        let mut old: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("downloads-")))
+            .collect();
+        old.sort();
+        while old.len() > 5 {
+            let _ = std::fs::remove_file(old.remove(0));
+        }
+        Ok(file)
+    }
+
     /// Points a stopped download at a new address (e.g. a refreshed link); the part already
     /// downloaded is kept and continued.
     pub fn change_url(&self, id: DownloadId, url: &str) -> std::result::Result<(), String> {
@@ -992,6 +1155,14 @@ impl QueueServiceImpl {
         if self.stop_sign.read().is_some_and(|id| self.tasks.read().get(&id).is_none_or(|m| m.task.status() == DownloadStatus::Completed)) {
             return; // the stop sign was reached: nothing new starts until it is cleared
         }
+        let min_battery = self.settings.read().min_battery_percent;
+        if min_battery > 0 {
+            if let Some((pct, on_battery)) = PlatformServiceImpl.battery() {
+                if on_battery && (pct as u32) < min_battery {
+                    return; // Options › Advanced: battery too low to start more
+                }
+            }
+        }
         let limit = self.settings.read().max_concurrent_downloads.max(1) as usize;
         let mut free = limit.saturating_sub(self.active_count());
         if free == 0 {
@@ -1007,7 +1178,11 @@ impl QueueServiceImpl {
                 .map(|(id, _)| (pr.get(id).copied().unwrap_or_default(), *id))
                 .collect()
         };
-        queued.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        {
+            let order = self.order.read();
+            let key = |id: &DownloadId| order.get(id).copied().unwrap_or(*id);
+            queued.sort_by(|a, b| b.0.cmp(&a.0).then(key(&a.1).cmp(&key(&b.1))));
+        }
         // Options › Advanced: at most N downloads from one server at once.
         let per_host = self.settings.read().max_downloads_per_host as usize;
         let host_of = |id: &DownloadId| {
@@ -1649,5 +1824,19 @@ pub(crate) fn remove_preview_link(dest: &std::path::Path) {
     let link = preview_link(dest);
     if link.is_file() {
         let _ = std::fs::remove_file(link);
+    }
+}
+
+#[cfg(test)]
+mod macro_tests {
+    use super::expand_folder_macros;
+
+    #[test]
+    fn expands_folder_macros() {
+        let out = expand_folder_macros("D:\\dl\\%server%\\%content_type%", "https://files.example.org/a/b.mp4", "b.mp4");
+        assert_eq!(out, "D:\\dl\\files.example.org\\Video");
+        assert_eq!(expand_folder_macros("D:\\plain", "https://x/y", "y"), "D:\\plain");
+        let y = chrono::Local::now().format("%Y").to_string();
+        assert!(expand_folder_macros("%year%-%month%", "https://x/y", "y").starts_with(&y));
     }
 }

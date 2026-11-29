@@ -16,6 +16,10 @@ pub trait PlatformServiceTrait: Send + Sync {
     fn open_path(&self, path: &Path, reveal: bool);
     /// Free bytes on the drive that holds `path` (None if it can't be read).
     fn free_space(&self, path: &Path) -> Option<u64>;
+    /// Battery level (0-100) and whether the computer runs on it; None without a battery.
+    fn battery(&self) -> Option<(u8, bool)>;
+    /// Desktop notification (Windows toast, macOS Notification Center, notify-send).
+    fn notify(&self, title: &str, body: &str);
     /// Puts the computer to sleep (`shutdown` = false) or shuts it down.
     fn power_action(&self, shutdown: bool);
     /// Plays a sound file; an empty path plays the system default sound.

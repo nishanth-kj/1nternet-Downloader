@@ -97,6 +97,53 @@ pub struct Settings {
     /// FFmpeg program; empty = find it on PATH.
     #[serde(default)]
     pub ffmpeg_path: String,
+    /// Desktop notifications.
+    #[serde(default)]
+    pub notify_added: bool,
+    #[serde(default = "default_true")]
+    pub notify_finished: bool,
+    #[serde(default = "default_true")]
+    pub notify_failed: bool,
+    /// Don't start downloads on battery below this level (0 = no limit).
+    #[serde(default)]
+    pub min_battery_percent: u32,
+    /// Copy the download list to backups\ every N minutes (0 = never); 5 copies are kept.
+    #[serde(default = "default_backup_minutes")]
+    pub backup_minutes: u32,
+    /// Ask before quitting while files are downloading.
+    #[serde(default = "default_true")]
+    pub confirm_exit_downloading: bool,
+    /// Seconds to wait for a server to answer / for more data.
+    #[serde(default = "default_connect_timeout")]
+    pub connect_timeout_secs: u32,
+    #[serde(default = "default_read_timeout")]
+    pub read_timeout_secs: u32,
+    #[serde(default)]
+    pub ip_version: crate::constants::IpVersion,
+    /// Video sites: container or audio only, and the highest resolution (0 = best).
+    #[serde(default)]
+    pub video_format: crate::constants::VideoFormat,
+    #[serde(default)]
+    pub video_max_height: u32,
+    /// Delete log files older than this many days.
+    #[serde(default = "default_log_days")]
+    pub log_keep_days: u32,
+    /// Log everything (for problem reports).
+    #[serde(default)]
+    pub debug_log: bool,
+}
+
+fn default_backup_minutes() -> u32 {
+    60
+}
+fn default_connect_timeout() -> u32 {
+    10
+}
+fn default_read_timeout() -> u32 {
+    60
+}
+fn default_log_days() -> u32 {
+    14
 }
 
 /// Remote control in a web browser (Options › Web interface). The password is kept in
@@ -129,6 +176,10 @@ pub struct LinkGrabberSettings {
     pub auto_confirm_seconds: u32,
     /// Regular-expression rewrites applied to every link before it is checked.
     pub url_rewrite: Vec<ReplaceRule>,
+    /// One package per site ("name (site)").
+    pub split_by_host: bool,
+    /// Don't look for archive passwords ("password: …") in pasted text.
+    pub skip_password_search: bool,
 }
 
 /// "pattern" -> "replacement" (regular expression; $1 etc. refer to groups).
@@ -168,6 +219,10 @@ pub struct ExtractionSettings {
     pub custom_folder: String,
     /// Delete .nfo / .sfv files that came with the archive.
     pub delete_info_files: bool,
+    /// Files that already exist in the target folder.
+    pub if_exists: crate::constants::ExtractExists,
+    /// Run 7-Zip at low priority so the computer stays responsive.
+    pub low_priority: bool,
 }
 
 impl Default for ExtractionSettings {
@@ -182,6 +237,8 @@ impl Default for ExtractionSettings {
             skip_patterns: Vec::new(),
             custom_folder: String::new(),
             delete_info_files: false,
+            if_exists: Default::default(),
+            low_priority: true,
         }
     }
 }
@@ -530,6 +587,19 @@ impl Default for Settings {
             remove_when_finished: false,
             silent_mode: false,
             ffmpeg_path: String::new(),
+            notify_added: false,
+            notify_finished: true,
+            notify_failed: true,
+            min_battery_percent: 0,
+            backup_minutes: default_backup_minutes(),
+            confirm_exit_downloading: true,
+            connect_timeout_secs: default_connect_timeout(),
+            read_timeout_secs: default_read_timeout(),
+            ip_version: Default::default(),
+            video_format: Default::default(),
+            video_max_height: 0,
+            log_keep_days: default_log_days(),
+            debug_log: false,
         }
     }
 }
