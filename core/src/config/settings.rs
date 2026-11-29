@@ -131,6 +131,30 @@ pub struct Settings {
     /// Log everything (for problem reports).
     #[serde(default)]
     pub debug_log: bool,
+    /// Run the reconnect command when a server says "too many requests" (429/503), then retry.
+    #[serde(default)]
+    pub auto_reconnect: bool,
+    /// Start up to `extra_downloads` more downloads while the total speed is below this (KB/s, 0 = off).
+    #[serde(default)]
+    pub extra_when_below_kbps: u32,
+    #[serde(default = "default_extra_downloads")]
+    pub extra_downloads: u32,
+    /// Ask for the password when none of the saved ones opens an archive.
+    #[serde(default = "default_true")]
+    pub ask_archive_password: bool,
+    /// Convert to MP3 quality.
+    #[serde(default = "default_mp3_bitrate")]
+    pub mp3_bitrate_kbps: u32,
+    /// Silent mode while the window is hidden in the tray.
+    #[serde(default)]
+    pub silent_when_hidden: bool,
+}
+
+fn default_extra_downloads() -> u32 {
+    2
+}
+fn default_mp3_bitrate() -> u32 {
+    192
 }
 
 fn default_backup_minutes() -> u32 {
@@ -600,6 +624,12 @@ impl Default for Settings {
             video_max_height: 0,
             log_keep_days: default_log_days(),
             debug_log: false,
+            auto_reconnect: false,
+            extra_when_below_kbps: 0,
+            extra_downloads: default_extra_downloads(),
+            ask_archive_password: true,
+            mp3_bitrate_kbps: default_mp3_bitrate(),
+            silent_when_hidden: false,
         }
     }
 }
@@ -625,6 +655,10 @@ pub struct Config {
 
 impl Config {
     pub fn app_data_dir() -> PathBuf {
+        // Portable copy: a "portable.txt" next to the program keeps everything in .\data.
+        if let Some(dir) = Self::portable_dir() {
+            return dir;
+        }
         if let Some(appdata) = std::env::var_os("APPDATA") {
             PathBuf::from(appdata).join("InternetDownloader")
         } else if let Some(proj_dirs) = ProjectDirs::from("com", "InternetDownloader", "InternetDownloader") {
@@ -632,6 +666,12 @@ impl Config {
         } else {
             PathBuf::from("C:\\ProgramData\\InternetDownloader")
         }
+    }
+
+    /// `<program folder>\data` when the program runs as a portable copy.
+    pub fn portable_dir() -> Option<PathBuf> {
+        let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        exe_dir.join("portable.txt").is_file().then(|| exe_dir.join("data"))
     }
 
     pub fn database_path() -> PathBuf {

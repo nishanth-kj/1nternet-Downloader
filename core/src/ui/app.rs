@@ -137,6 +137,8 @@ pub enum Dialog {
     Prompt(PromptKind, DownloadId),
     /// Quit while files are downloading?
     ConfirmExit,
+    /// Read-only text (archive contents).
+    TextView(String, String),
     Grabber,
 }
 
@@ -184,6 +186,9 @@ pub enum SettingToggle {
     SearchPasswords,
     ExtractLowPriority,
     DebugLog,
+    AutoReconnect,
+    AskArchivePassword,
+    SilentWhenHidden,
 }
 
 /// Numbers edited on Options › Advanced.
@@ -195,6 +200,9 @@ pub enum NumberSetting {
     ReadTimeout,
     VideoMaxHeight,
     LogDays,
+    ExtraBelowKbps,
+    ExtraDownloads,
+    Mp3Bitrate,
 }
 
 /// What a one-line prompt dialog changes.
@@ -203,6 +211,7 @@ pub enum PromptKind {
     Rename,
     EditAddress,
     Comment,
+    ArchivePassword,
 }
 
 /// What the main area shows (tabs above the list).
@@ -450,6 +459,14 @@ pub enum Message {
     RemoveMissingFiles,
     BackupNow,
     ExitNow,
+    ShowArchiveContents,
+    ArchiveListed(Result<(String, String), String>),
+    ConvertMp3,
+    Converted(Result<String, String>),
+    CheckNewer,
+    CheckedNewer(Result<String, String>),
+    CreatePortable,
+    PortableCreated(Option<Result<String, String>>),
     GetYtDlp,
     GotYtDlp(Result<String, String>),
     GrabUrl(String),
@@ -751,6 +768,8 @@ pub struct IcedApp {
     pub(super) awake_requested: bool,
     /// Text of the Rename / Edit address prompt.
     pub(super) prompt_input: String,
+    /// Archive waiting for a password (Prompt › ArchivePassword).
+    pub(super) password_archive: Option<PathBuf>,
     /// Options › Advanced: new rewrite / file-name rule and skip pattern being typed.
     pub(super) rule_from: String,
     pub(super) rule_to: String,
@@ -848,6 +867,7 @@ impl IcedApp {
             password_input: String::new(),
             awake_requested: false,
             prompt_input: String::new(),
+            password_archive: None,
             rule_from: String::new(),
             rule_to: String::new(),
             skip_input: String::new(),
@@ -918,7 +938,7 @@ impl IcedApp {
         if !self.started {
             return;
         }
-        let silent = self.settings.silent_mode;
+        let silent = self.settings.silent_mode || (self.settings.silent_when_hidden && self.window_hidden);
         if !silent {
             let cfg = &self.settings;
             let note = if is_new && cfg.notify_added {
@@ -1093,6 +1113,18 @@ impl IcedApp {
         self.selected.iter().filter_map(|id| self.find(*id)).collect()
     }
 
+    /// Recent download folders (Add URL, Link Grabber), newest first, at most 10.
+    fn remember_folder(&mut self, folder: &str) {
+        let f = folder.trim();
+        if f.is_empty() {
+            return;
+        }
+        self.prefs.recent_folders.retain(|x| x != f);
+        self.prefs.recent_folders.insert(0, f.to_string());
+        self.prefs.recent_folders.truncate(10);
+        self.prefs.save();
+    }
+
     fn close_overlays(&mut self) {
         self.menu = None;
         self.context_menu = None;
@@ -1145,6 +1177,13 @@ impl IcedApp {
             Message::Tick => {
                 let snaps = self.queue_manager.get_all_snapshots();
                 self.ingest(snaps);
+                if self.dialog.is_none() {
+                    if let Some((id, path)) = self.queue_manager.take_password_request() {
+                        self.prompt_input.clear();
+                        self.password_archive = Some(path);
+                        self.dialog = Some(Dialog::Prompt(PromptKind::ArchivePassword, id));
+                    }
+                }
                 if self.link_grabber.auto_confirm_at.is_some_and(|at| std::time::Instant::now() >= at) {
                     let t = self.update_inner(Message::LgAdd(true));
                     return t;
@@ -1331,7 +1370,9 @@ impl IcedApp {
             Message::LgImported(None) => {}
             Message::LgAdd(start) => {
                 self.link_grabber.auto_confirm_at = None;
-                let base = PathBuf::from(self.link_grabber.folder.trim());
+                let folder_text = self.link_grabber.folder.trim().to_string();
+                self.remember_folder(&folder_text);
+                let base = PathBuf::from(&folder_text);
                 let picked: Vec<crate::services::GrabbedLink> = self.link_grabber.rows.iter().filter(|r| r.1).map(|r| r.0.clone()).collect();
                 if picked.is_empty() {
                     return Task::none();
@@ -1339,13 +1380,27 @@ impl IcedApp {
                 self.link_grabber.rows.retain(|r| !r.1);
                 let qm = Arc::clone(&self.queue_manager);
                 let n = picked.len();
+                // Same file name and size from different sites: one download, the others as mirrors.
+                let mut groups: Vec<(crate::services::GrabbedLink, Vec<String>)> = Vec::new();
+                for l in picked {
+                    let same = groups.iter_mut().find(|(g, _)| l.size.is_some() && g.size == l.size && g.filename.eq_ignore_ascii_case(&l.filename));
+                    match same {
+                        Some((_, mirrors)) => mirrors.push(l.url),
+                        None => groups.push((l, Vec::new())),
+                    }
+                }
                 crate::services::spawn(async move {
-                    for l in picked {
+                    for (l, mirrors) in groups {
                         // Rule folder, else <chosen folder>\<package>; the package also becomes a tag.
                         let dir = if l.folder.is_empty() { base.join(&l.package) } else { PathBuf::from(&l.folder) };
                         let _ = std::fs::create_dir_all(&dir);
                         match qm.add_download_as(&l.url, Some(dir), Some(l.filename.clone()), start).await {
-                            Ok(id) => qm.set_tags(id, vec![l.package.clone()]),
+                            Ok(id) => {
+                                qm.set_tags(id, vec![l.package.clone()]);
+                                if !mirrors.is_empty() {
+                                    qm.set_mirrors(id, mirrors);
+                                }
+                            }
                             Err(e) => tracing::warn!("Link grabber: adding {} failed: {}", l.url, e),
                         }
                     }
@@ -1442,6 +1497,7 @@ impl IcedApp {
                         PromptKind::Rename => d.filename.clone(),
                         PromptKind::EditAddress => d.url.clone(),
                         PromptKind::Comment => self.queue_manager.comment(d.id).unwrap_or_default(),
+                        PromptKind::ArchivePassword => String::new(),
                     })
                 });
                 if let Some((id, value)) = found {
@@ -1459,6 +1515,26 @@ impl IcedApp {
                             self.queue_manager.set_comment(id, &self.prompt_input);
                             Ok(())
                         }
+                        PromptKind::ArchivePassword => {
+                            let pw = self.prompt_input.clone();
+                            if !pw.is_empty() && !self.settings.extraction.passwords.contains(&pw) {
+                                self.edit_settings(|s| s.extraction.passwords.push(pw));
+                            }
+                            if let Some(path) = self.password_archive.take() {
+                                self.dialog = None;
+                                let settings = self.settings.extraction.clone();
+                                self.set_note("Extracting with the new password…");
+                                return Task::perform(
+                                    async move {
+                                        tokio::task::spawn_blocking(move || crate::services::ExtractServiceImpl.extract(&path, &settings).map(|p| p.display().to_string()))
+                                            .await
+                                            .unwrap_or_else(|e| Err(e.to_string()))
+                                    },
+                                    Message::Extracted,
+                                );
+                            }
+                            Ok(())
+                        }
                     };
                     match r {
                         Ok(()) => {
@@ -1467,6 +1543,7 @@ impl IcedApp {
                                 PromptKind::Rename => "Renamed",
                                 PromptKind::EditAddress => "Address changed; Resume continues from where it stopped",
                                 PromptKind::Comment => "Comment saved",
+                                PromptKind::ArchivePassword => "Password saved",
                             });
                         }
                         Err(e) => self.set_note(format!("Not changed: {}", e)),
@@ -1566,6 +1643,9 @@ impl IcedApp {
                 SettingToggle::SearchPasswords => s.link_grabber.skip_password_search = !on,
                 SettingToggle::ExtractLowPriority => s.extraction.low_priority = on,
                 SettingToggle::DebugLog => s.debug_log = on,
+                SettingToggle::AutoReconnect => s.auto_reconnect = on,
+                SettingToggle::AskArchivePassword => s.ask_archive_password = on,
+                SettingToggle::SilentWhenHidden => s.silent_when_hidden = on,
             }),
             Message::SetNumber(which, v) => {
                 let n: u32 = v.trim().parse().unwrap_or(0);
@@ -1576,6 +1656,9 @@ impl IcedApp {
                     NumberSetting::ReadTimeout => s.read_timeout_secs = n,
                     NumberSetting::VideoMaxHeight => s.video_max_height = n,
                     NumberSetting::LogDays => s.log_keep_days = n,
+                    NumberSetting::ExtraBelowKbps => s.extra_when_below_kbps = n,
+                    NumberSetting::ExtraDownloads => s.extra_downloads = n.min(20),
+                    NumberSetting::Mp3Bitrate => s.mp3_bitrate_kbps = n.clamp(32, 320),
                 });
             }
             Message::SetIpVersion(v) => self.edit_settings(|s| s.ip_version = v),
@@ -1603,6 +1686,88 @@ impl IcedApp {
                 let n = self.queue_manager.remove_missing_files();
                 self.set_note(format!("Removed {} finished download(s) whose files are gone", n));
             }
+            Message::ShowArchiveContents => {
+                self.close_overlays();
+                if let Some(d) = self.selected.first().and_then(|id| self.find(*id)) {
+                    let path = PathBuf::from(&d.destination);
+                    let name = d.filename.clone();
+                    let ex = self.settings.extraction.clone();
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                let seven = crate::services::ExtractServiceImpl::seven_zip(&ex).ok_or("7-Zip isn't installed")?;
+                                let mut cmd = std::process::Command::new(seven);
+                                cmd.arg("l").arg("-p").arg(&path);
+                                #[cfg(windows)]
+                                {
+                                    use std::os::windows::process::CommandExt;
+                                    cmd.creation_flags(0x0800_0000);
+                                }
+                                let out = cmd.output().map_err(|e| e.to_string())?;
+                                let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                                // Keep the file table (after the "----" line), not 7-Zip's banner.
+                                let table = text.find("   Date").map(|i| text[i..].to_string()).unwrap_or(text);
+                                Ok((name, table))
+                            })
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                        },
+                        Message::ArchiveListed,
+                    );
+                }
+            }
+            Message::ArchiveListed(Ok((name, text))) => self.dialog = Some(Dialog::TextView(format!("Contents of {}", name), text)),
+            Message::ArchiveListed(Err(e)) => self.set_note(format!("Couldn't list the archive: {}", e)),
+            Message::ConvertMp3 => {
+                self.close_overlays();
+                if let Some(d) = self.selected.first().and_then(|id| self.find(*id)) {
+                    let src = PathBuf::from(&d.destination);
+                    let dst = src.with_extension("mp3");
+                    let ff = crate::services::ffmpeg_program(&self.settings.ffmpeg_path);
+                    let rate = format!("{}k", self.settings.mp3_bitrate_kbps.clamp(32, 320));
+                    self.set_note(format!("Converting {} to MP3…", d.filename));
+                    return Task::perform(
+                        async move {
+                            let mut cmd = tokio::process::Command::new(ff);
+                            cmd.arg("-y").arg("-i").arg(&src).args(["-vn", "-b:a", &rate]).arg(&dst);
+                            #[cfg(windows)]
+                            cmd.creation_flags(0x0800_0000);
+                            match cmd.output().await {
+                                Ok(o) if o.status.success() => Ok(dst.display().to_string()),
+                                Ok(_) => Err("FFmpeg couldn't convert this file".into()),
+                                Err(e) => Err(format!("FFmpeg didn't start ({})", e)),
+                            }
+                        },
+                        Message::Converted,
+                    );
+                }
+            }
+            Message::Converted(Ok(p)) => self.set_note(format!("Saved {}", p)),
+            Message::Converted(Err(e)) => self.set_note(format!("Not converted: {}", e)),
+            Message::CheckNewer => {
+                self.close_overlays();
+                if let Some(id) = self.selected.first().copied() {
+                    let qm = Arc::clone(&self.queue_manager);
+                    self.set_note("Asking the server…");
+                    return Task::perform(async move { qm.check_newer(id).await }, Message::CheckedNewer);
+                }
+            }
+            Message::CheckedNewer(Ok(m)) => self.set_note(m),
+            Message::CheckedNewer(Err(e)) => self.set_note(format!("Couldn't check: {}", e)),
+            Message::CreatePortable => {
+                self.close_overlays();
+                return Task::perform(
+                    async {
+                        let dir = rfd::AsyncFileDialog::new().set_title("Folder for the portable copy (e.g. on a USB drive)").pick_folder().await?;
+                        let target = dir.path().join("1nternet Downloader");
+                        Some(tokio::task::spawn_blocking(move || create_portable(&target)).await.unwrap_or_else(|e| Err(e.to_string())))
+                    },
+                    Message::PortableCreated,
+                );
+            }
+            Message::PortableCreated(Some(Ok(p))) => self.set_note(format!("Portable copy in {}", p)),
+            Message::PortableCreated(Some(Err(e))) => self.set_note(format!("Portable copy failed: {}", e)),
+            Message::PortableCreated(None) => {}
             Message::BackupNow => match self.queue_manager.backup_list() {
                 Ok(p) => self.set_note(format!("List saved to {}", p.display())),
                 Err(e) => self.set_note(format!("Backup failed: {}", e)),
@@ -1616,18 +1781,7 @@ impl IcedApp {
                 }
                 self.set_note("Reconnecting…");
                 crate::services::spawn(async move {
-                    let ok = tokio::task::spawn_blocking(move || {
-                        let mut c = if cfg!(windows) {
-                            let mut c = std::process::Command::new("cmd");
-                            c.arg("/C").arg(&cmd);
-                            c
-                        } else {
-                            let mut c = std::process::Command::new("sh");
-                            c.arg("-c").arg(&cmd);
-                            c
-                        };
-                        c.status().map(|s| s.success()).unwrap_or(false)
-                    })
+                    let ok = tokio::task::spawn_blocking(move || crate::services::r#impl::queue_service_impl::run_reconnect_command(&cmd))
                     .await
                     .unwrap_or(false);
                     tracing::info!("Reconnect command {}", if ok { "finished" } else { "failed" });
@@ -2252,6 +2406,7 @@ impl IcedApp {
                 let start = self.add.start_now;
                 let override_name = if name.is_empty() { None } else { Some(name) };
                 let url_for_task = url.clone();
+                self.remember_folder(&folder);
                 let referer = self.add.referer.trim().to_string();
                 let request = crate::services::RequestDetails { referer: (!referer.is_empty()).then_some(referer), cookies: None };
                 crate::services::spawn(async move {
@@ -3310,6 +3465,26 @@ fn on_event(event: Event, status: event::Status, _window: window::Id) -> Option<
 }
 
 /// Hides the window (it stays in the tray) or brings it back to the front.
+/// Copies the program and its DLLs / FFmpeg into `target` with a portable.txt marker, so
+/// that copy keeps its settings and list in its own data folder.
+fn create_portable(target: &std::path::Path) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let src = exe.parent().ok_or("no program folder")?;
+    std::fs::create_dir_all(target.join("data")).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        let wanted = p == exe || name.ends_with(".dll") || name == "ffmpeg.exe" || name == "ffprobe.exe" || name == "yt-dlp.exe";
+        if p.is_file() && wanted {
+            std::fs::copy(&p, target.join(e.file_name())).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::write(target.join("portable.txt"), "Settings and the download list are kept in the data folder next to this file.\n").map_err(|e| e.to_string())?;
+    // Start the copy with the current settings.
+    let _ = std::fs::copy(crate::config::Config::app_data_dir().join("settings.json"), target.join("data").join("settings.json"));
+    Ok(target.display().to_string())
+}
+
 fn set_window_hidden(hidden: bool) -> Task<Message> {
     iced::window::get_latest().and_then(move |id| {
         if hidden {

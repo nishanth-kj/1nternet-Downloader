@@ -77,7 +77,12 @@ impl LinkGrabberServiceTrait for LinkGrabberServiceImpl {
     }
 
     fn is_filtered(&self, url: &str, settings: &LinkGrabberSettings) -> bool {
-        settings.link_filter.iter().any(|p| !p.trim().is_empty() && wildcard(p.trim(), url))
+        // "!pattern" is an exception: matching links are always kept.
+        let pats = settings.link_filter.iter().map(|p| p.trim()).filter(|p| !p.is_empty());
+        if pats.clone().any(|p| p.strip_prefix('!').is_some_and(|x| !x.is_empty() && wildcard(x, url))) {
+            return false;
+        }
+        pats.filter(|p| !p.starts_with('!')).any(|p| wildcard(p, url))
     }
 
     fn rule_for<'a>(&self, filename: &str, settings: &'a LinkGrabberSettings) -> Option<&'a PackagizerRule> {
@@ -259,5 +264,19 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!((out[0].state, out[0].size, out[0].package.as_str()), (LinkState::Online, Some(1234), "ok"));
         assert_eq!(out[1].state, LinkState::Offline);
+    }
+}
+
+#[cfg(test)]
+mod filter_exception_tests {
+    use super::*;
+
+    #[test]
+    fn exceptions_keep_matching_links() {
+        let s = LinkGrabberSettings { link_filter: vec!["*.example/ads/*".into(), "!*/ads/keep.zip".into()], ..Default::default() };
+        let g = LinkGrabberServiceImpl;
+        assert!(g.is_filtered("https://site.example/ads/banner.gif", &s));
+        assert!(!g.is_filtered("https://site.example/ads/keep.zip", &s));
+        assert!(!g.is_filtered("https://site.example/files/a.zip", &s));
     }
 }
