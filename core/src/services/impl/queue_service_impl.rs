@@ -369,6 +369,13 @@ impl QueueServiceImpl {
                     if let Some(kbps) = limit_map.get(&item.download_id) {
                         task.task_limit.set(kbps * 1024);
                     }
+                    if let Ok(mut c) = self.conn.lock() {
+                        if let Ok(rows) = SegmentItem::for_download(&mut c, item.download_id) {
+                            if !rows.is_empty() {
+                                task.restore_segments(rows.into_iter().map(segment_from_row).collect());
+                            }
+                        }
+                    }
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
                     self.attach_listener(&task, item.status == DownloadStatus::Completed);
@@ -787,6 +794,7 @@ impl QueueServiceImpl {
                     last_saved = std::time::Instant::now();
                     if let Ok(mut c) = conn.lock() {
                         let _ = DownloadItem::update_progress(&mut c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
+                        persist_segments(&mut c, snap.id, snap.status, &snap.segments);
                     }
                 }
             }
@@ -1707,6 +1715,45 @@ impl QueueServiceImpl {
             .lock()
             .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
         SegmentItem::for_download(&mut conn, download_id)
+    }
+}
+
+fn persist_segments(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    download_id: DownloadId,
+    status: DownloadStatus,
+    segments: &[DownloadSegment],
+) {
+    if matches!(status, DownloadStatus::Completed | DownloadStatus::Error) {
+        let _ = SegmentItem::delete_for_download(conn, download_id);
+        return;
+    }
+    if segments.is_empty() {
+        return;
+    }
+    let rows: Vec<SegmentItem> = segments
+        .iter()
+        .map(|s| SegmentItem {
+            segment_id: 0,
+            download_id,
+            segment_index: s.segment_id as i32,
+            start_offset: s.start_offset as i64,
+            end_offset: s.end_offset as i64,
+            downloaded_bytes: s.downloaded_bytes as i64,
+            is_completed: s.is_completed,
+        })
+        .collect();
+    let _ = SegmentItem::save_all(conn, download_id, &rows);
+}
+
+fn segment_from_row(row: SegmentItem) -> DownloadSegment {
+    DownloadSegment {
+        segment_id: row.segment_index as u32,
+        start_offset: row.start_offset.max(0) as u64,
+        end_offset: row.end_offset.max(0) as u64,
+        downloaded_bytes: row.downloaded_bytes.max(0) as u64,
+        is_active: false,
+        is_completed: row.is_completed,
     }
 }
 

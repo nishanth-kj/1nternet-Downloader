@@ -13,15 +13,29 @@
 
 ## Known bugs (fix first)
 
-1. **Ranged replies aren't validated.** `stream_range` accepts `200` and doesn't check
-   `Content-Range`, so a server that ignores `Range` corrupts the file.
-2. **Stolen segments overrun.** After work stealing shrinks a segment, its worker keeps
-   writing to the old end.
-3. **HTTP errors are shown as Complete.** For example, a 404 finishes as "Complete".
-4. **Segmented resume isn't saved.** `segments` helpers exist but the engine never
-   calls them.
-5. **Limits aren't enforced.** Simultaneous downloads and the speed limit are saved but
-   ignored.
+These five engine bugs were fixed on `sprint_0.1.0`:
+
+1. **Ranged replies are validated.** `stream_range` requires HTTP 206 and an exact
+   `Content-Range` before any write. A server that ignores `Range` falls back to a
+   single connection.
+2. **Stolen segments stop at the new end.** Workers re-read `segment_end` and never
+   write past a stolen tail.
+3. **HTTP errors stay errors.** `finish()` records `DownloadStatus::Error`; a 404 is
+   not marked Complete.
+4. **Segmented resume is saved.** Progress snapshots write the `segments` table; a
+   restart restores the scheduler from that map when the `.idm_tmp` file is still
+   the expected size.
+5. **Limits are enforced.** `fill_free_slots` honours simultaneous downloads; the
+   global limiter and per-download `TaskLimiter` gate writes.
+
+Still open:
+
+- Full `cargo test --release` of the Iced GUI stack can OOM on this machine under
+  rustc 1.98 with `gpu-allocator` 0.25 (`AllocationError: Display`). Engine tests
+  are the release gate for the download core.
+- The Astro site is still a landing page plus 404; docs, changelog and download
+  pages listed in the sprint prompt are not generated yet.
+- No Windows/macOS/Linux installers, and no signed/notarized macOS build.
 
 ## Cross-platform gaps
 

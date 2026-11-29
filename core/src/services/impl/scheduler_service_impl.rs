@@ -44,6 +44,28 @@ impl SchedulerServiceImpl {
         }
     }
 
+    /// Rebuilds the scheduler from segments saved on pause or restart.
+    /// Returns None when the layout does not cover the file without gaps or overlaps.
+    pub fn from_saved(total_bytes: u64, mut segments: Vec<DownloadSegment>) -> Option<Self> {
+        if total_bytes == 0 || !saved_segments_cover(total_bytes, &segments) {
+            return None;
+        }
+        for seg in &mut segments {
+            seg.is_active = false;
+            if seg.downloaded_bytes >= seg.total_bytes() {
+                seg.is_completed = true;
+                seg.downloaded_bytes = seg.total_bytes();
+            }
+        }
+        let next_segment_id = segments.iter().map(|s| s.segment_id).max().unwrap_or(0) + 1;
+        Some(Self {
+            total_bytes,
+            segments,
+            max_segments: MAX_SEGMENTS_LIMIT,
+            next_segment_id,
+        })
+    }
+
     /// Claim unworked segment or steal work from the largest remaining segment
     pub fn request_work(&mut self) -> Option<WorkerAssignment> {
         // 1. First priority: find an inactive, non-completed initial segment
@@ -141,6 +163,32 @@ impl SchedulerServiceImpl {
     pub fn get_segments(&self) -> Vec<DownloadSegment> {
         self.segments.clone()
     }
+}
+
+/// True when `segments` tile `[0, total_bytes)` without gaps or overlaps.
+pub fn saved_segments_cover(total_bytes: u64, segments: &[DownloadSegment]) -> bool {
+    if segments.is_empty() || total_bytes == 0 {
+        return false;
+    }
+    let mut ordered: Vec<&DownloadSegment> = segments.iter().collect();
+    ordered.sort_by_key(|s| s.start_offset);
+    if ordered[0].start_offset != 0 {
+        return false;
+    }
+    let mut next = 0u64;
+    for seg in ordered {
+        if seg.end_offset < seg.start_offset {
+            return false;
+        }
+        if seg.start_offset != next {
+            return false;
+        }
+        if seg.downloaded_bytes > seg.total_bytes() {
+            return false;
+        }
+        next = seg.end_offset.saturating_add(1);
+    }
+    next == total_bytes
 }
 
 impl SchedulerServiceTrait for SchedulerServiceImpl {

@@ -8,7 +8,7 @@ that are built separately and share no code.
 | `core/` | Desktop app for Windows, macOS and Linux | Rust, Iced (UI), Tokio, reqwest, SQLite (Diesel), libtorrent through a C++ bridge |
 | `android/` | Android app | Java UI, C++ HTTP engine over JNI (libcurl), libtorrent4j |
 | `browser/` | Browser extension (Chrome, Edge, Brave, Opera, Firefox, Safari) | Manifest V3, plain JavaScript, no build step |
-| `site/` | Website on GitHub Pages | Next.js, React, Tailwind |
+| `site/` | Website on GitHub Pages | Astro, TypeScript, Tailwind |
 
 ## How they connect
 

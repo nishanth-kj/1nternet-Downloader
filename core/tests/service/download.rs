@@ -78,3 +78,54 @@ fn test_speed_meter() {
     let speed = meter.update(1024 * 512); // 512 KB
     assert!(speed > 0.0, "Speed must be calculated as > 0 bytes/sec");
 }
+
+#[test]
+fn test_scheduler_restores_saved_segments() {
+    use idm_lib::services::{saved_segments_cover, DownloadSegment};
+
+    let total: u64 = 8 * 1024 * 1024;
+    let saved = vec![
+        DownloadSegment {
+            segment_id: 0,
+            start_offset: 0,
+            end_offset: 4 * 1024 * 1024 - 1,
+            downloaded_bytes: 4 * 1024 * 1024,
+            is_active: true,
+            is_completed: true,
+        },
+        DownloadSegment {
+            segment_id: 1,
+            start_offset: 4 * 1024 * 1024,
+            end_offset: total - 1,
+            downloaded_bytes: 1024 * 1024,
+            is_active: true,
+            is_completed: false,
+        },
+    ];
+    assert!(saved_segments_cover(total, &saved));
+
+    let mut sched = SchedulerServiceImpl::from_saved(total, saved).expect("valid layout");
+    assert!(sched.segments[0].is_completed);
+    assert!(!sched.segments[0].is_active);
+    assert!(!sched.segments[1].is_active);
+
+    let work = sched.request_work().expect("unfinished segment is claimed");
+    assert_eq!(work.segment_id, 1);
+    assert_eq!(work.resume_offset, 5 * 1024 * 1024);
+    assert_eq!(work.end_offset, total - 1);
+}
+
+#[test]
+fn test_scheduler_rejects_gapped_saved_segments() {
+    use idm_lib::services::DownloadSegment;
+
+    let saved = vec![DownloadSegment {
+        segment_id: 0,
+        start_offset: 100,
+        end_offset: 199,
+        downloaded_bytes: 0,
+        is_active: false,
+        is_completed: false,
+    }];
+    assert!(SchedulerServiceImpl::from_saved(200, saved).is_none());
+}

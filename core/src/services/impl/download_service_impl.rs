@@ -222,6 +222,11 @@ impl DownloadServiceImpl {
         };
     }
 
+    /// Restores the last saved segment map so a segmented resume can continue in place.
+    pub fn restore_segments(&self, segments: Vec<DownloadSegment>) {
+        *self.live_segments.write() = segments;
+    }
+
     /// Waiting for a free download slot.
     pub fn mark_queued(&self) {
         self.stop_requested.store(false, Ordering::SeqCst);
@@ -725,6 +730,11 @@ impl DownloadServiceImpl {
             }
         }
 
+        // Pre-sized temps always report total_bytes, so resume needs the saved segment map.
+        // A missing or differently sized temp means start the layout over.
+        let existing_len = tokio::fs::metadata(&temp_path).await.map(|m| m.len()).unwrap_or(0);
+        let can_resume = existing_len == total_bytes;
+
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -738,12 +748,24 @@ impl DownloadServiceImpl {
             .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
         let file_shared = Arc::new(tokio::sync::Mutex::new(file));
 
-        let scheduler = Arc::new(parking_lot::Mutex::new(SchedulerServiceImpl::new(
-            total_bytes,
-            worker_count,
-        )));
+        let saved = if can_resume {
+            self.live_segments.read().clone()
+        } else {
+            Vec::new()
+        };
+        let scheduler = Arc::new(parking_lot::Mutex::new(
+            SchedulerServiceImpl::from_saved(total_bytes, saved)
+                .unwrap_or_else(|| SchedulerServiceImpl::new(total_bytes, worker_count)),
+        ));
+        let already: u64 = scheduler
+            .lock()
+            .segments
+            .iter()
+            .map(|s| s.downloaded_bytes.min(s.total_bytes()))
+            .sum();
+        self.downloaded_bytes.store(already, Ordering::SeqCst);
 
-        let mut speed_meter = SpeedMeterServiceImpl::new(0);
+        let mut speed_meter = SpeedMeterServiceImpl::new(already);
         // Connections are spread over the address that answered and every mirror that
         // reports the same size and supports ranges.
         let mut sources = vec![self.active_url()];
@@ -892,6 +914,9 @@ impl DownloadServiceImpl {
         for handle in worker_handles {
             let _ = handle.await;
         }
+
+        *self.live_segments.write() = scheduler.lock().get_segments();
+        let _ = self.snapshot_tx.send(self.get_snapshot());
 
         if self.stop_requested.load(Ordering::SeqCst) {
             return Ok(());
