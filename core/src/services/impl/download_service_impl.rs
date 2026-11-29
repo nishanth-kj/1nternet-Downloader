@@ -155,6 +155,10 @@ impl DownloadServiceImpl {
         self.destination.read().clone()
     }
 
+    fn temp_path(&self) -> PathBuf {
+        crate::utils::prepare_temp_sidecar(&self.destination())
+    }
+
     pub fn filename(&self) -> String {
         self.filename.read().clone()
     }
@@ -332,7 +336,7 @@ impl DownloadServiceImpl {
                 // The probe said ranges work but real requests got 200: use one connection.
                 Err(IdmException::Network(NetworkException::RangeNotSupported(why))) => {
                     warn!("Download #{}: ranges refused ({}), using a single connection", self.id, why);
-                    let _ = tokio::fs::remove_file(self.destination().with_extension("idm_tmp")).await;
+                    let _ = tokio::fs::remove_file(self.temp_path()).await;
                     self.downloaded_bytes.store(0, Ordering::SeqCst);
                     self.live_segments.write().clear();
                     self.run_single_stream().await
@@ -371,7 +375,7 @@ impl DownloadServiceImpl {
                     *self.status.write() = DownloadStatus::Error;
                     error!("Download #{} failed: {}", self.id, e);
                     // Nothing arrived (e.g. 404): don't leave an empty temp file behind.
-                    let temp = self.destination().with_extension("idm_tmp");
+                    let temp = self.temp_path();
                     if tokio::fs::metadata(&temp).await.is_ok_and(|m| m.len() == 0) {
                         let _ = tokio::fs::remove_file(&temp).await;
                     }
@@ -401,7 +405,7 @@ impl DownloadServiceImpl {
         let count = urls.len() as u64;
         info!("Download #{}: {} stream segments", self.id, count);
 
-        let temp_path = self.destination().with_extension("idm_tmp");
+        let temp_path = self.temp_path();
         self.downloaded_bytes.store(0, Ordering::SeqCst);
         if !self.download_segments(urls, &temp_path, 0, count).await? {
             return Ok(()); // paused
@@ -721,7 +725,7 @@ impl DownloadServiceImpl {
 
 
     async fn run_segmented(&self, total_bytes: u64) -> Result<()> {
-        let temp_path = self.destination().with_extension("idm_tmp");
+        let temp_path = self.temp_path();
         let mut worker_count = (self.settings.max_segments as usize).clamp(MIN_CONNECTIONS, MAX_CONNECTIONS);
         // Per-server limit from Options › Connection.
         if let Some(host) = url::Url::parse(&self.active_url()).ok().and_then(|u| u.host_str().map(str::to_string)) {
@@ -797,6 +801,7 @@ impl DownloadServiceImpl {
             let stop_flag = Arc::clone(&self.stop_requested);
             let downloaded_clone = Arc::clone(&self.downloaded_bytes);
             let task_limit = Arc::clone(&self.task_limit);
+            let expected_total = total_bytes;
 
             worker_handles.push(crate::services::spawn(async move {
                 let mut failures = 0usize;
@@ -812,7 +817,7 @@ impl DownloadServiceImpl {
                     };
 
                     let range_stream_res = client_clone
-                        .stream_range(&url_clone, work.resume_offset, work.end_offset)
+                        .stream_range(&url_clone, work.resume_offset, work.end_offset, expected_total)
                         .await;
 
                     let mut stream = match range_stream_res {
@@ -954,7 +959,7 @@ impl DownloadServiceImpl {
     }
 
     async fn run_single_stream(&self) -> Result<()> {
-        let temp_path = self.destination().with_extension("idm_tmp");
+        let temp_path = self.temp_path();
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -964,13 +969,15 @@ impl DownloadServiceImpl {
             .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
 
         let mut resume_offset = file.metadata().await.map(|m| m.len()).unwrap_or(0);
-        let (expected_len, mut stream) = match self.client.stream_full(&self.active_url(), resume_offset).await {
+        let known = self.total_bytes.load(Ordering::SeqCst);
+        let expected_total = (known > 0).then_some(known);
+        let (expected_len, mut stream) = match self.client.stream_full(&self.active_url(), resume_offset, expected_total).await {
             Err(IdmException::Network(NetworkException::RangeNotSupported(_))) if resume_offset > 0 => {
                 // The server can't resume: start over instead of appending wrong bytes.
                 warn!("Download #{}: server can't resume, restarting from the beginning", self.id);
                 file.set_len(0).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
                 resume_offset = 0;
-                self.client.stream_full(&self.active_url(), 0).await?
+                self.client.stream_full(&self.active_url(), 0, expected_total).await?
             }
             other => other?,
         };
@@ -1085,6 +1092,8 @@ fn free_path(path: PathBuf) -> PathBuf {
 mod mirror_tests {
     use super::*;
     use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Tiny HTTP/1.1 server: `/a/f` and `/b/f` serve `data` with ranges, anything else
@@ -1180,6 +1189,100 @@ mod mirror_tests {
         assert!(res.is_ok(), "{:?}", res);
         assert_eq!(status, DownloadStatus::Completed);
         assert!(bytes == *data, "file differs from the source");
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_keeps_partial_bytes() {
+        let data = data();
+        let (base, _) = serve(Arc::clone(&data)).await;
+        let dir = std::env::temp_dir().join(format!("idr_resume_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let dest = dir.join("f.bin");
+        let settings = Settings { max_segments: 4, ..Settings::default() };
+        let task = Arc::new(DownloadServiceImpl::new(1, format!("{}/a/f", base), dest.clone(), settings).unwrap());
+        task.task_limit.set(400 * 1024);
+        let running = Arc::clone(&task);
+        let handle = tokio::spawn(async move { running.run().await });
+        let mut mid = 0u64;
+        for _ in 0..200 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            mid = task.downloaded_bytes.load(Ordering::SeqCst);
+            if mid > 200_000 {
+                break;
+            }
+        }
+        assert!(mid > 0, "download never started");
+        task.pause();
+        let first = handle.await.expect("join").expect("first run");
+        let _ = first;
+        assert_ne!(*task.status.read(), DownloadStatus::Completed);
+        let paused_at = task.downloaded_bytes.load(Ordering::SeqCst);
+        assert!(paused_at > 0, "pause lost progress");
+        task.resume();
+        task.run().await.expect("resume");
+        assert_eq!(*task.status.read(), DownloadStatus::Completed);
+        let bytes = std::fs::read(&dest).unwrap_or_default();
+        assert!(bytes == *data, "resumed file differs from the source");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Server that answers 206 with the requested range but a different /total.
+    async fn serve_wrong_total(data: Arc<Vec<u8>>, pretend: u64) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let data = Arc::clone(&data);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let mut first = req.lines().next().unwrap_or("").split(' ');
+                    let (method, _path) = (first.next().unwrap_or(""), first.next().unwrap_or("").to_string());
+                    let len = data.len() as u64;
+                    let range = req
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("range: bytes=").map(str::to_string))
+                        .and_then(|r| {
+                            let (s, e) = r.trim().split_once('-')?;
+                            let s: u64 = s.parse().ok()?;
+                            let e: u64 = if e.is_empty() { len - 1 } else { e.parse::<u64>().ok()?.min(len - 1) };
+                            Some((s, e))
+                        });
+                    let (status, body, extra) = match range {
+                        Some((s, e)) => (
+                            "206 Partial Content",
+                            &data[s as usize..=e as usize],
+                            format!("Content-Range: bytes {}-{}/{}\r\n", s, e, pretend),
+                        ),
+                        None => ("200 OK", &data[..], format!("Content-Length: {}\r\nAccept-Ranges: bytes\r\n", len)),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{}Connection: close\r\n\r\n",
+                        status,
+                        body.len(),
+                        extra
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    if method != "HEAD" {
+                        let _ = sock.write_all(body).await;
+                    }
+                });
+            }
+        });
+        base
+    }
+
+    #[tokio::test]
+    async fn rejects_content_range_total_change() {
+        let data = data();
+        let pretend = data.len() as u64 + 1_000_000;
+        let base = serve_wrong_total(Arc::clone(&data), pretend).await;
+        let (res, bytes, status) = download(format!("{}/a/f", base), vec![], "wrong_total").await;
+        assert!(res.is_err() || status == DownloadStatus::Error, "grew file was accepted: {:?}", res);
+        assert_ne!(status, DownloadStatus::Completed);
+        assert!(bytes != *data, "must not publish a file when Content-Range total changed");
     }
 }
 

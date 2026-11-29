@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Clean and sanitize a filename for Windows filesystem
 pub fn sanitize_filename(name: &str) -> String {
@@ -55,4 +55,70 @@ pub fn preallocate_file(path: &Path, total_bytes: u64) -> std::io::Result<File> 
 
     file.set_len(total_bytes)?;
     Ok(file)
+}
+
+/// Temporary sidecar next to `dest`: `clip.mp4` → `clip.mp4.idm_tmp`.
+/// Using the full filename (not only the stem) keeps two files with the same
+/// stem and different extensions from sharing one sidecar.
+pub fn temp_sidecar(dest: &Path) -> PathBuf {
+    let mut name = dest.as_os_str().to_os_string();
+    name.push(".idm_tmp");
+    PathBuf::from(name)
+}
+
+/// Older sidecar `{stem}.idm_tmp` used before the full-name path above.
+pub fn legacy_temp_sidecar(dest: &Path) -> PathBuf {
+    dest.with_extension("idm_tmp")
+}
+
+/// An existing sidecar, preferring `{name}.idm_tmp` then the legacy stem path.
+pub fn existing_temp_sidecar(dest: &Path) -> Option<PathBuf> {
+    let next = temp_sidecar(dest);
+    if next.is_file() {
+        return Some(next);
+    }
+    let old = legacy_temp_sidecar(dest);
+    if old.is_file() && old != next {
+        return Some(old);
+    }
+    None
+}
+
+/// `{name}.idm_tmp`, renaming a leftover `{stem}.idm_tmp` onto that path first.
+pub fn prepare_temp_sidecar(dest: &Path) -> PathBuf {
+    let next = temp_sidecar(dest);
+    let old = legacy_temp_sidecar(dest);
+    if !next.exists() && old.is_file() && old != next {
+        let _ = fs::rename(&old, &next);
+    }
+    next
+}
+
+/// Every sidecar path that might exist for `dest` (new, then legacy if different).
+pub fn all_temp_sidecars(dest: &Path) -> Vec<PathBuf> {
+    let next = temp_sidecar(dest);
+    let old = legacy_temp_sidecar(dest);
+    if old != next {
+        vec![next, old]
+    } else {
+        vec![next]
+    }
+}
+
+#[cfg(test)]
+mod sidecar_tests {
+    use super::{legacy_temp_sidecar, temp_sidecar};
+    use std::path::Path;
+
+    #[test]
+    fn distinct_sidecars_for_same_stem() {
+        let mp4 = Path::new(r"C:\dl\clip.mp4");
+        let zip = Path::new(r"C:\dl\clip.zip");
+        let a = temp_sidecar(mp4);
+        let b = temp_sidecar(zip);
+        assert_ne!(a, b);
+        assert!(a.ends_with("clip.mp4.idm_tmp"));
+        assert!(b.ends_with("clip.zip.idm_tmp"));
+        assert_eq!(legacy_temp_sidecar(mp4), legacy_temp_sidecar(zip));
+    }
 }

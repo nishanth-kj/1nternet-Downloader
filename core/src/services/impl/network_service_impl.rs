@@ -445,6 +445,7 @@ impl NetworkServiceImpl {
         url: &str,
         start: u64,
         end: u64,
+        expected_total: u64,
     ) -> Result<impl Stream<Item = Result<Bytes>>> {
         let range_header = format!("bytes={}-{}", start, end);
         let resp = self
@@ -464,7 +465,7 @@ impl NetworkServiceImpl {
                 )))
             }));
         }
-        check_content_range(&resp, start, Some(end))?;
+        check_content_range(&resp, start, Some(end), Some(expected_total))?;
 
         let stream = resp.bytes_stream();
         Ok(futures::StreamExt::map(stream, |res| {
@@ -476,6 +477,7 @@ impl NetworkServiceImpl {
         &self,
         url: &str,
         resume_offset: u64,
+        expected_total: Option<u64>,
     ) -> Result<(Option<u64>, impl Stream<Item = Result<Bytes>>)> {
         let mut req = self.get(url);
         if resume_offset > 0 {
@@ -502,7 +504,7 @@ impl NetworkServiceImpl {
                     "server ignored the resume offset".into(),
                 )));
             }
-            check_content_range(&resp, resume_offset, None)?;
+            check_content_range(&resp, resume_offset, None, expected_total)?;
         }
         let content_len = resp.content_length();
         let stream = resp.bytes_stream();
@@ -529,50 +531,101 @@ fn http_error_or(status: reqwest::StatusCode, otherwise: impl FnOnce() -> IdmExc
 
 /// Checks `Content-Range: bytes <start>-<end>/<total>` against what was requested.
 /// `end` = None accepts any end (open-ended resume request).
-fn check_content_range(resp: &reqwest::Response, start: u64, end: Option<u64>) -> Result<()> {
+/// When `expected_total` is set, a numeric `/total` must match the probed size.
+fn check_content_range(
+    resp: &reqwest::Response,
+    start: u64,
+    end: Option<u64>,
+    expected_total: Option<u64>,
+) -> Result<()> {
     let header = resp
         .headers()
         .get(reqwest::header::CONTENT_RANGE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let parsed = parse_content_range(&header);
-    let ok = match (parsed, end) {
-        (Some((s, _)), None) => s == start,
-        (Some((s, e)), Some(want_end)) => s == start && e == want_end,
-        (None, _) => false,
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(IdmException::Network(NetworkException::InvalidContentRange {
-            expected: match end {
-                Some(e) => format!("bytes {}-{}", start, e),
-                None => format!("bytes {}-", start),
-            },
+    match content_range_ok(&header, start, end, expected_total) {
+        Ok(()) => Ok(()),
+        Err(expected) => Err(IdmException::Network(NetworkException::InvalidContentRange {
+            expected,
             received: if header.is_empty() { "(none)".into() } else { header },
-        }))
+        })),
     }
 }
 
-/// "bytes 100-199/1000" -> Some((100, 199)).
-pub(crate) fn parse_content_range(v: &str) -> Option<(u64, u64)> {
+/// `Ok(())` when the header matches the requested range (and total, if known).
+pub(crate) fn content_range_ok(
+    header: &str,
+    start: u64,
+    end: Option<u64>,
+    expected_total: Option<u64>,
+) -> std::result::Result<(), String> {
+    let parsed = parse_content_range(header).ok_or_else(|| match end {
+        Some(e) => format!("bytes {}-{}/{}", start, e, expected_total.map(|t| t.to_string()).unwrap_or_else(|| "*".into())),
+        None => format!("bytes {}-", start),
+    })?;
+    if parsed.start != start {
+        return Err(format!("bytes {}-", start));
+    }
+    if let Some(want_end) = end {
+        if parsed.end != want_end {
+            return Err(format!("bytes {}-{}", start, want_end));
+        }
+    }
+    if let (Some(want), Some(got)) = (expected_total, parsed.total) {
+        if got != want {
+            return Err(format!("total {}", want));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ContentRange {
+    pub start: u64,
+    pub end: u64,
+    pub total: Option<u64>,
+}
+
+/// "bytes 100-199/1000" -> Some(ContentRange { start: 100, end: 199, total: Some(1000) }).
+pub(crate) fn parse_content_range(v: &str) -> Option<ContentRange> {
     let rest = v.trim().strip_prefix("bytes")?.trim_start();
-    let range = rest.split('/').next()?;
+    let (range, total_part) = rest.split_once('/')?;
     let (a, b) = range.split_once('-')?;
-    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    let start = a.trim().parse().ok()?;
+    let end = b.trim().parse().ok()?;
+    let total = match total_part.trim() {
+        "*" => None,
+        t => Some(t.parse().ok()?),
+    };
+    Some(ContentRange { start, end, total })
 }
 
 #[cfg(test)]
 mod range_tests {
-    use super::parse_content_range;
+    use super::{content_range_ok, parse_content_range, ContentRange};
 
     #[test]
     fn parses_content_range() {
-        assert_eq!(parse_content_range("bytes 100-199/1000"), Some((100, 199)));
-        assert_eq!(parse_content_range("bytes 0-0/*"), Some((0, 0)));
+        assert_eq!(
+            parse_content_range("bytes 100-199/1000"),
+            Some(ContentRange { start: 100, end: 199, total: Some(1000) })
+        );
+        assert_eq!(
+            parse_content_range("bytes 0-0/*"),
+            Some(ContentRange { start: 0, end: 0, total: None })
+        );
         assert_eq!(parse_content_range("bytes */1000"), None);
         assert_eq!(parse_content_range(""), None);
+    }
+
+    #[test]
+    fn rejects_content_range_total_mismatch() {
+        assert!(content_range_ok("bytes 0-99/100", 0, Some(99), Some(100)).is_ok());
+        assert!(content_range_ok("bytes 0-99/200", 0, Some(99), Some(100)).is_err());
+        assert!(content_range_ok("bytes 50-99/*", 50, Some(99), Some(100)).is_ok());
+        assert!(content_range_ok("bytes 50-99/100", 50, None, Some(100)).is_ok());
+        assert!(content_range_ok("bytes 0-99/100", 0, Some(99), None).is_ok());
     }
 }
 

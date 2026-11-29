@@ -999,9 +999,8 @@ impl QueueServiceImpl {
         if old.is_file() {
             std::fs::rename(&old, &new).map_err(|e| e.to_string())?;
         }
-        let partial = old.with_extension("idm_tmp");
-        if partial.is_file() {
-            let _ = std::fs::rename(&partial, new.with_extension("idm_tmp"));
+        if let Some(partial) = crate::utils::existing_temp_sidecar(&old) {
+            let _ = std::fs::rename(&partial, crate::utils::temp_sidecar(&new));
         }
         task.set_destination(new.clone());
         if let Ok(mut c) = self.conn.lock() {
@@ -1117,7 +1116,9 @@ impl QueueServiceImpl {
         }
         let dest = task.destination();
         let _ = std::fs::remove_file(&dest);
-        let _ = std::fs::remove_file(dest.with_extension("idm_tmp"));
+        for sidecar in crate::utils::all_temp_sidecars(&dest) {
+            let _ = std::fs::remove_file(sidecar);
+        }
         task.restore_state(DownloadStatus::Queued, 0, 0);
         if let Ok(mut c) = self.conn.lock() {
             let _ = SegmentItem::save_all(&mut c, id, &[]);
@@ -1259,8 +1260,9 @@ impl QueueServiceImpl {
         if m.task.status() == DownloadStatus::Completed && dest.is_file() {
             return Ok(dest);
         }
-        let partial = [dest.with_extension("idm_tmp"), dest.with_extension("video.part")]
+        let partial = crate::utils::existing_temp_sidecar(&dest)
             .into_iter()
+            .chain(std::iter::once(dest.with_extension("video.part")))
             .find(|p| p.is_file())
             .ok_or("Nothing has been written yet. Start the download first.")?;
         let link = preview_link(&dest);
