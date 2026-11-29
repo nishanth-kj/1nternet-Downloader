@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities;
 import java.io.File;
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /** The user's settings (Settings screen), stored in SharedPreferences. */
 public final class AppSettings {
@@ -49,13 +50,14 @@ public final class AppSettings {
     public static final String T_ENCRYPTION = "t_encryption";
     public static final String T_ANONYMOUS = "t_anonymous";
     public static final String BOOKMARKS = "bookmarks";
+    public static final String HISTORY = "browser_history";
 
-    /** Search engines for the browser address bar: name, query prefix. */
+    /** Search engines for the browser address bar: name, query prefix, home page. */
     public static final String[][] SEARCH_ENGINES = {
-            {"DuckDuckGo", "https://duckduckgo.com/?q="},
-            {"Google", "https://www.google.com/search?q="},
-            {"Bing", "https://www.bing.com/search?q="},
-            {"Startpage", "https://www.startpage.com/do/search?q="},
+            {"DuckDuckGo", "https://duckduckgo.com/?q=", "https://duckduckgo.com"},
+            {"Google", "https://www.google.com/search?q=", "https://www.google.com"},
+            {"Bing", "https://www.bing.com/search?q=", "https://www.bing.com"},
+            {"Startpage", "https://www.startpage.com/do/search?q=", "https://www.startpage.com"},
     };
 
     public static final int THEME_SYSTEM = 0;
@@ -251,6 +253,45 @@ public final class AppSettings {
             return new JSONArray(prefs.getString(BOOKMARKS, "[]"));
         } catch (JSONException e) {
             return new JSONArray();
+        }
+    }
+
+    /** Homepage for the built-in browser (selected search engine). */
+    public String browserHome() {
+        return SEARCH_ENGINES[searchEngine()][2];
+    }
+
+    /** Search URL for a typed query in the address bar. */
+    public String searchUrl(String query) {
+        return SEARCH_ENGINES[searchEngine()][1] + android.net.Uri.encode(query);
+    }
+
+    /** Recent browser pages, newest first: [{"title": ..., "url": ...}]. */
+    public JSONArray history() {
+        try {
+            return new JSONArray(prefs.getString(HISTORY, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    public void addHistory(String title, String url) {
+        if (url == null || !url.startsWith("http")) return;
+        try {
+            JSONArray all = history();
+            JSONArray next = new JSONArray();
+            next.put(new JSONObject()
+                    .put("title", title == null || title.isEmpty() ? url : title)
+                    .put("url", url));
+            for (int i = 0; i < all.length() && next.length() < 100; i++) {
+                JSONObject row = all.optJSONObject(i);
+                if (row == null) continue;
+                if (url.equals(row.optString("url"))) continue;
+                next.put(row);
+            }
+            prefs.edit().putString(HISTORY, next.toString()).apply();
+        } catch (JSONException ignored) {
+            // keep previous history
         }
     }
 

@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -33,6 +34,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
@@ -51,10 +53,12 @@ import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URLDecoder;
@@ -99,6 +103,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private RecyclerView rvDownloads;
     private DownloadAdapter adapter;
     private LinearLayout layoutEmpty;
+    private View appBarContainer;
     private LinearLayout browserPane;
     private TabLayout tabLayout;
     private View searchBar;
@@ -116,6 +121,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private boolean updatingTabProgrammatically = false;
     private WebView webView;
     private EditText etBrowserUrl;
+    private ProgressBar browserProgress;
+    private ValueCallback<Uri[]> fileChooserCallback;
     private int selectedFilter = 0;
     private int sortMode = 0; // 0=default, 1=name, 2=size, 3=progress
     private String searchQuery = "";
@@ -130,6 +137,14 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), this::writeBackup);
     private final ActivityResultLauncher<String[]> backupPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::readBackup);
+    private final ActivityResultLauncher<String[]> linksPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::importLinksFile);
+    private final ActivityResultLauncher<String[]> fileChooserLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
+                if (fileChooserCallback == null) return;
+                fileChooserCallback.onReceiveValue(uris == null ? null : uris.toArray(new Uri[0]));
+                fileChooserCallback = null;
+            });
 
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private final Runnable updateRunnable = new Runnable() {
@@ -149,6 +164,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         rvDownloads = findViewById(R.id.rvDownloads);
         layoutEmpty = findViewById(R.id.layoutEmpty);
         browserPane = findViewById(R.id.browserPane);
+        appBarContainer = findViewById(R.id.appBarContainer);
         tabLayout = findViewById(R.id.tabLayout);
         searchBar = findViewById(R.id.searchBar);
         etSearchQuery = findViewById(R.id.etSearchQuery);
@@ -163,6 +179,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         fabSwitchBrowser = findViewById(R.id.fabSwitchBrowser);
         webView = findViewById(R.id.webView);
         etBrowserUrl = findViewById(R.id.etBrowserUrl);
+        browserProgress = findViewById(R.id.browserProgress);
 
         adapter = new DownloadAdapter(this);
         rvDownloads.setLayoutManager(new LinearLayoutManager(this));
@@ -187,6 +204,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
                 searchQuery = s == null ? "" : s.toString().trim().toLowerCase(Locale.US);
+                if (browserVisible && webView != null) {
+                    if (searchQuery.isEmpty()) webView.clearMatches();
+                    else webView.findAllAsync(searchQuery);
+                    return;
+                }
                 refreshDownloads();
             }
         });
@@ -200,8 +222,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         findViewById(R.id.btnEmptyAdd).setOnClickListener(v -> showAddDownloadDialog());
         findViewById(R.id.btnEmptyBrowser).setOnClickListener(v -> showBrowserTab());
 
-        // 1DM-style top tabs (All / Active / Finished / Torrents)
-        String[] tabTitles = {"All", "Active", "Finished", "Torrents"};
+        // 1DM tabs: All / Downloading / Finished (Torrents stays in the drawer)
+        String[] tabTitles = {"All", "Downloading", "Finished"};
         for (int i = 0; i < tabTitles.length; i++) {
             TabLayout.Tab tab = tabLayout.newTab().setText(tabTitles[i]).setTag(i);
             tabLayout.addTab(tab);
@@ -227,15 +249,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         View.OnClickListener addLinkAction = v -> { toggleFabMenu(false); showAddDownloadDialog(); };
         View.OnClickListener clipAction = v -> { toggleFabMenu(false); addFromClipboard(); };
         View.OnClickListener torrentAction = v -> { toggleFabMenu(false); showAddTorrentDialog(); };
-        View.OnClickListener pauseAllAction = v -> { toggleFabMenu(false); togglePauseResumeAll(); };
+        View.OnClickListener importLinksAction = v -> {
+            toggleFabMenu(false);
+            linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"});
+        };
         findViewById(R.id.fabAddLink).setOnClickListener(addLinkAction);
         findViewById(R.id.fabRowAddLink).setOnClickListener(addLinkAction);
         findViewById(R.id.fabClipboard).setOnClickListener(clipAction);
         findViewById(R.id.fabRowClipboard).setOnClickListener(clipAction);
         findViewById(R.id.fabAddTorrent).setOnClickListener(torrentAction);
         findViewById(R.id.fabRowAddTorrent).setOnClickListener(torrentAction);
-        findViewById(R.id.fabPauseAll).setOnClickListener(pauseAllAction);
-        findViewById(R.id.fabRowPauseResumeAll).setOnClickListener(pauseAllAction);
+        findViewById(R.id.fabPauseAll).setOnClickListener(importLinksAction);
+        findViewById(R.id.fabRowPauseResumeAll).setOnClickListener(importLinksAction);
 
         // Left navigation drawer header + category filters
         findViewById(R.id.btnDrawerSettings).setOnClickListener(v -> {
@@ -318,7 +343,17 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         findViewById(R.id.btnBrowserBack).setOnClickListener(v -> {
             if (webView.canGoBack()) webView.goBack();
         });
+        findViewById(R.id.btnBrowserForward).setOnClickListener(v -> {
+            if (webView.canGoForward()) webView.goForward();
+        });
         findViewById(R.id.btnBrowserGo).setOnClickListener(v -> goBrowser());
+        findViewById(R.id.btnBrowserHome).setOnClickListener(v -> webView.loadUrl(new AppSettings(this).browserHome()));
+        findViewById(R.id.btnBrowserRefresh).setOnClickListener(v -> {
+            if (webView.getProgress() < 100) webView.stopLoading();
+            else webView.reload();
+        });
+        findViewById(R.id.btnBrowserGrab).setOnClickListener(v -> grabLinksOnPage());
+        findViewById(R.id.btnBrowserMenu).setOnClickListener(this::showBrowserMenu);
         findViewById(R.id.btnBrowserDownloads).setOnClickListener(v -> showDownloadsTab());
         etBrowserUrl.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
@@ -482,23 +517,31 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private void showToolbarMoreMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenu().add(0, 1, 0, "Add Torrent / Magnet");
-        popup.getMenu().add(0, 2, 1, "Pause All");
-        popup.getMenu().add(0, 3, 2, "Resume All");
-        popup.getMenu().add(0, 4, 3, "Clear Finished");
-        popup.getMenu().add(0, 5, 4, "Export Links");
-        popup.getMenu().add(0, 6, 5, "Backup Data");
-        popup.getMenu().add(0, 7, 6, "Restore Backup");
-        popup.getMenu().add(0, 8, 7, "Settings");
-        popup.getMenu().add(0, 9, 8, "About");
+        popup.getMenu().add(0, 11, 1, "Link Grabber");
+        popup.getMenu().add(0, 12, 2, "Import from text file");
+        popup.getMenu().add(0, 10, 3, "Sort");
+        popup.getMenu().add(0, 2, 4, "Pause All");
+        popup.getMenu().add(0, 3, 5, "Resume All");
+        popup.getMenu().add(0, 4, 6, "Clear Finished");
+        popup.getMenu().add(0, 5, 7, "Export Links");
+        popup.getMenu().add(0, 6, 8, "Backup Data");
+        popup.getMenu().add(0, 7, 9, "Restore Backup");
+        popup.getMenu().add(0, 13, 10, "Statistics");
+        popup.getMenu().add(0, 8, 11, "Settings");
+        popup.getMenu().add(0, 9, 12, "About");
         popup.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
                 case 1: showAddTorrentDialog(); return true;
+                case 11: showLinkGrabberDialog(""); return true;
+                case 12: linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"}); return true;
+                case 10: showSortMenu(anchor); return true;
                 case 2: nativePauseAll(); TorrentEngine.get().pauseAll(); refreshDownloads(); return true;
                 case 3: nativeResumeAll(); TorrentEngine.get().resumeAll(); refreshDownloads(); return true;
                 case 4: clearCompleted(); return true;
                 case 5: exportLinks(); return true;
                 case 6: backupSaver.launch("1idm-backup.json"); return true;
                 case 7: backupPicker.launch(new String[]{"application/json", "text/plain", "*/*"}); return true;
+                case 13: showStatistics(); return true;
                 case 8: startActivity(new Intent(this, SettingsActivity.class)); return true;
                 case 9: showAbout(); return true;
                 default: return false;
@@ -512,25 +555,35 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         toggleFabMenu(false);
         browserPane.setVisibility(View.GONE);
         rvDownloads.setVisibility(View.VISIBLE);
+        if (appBarContainer != null) appBarContainer.setVisibility(View.VISIBLE);
         if (tabLayout != null) tabLayout.setVisibility(View.VISIBLE);
         if (fabSpeedDialContainer != null) fabSpeedDialContainer.setVisibility(View.VISIBLE);
         if (fabSwitchBrowser != null) fabSwitchBrowser.setVisibility(View.VISIBLE);
         if (selectedFilter >= 4 && filterBanner != null) filterBanner.setVisibility(View.VISIBLE);
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
         refreshDownloads();
     }
 
     private void showBrowserTab() {
         browserVisible = true;
         toggleFabMenu(false);
+        if (searchBar != null) searchBar.setVisibility(View.GONE);
+        if (appBarContainer != null) appBarContainer.setVisibility(View.GONE);
         browserPane.setVisibility(View.VISIBLE);
         rvDownloads.setVisibility(View.GONE);
         layoutEmpty.setVisibility(View.GONE);
         if (filterBanner != null) filterBanner.setVisibility(View.GONE);
+        if (tabLayout != null) tabLayout.setVisibility(View.GONE);
         if (fabSpeedDialContainer != null) fabSpeedDialContainer.setVisibility(View.GONE);
         if (fabSwitchBrowser != null) fabSwitchBrowser.setVisibility(View.GONE);
-        if (webView.getUrl() == null) {
-            webView.loadUrl("https://");
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        String current = webView.getUrl();
+        if (current == null || current.isEmpty() || "about:blank".equals(current) || "https://".equals(current)) {
+            webView.loadUrl(new AppSettings(this).browserHome());
         }
+        applyBrowserSettings();
+        updateMediaButton();
+        updateTabsButton();
     }
 
     /** Media the current page loaded (url -> kind), newest last. Cleared on navigation. */
@@ -560,7 +613,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         b.setText(n > 0 ? "Media (" + n + ")" : "Media");
     }
 
-    /** Lists the media the page loaded; streams need the desktop app for now. */
+    /** Lists media the page loaded (files and HLS/DASH streams). */
     private void showPageMedia() {
         final List<String> urls = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
@@ -584,22 +637,243 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private void copyToClipboard(String text) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("link", text));
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showBrowserMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add(0, 1, 0, "New tab");
+        popup.getMenu().add(0, 2, 1, "New private tab");
+        popup.getMenu().add(0, 3, 2, "Bookmark this page");
+        popup.getMenu().add(0, 4, 3, "Bookmarks");
+        popup.getMenu().add(0, 5, 4, "History");
+        popup.getMenu().add(0, 6, 5, "Grab all links");
+        popup.getMenu().add(0, 7, 6, "Download this page");
+        popup.getMenu().add(0, 8, 7, "Add to home screen");
+        popup.getMenu().add(0, 9, 8, new AppSettings(this).desktopSite() ? "Mobile site" : "Desktop site");
+        popup.getMenu().add(0, 10, 9, "Close tab");
+        popup.setOnMenuItemClickListener(mi -> {
+            switch (mi.getItemId()) {
+                case 1: newTab(false); return true;
+                case 2: newTab(true); return true;
+                case 3: addBookmark(); return true;
+                case 4: showBookmarks(); return true;
+                case 5: showHistory(); return true;
+                case 6: grabLinksOnPage(); return true;
+                case 7:
+                    if (webView.getUrl() != null) startDownloadFromUrl(webView.getUrl());
+                    return true;
+                case 8: addHomeShortcut(); return true;
+                case 9: {
+                    AppSettings st = new AppSettings(this);
+                    st.raw().edit().putBoolean(AppSettings.DESKTOP_SITE, !st.desktopSite()).apply();
+                    applyBrowserSettings();
+                    return true;
+                }
+                case 10: closeTab(webView); return true;
+                default: return false;
+            }
+        });
+        popup.show();
+    }
+
+    /** Collects http(s) and magnet links from the current page (desktop Link Grabber). */
+    private void grabLinksOnPage() {
+        if (webView == null) {
+            showLinkGrabberDialog("");
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){var s=[];function a(u){if(u&&s.indexOf(u)<0)s.push(u);}"
+                        + "document.querySelectorAll('a[href]').forEach(function(el){a(el.href);});"
+                        + "document.querySelectorAll('video,audio,source,img').forEach(function(el){a(el.currentSrc||el.src);});"
+                        + "return s.join('\\n');})()",
+                value -> {
+                    String raw = value == null ? "" : value;
+                    if (raw.length() >= 2 && raw.charAt(0) == '"') {
+                        try {
+                            raw = new JSONObject("{\"v\":" + raw + "}").getString("v");
+                        } catch (JSONException ignored) {
+                            raw = raw.replace("\\n", "\n").replace("\\\"", "\"");
+                            if (raw.startsWith("\"") && raw.endsWith("\"")) {
+                                raw = raw.substring(1, raw.length() - 1);
+                            }
+                        }
+                    }
+                    showLinkGrabberDialog(raw);
+                });
+    }
+
+    private void showLinkGrabberDialog(String seed) {
+        EditText box = new EditText(this);
+        box.setHint("Paste links, one per line");
+        box.setMinLines(6);
+        box.setGravity(android.view.Gravity.TOP);
+        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        if (seed != null && !seed.isEmpty() && !"null".equals(seed)) box.setText(seed);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad, pad, pad);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Link Grabber")
+                .setView(box)
+                .setPositiveButton("Download all", (d, w) -> {
+                    List<String> urls = allLinks(box.getText() == null ? "" : box.getText().toString());
+                    if (urls.isEmpty()) {
+                        Toast.makeText(this, "No links found", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    for (String u : urls) startDownloadFromUrl(u);
+                    Toast.makeText(this, urls.size() + " download" + (urls.size() == 1 ? "" : "s") + " added", Toast.LENGTH_SHORT).show();
+                    showDownloadsTab();
+                })
+                .setNeutralButton("From file", (d, w) -> linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"}))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showHistory() {
+        JSONArray all = new AppSettings(this).history();
+        if (all.length() == 0) {
+            Toast.makeText(this, "No history yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] titles = new String[all.length()];
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject row = all.optJSONObject(i);
+            titles[i] = row == null ? "" : row.optString("title", row.optString("url"));
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("History")
+                .setItems(titles, (d, which) -> {
+                    JSONObject row = all.optJSONObject(which);
+                    if (row != null) {
+                        showBrowserTab();
+                        webView.loadUrl(row.optString("url"));
+                    }
+                })
+                .setNeutralButton("Clear", (d, w) -> {
+                    new AppSettings(this).raw().edit().putString(AppSettings.HISTORY, "[]").apply();
+                    Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void importLinksFile(Uri uri) {
+        if (uri == null) return;
+        List<String> urls = new ArrayList<>();
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            if (in == null) {
+                Toast.makeText(this, "Could not read the file", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String line;
+            while ((line = reader.readLine()) != null) {
+                for (String u : allLinks(line)) {
+                    if (!urls.contains(u)) urls.add(u);
+                }
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not read the file", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (urls.isEmpty()) {
+            Toast.makeText(this, "No links in that file", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        for (String u : urls) startDownloadFromUrl(u);
+        Toast.makeText(this, urls.size() + " download" + (urls.size() == 1 ? "" : "s") + " added", Toast.LENGTH_SHORT).show();
+        showDownloadsTab();
+    }
+
+    private void showStatistics() {
+        int http = 0, torrents = 0, streams = 0, active = 0, finished = 0;
+        try {
+            JSONArray arr = new JSONArray(nativeGetAllDownloads());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                http++;
+                String st = o.optString("status");
+                if ("downloading".equalsIgnoreCase(st) || "connecting".equalsIgnoreCase(st)) active++;
+                if ("completed".equalsIgnoreCase(st) || "finished".equalsIgnoreCase(st)) finished++;
+            }
+        } catch (Exception ignored) {
+            // native list unavailable
+        }
+        torrents = TorrentEngine.get().snapshots().size();
+        streams = HlsEngine.get().snapshots().size();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Statistics")
+                .setMessage("HTTP downloads: " + http
+                        + "\nTorrents: " + torrents
+                        + "\nVideo streams: " + streams
+                        + "\nActive: " + active
+                        + "\nFinished: " + finished
+                        + "\nBookmarks: " + new AppSettings(this).bookmarks().length()
+                        + "\nHistory: " + new AppSettings(this).history().length())
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    /** Every http(s) or magnet link in text, in order. */
+    static List<String> allLinks(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        Matcher m = Pattern.compile("(https?://\\S+|magnet:\\?\\S+)", Pattern.CASE_INSENSITIVE).matcher(text);
+        while (m.find()) {
+            String u = m.group(1).replaceAll("[)\\].,;!?\"']+$", "");
+            if (!out.contains(u)) out.add(u);
+        }
+        return out;
     }
 
     private void setupWebView(WebView w) {
-        w.getSettings().setJavaScriptEnabled(true);
-        w.getSettings().setDomStorageEnabled(true);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (tabs.isEmpty()) {
             applyBrowserSettings();
             findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
         }
-        w.setWebChromeClient(new WebChromeClient());
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (view != webView || browserProgress == null) return;
+                if (newProgress >= 100) {
+                    browserProgress.setVisibility(View.GONE);
+                } else {
+                    browserProgress.setVisibility(View.VISIBLE);
+                    browserProgress.setProgress(newProgress);
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
+                fileChooserCallback = filePathCallback;
+                String[] types = fileChooserParams != null ? fileChooserParams.getAcceptTypes() : null;
+                if (types == null || types.length == 0 || (types.length == 1 && (types[0] == null || types[0].isEmpty()))) {
+                    types = new String[]{"*/*"};
+                }
+                fileChooserLauncher.launch(types);
+                return true;
+            }
+        });
         w.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (blockAdsCached && BrowserGuard.isAd(uri)) {
-                    // Empty response instead of the ad/tracker.
                     return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
                 String kind = BrowserGuard.mediaKind(uri, request.getRequestHeaders() == null ? null : request.getRequestHeaders().get("Accept"));
@@ -615,11 +889,14 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                synchronized (pageMedia) {
-                    pageMedia.clear();
+                if (view == webView) {
+                    synchronized (pageMedia) {
+                        pageMedia.clear();
+                    }
+                    blockAdsCached = new AppSettings(MainActivity.this).blockAds();
+                    updateMediaButton();
+                    if (url != null && etBrowserUrl != null && !etBrowserUrl.hasFocus()) etBrowserUrl.setText(url);
                 }
-                blockAdsCached = new AppSettings(MainActivity.this).blockAds();
-                updateMediaButton();
             }
 
             @Override
@@ -635,14 +912,33 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (url != null && view == webView) etBrowserUrl.setText(url);
+                if (url != null && view == webView) {
+                    if (etBrowserUrl != null && !etBrowserUrl.hasFocus()) etBrowserUrl.setText(url);
+                    new AppSettings(MainActivity.this).addHistory(view.getTitle(), url);
+                }
             }
         });
-        w.setDownloadListener(new DownloadListener() {
-            @Override
-            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimeType, long contentLength) {
-                startDownloadFromUrl(url);
+        w.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> startDownloadFromUrl(url));
+        w.setOnLongClickListener(v -> {
+            WebView.HitTestResult hit = w.getHitTestResult();
+            if (hit == null) return false;
+            int type = hit.getType();
+            String extra = hit.getExtra();
+            if (extra == null || extra.isEmpty()) return false;
+            if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE
+                    || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    || type == WebView.HitTestResult.IMAGE_TYPE) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(extra)
+                        .setItems(new CharSequence[]{"Download", "Copy link", "Open"}, (d, which) -> {
+                            if (which == 0) startDownloadFromUrl(extra);
+                            else if (which == 1) copyToClipboard(extra);
+                            else w.loadUrl(extra);
+                        })
+                        .show();
+                return true;
             }
+            return false;
         });
     }
 
@@ -692,8 +988,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         w.getSettings().setUserAgentString(webView.getSettings().getUserAgentString());
         tabs.add(w);
         switchTab(w);
-        etBrowserUrl.setText("https://");
-        etBrowserUrl.requestFocus();
+        w.loadUrl(new AppSettings(this).browserHome());
+        etBrowserUrl.setText(new AppSettings(this).browserHome());
     }
 
     private void switchTab(WebView w) {
@@ -703,7 +999,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         pane.removeView(webView);
         pane.addView(w, lp);
         webView = w;
-        etBrowserUrl.setText(w.getUrl() != null ? w.getUrl() : "https://");
+        etBrowserUrl.setText(w.getUrl() != null ? w.getUrl() : new AppSettings(this).browserHome());
         synchronized (pageMedia) {
             pageMedia.clear();
         }
@@ -713,8 +1009,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void closeTab(WebView w) {
         if (tabs.size() <= 1) {
-            w.loadUrl("about:blank");
-            etBrowserUrl.setText("https://");
+            String home = new AppSettings(this).browserHome();
+            w.loadUrl(home);
+            etBrowserUrl.setText(home);
             return;
         }
         int i = tabs.indexOf(w);
@@ -855,16 +1152,17 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void goBrowser() {
         String url = etBrowserUrl.getText() != null ? etBrowserUrl.getText().toString().trim() : "";
-        if (url.isEmpty()) return;
+        if (url.isEmpty()) {
+            webView.loadUrl(new AppSettings(this).browserHome());
+            return;
+        }
         if (shouldGrabUrl(url) && !url.startsWith("http")) {
             startDownloadFromUrl(url);
             return;
         }
         if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:")) {
             if (url.contains(" ") || !url.contains(".")) {
-                // Not an address: search for it.
-                String prefix = AppSettings.SEARCH_ENGINES[new AppSettings(this).searchEngine()][1];
-                webView.loadUrl(prefix + Uri.encode(url));
+                webView.loadUrl(new AppSettings(this).searchUrl(url));
                 return;
             }
             url = "https://" + url;
@@ -1152,7 +1450,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     if (navCategoryCounts[c] != null) navCategoryCounts[c].setText(String.valueOf(counts[c]));
                 }
             }
-            if (tvToolbarSubtitle != null) {
+            if (tvToolbarSubtitle != null && !browserVisible) {
                 String label = filterLabel(selectedFilter);
                 String statusSummary = activeCount > 0
                         ? (activeCount + " active · " + DownloadItem.formatBytes((long) totalSpeed) + "/s")
@@ -1191,12 +1489,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         new MaterialAlertDialogBuilder(this)
                 .setView(dialogView)
                 .setPositiveButton("Download", (dialog, which) -> {
-                    String url = etUrl.getText() != null ? etUrl.getText().toString().trim() : "";
-                    if (!url.isEmpty()) {
-                        int threads = (int) sliderThreads.getValue();
-                        File destFolder = AppSettings.downloadDir(this);
-                        String destPath = new File(destFolder, "download_" + System.currentTimeMillis()).getAbsolutePath();
-                        startDownloadFromUrl(url, threads);
+                    String raw = etUrl.getText() != null ? etUrl.getText().toString().trim() : "";
+                    if (raw.isEmpty()) return;
+                    int threads = (int) sliderThreads.getValue();
+                    List<String> urls = allLinks(raw);
+                    if (urls.isEmpty()) {
+                        if (raw.startsWith("magnet:") || raw.contains("://")) startDownloadFromUrl(raw, threads);
+                        else Toast.makeText(this, "No link found", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    for (String u : urls) startDownloadFromUrl(u, threads);
+                    if (urls.size() > 1) {
+                        Toast.makeText(this, urls.size() + " downloads added", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Cancel", null)
