@@ -112,13 +112,125 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
         toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
+        heading("Scheduler");
+        toggle(AppSettings.SCHED_ON, "Start and stop downloads at set times",
+                "Every day; Android may run it a few minutes late", settings.schedulerOn());
+        text(AppSettings.SCHED_START, "Start at (HH:MM)", settings.scheduleStart());
+        text(AppSettings.SCHED_STOP, "Stop at (HH:MM, empty = never)", settings.scheduleStop());
+
+        heading("RSS feeds");
+        rssList = new LinearLayout(this);
+        rssList.setOrientation(LinearLayout.VERTICAL);
+        list.addView(rssList);
+        renderFeeds();
+        android.widget.EditText feedUrl = new android.widget.EditText(this);
+        feedUrl.setHint("Feed address (https://…)");
+        feedUrl.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        list.addView(feedUrl);
+        android.widget.EditText feedWords = new android.widget.EditText(this);
+        feedWords.setHint("Title must contain (words, optional)");
+        list.addView(feedWords);
+        android.widget.Button addFeed = new android.widget.Button(this);
+        addFeed.setText("Add feed");
+        addFeed.setOnClickListener(v -> {
+            String u = feedUrl.getText().toString().trim();
+            if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                android.widget.Toast.makeText(this, "The feed address must start with http:// or https://", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                org.json.JSONArray feeds = settings.rssFeeds();
+                feeds.put(new org.json.JSONObject().put("url", u).put("words", feedWords.getText().toString().trim()));
+                settings.raw().edit().putString(AppSettings.RSS_FEEDS, feeds.toString()).apply();
+            } catch (org.json.JSONException ignored) {
+                return;
+            }
+            feedUrl.setText("");
+            feedWords.setText("");
+            renderFeeds();
+            // First read only remembers what's there; new items after that are downloaded.
+            new Thread(() -> RssReceiver.checkNow(getApplicationContext()), "rss-first").start();
+        });
+        list.addView(addFeed);
+        label("Feeds are checked about every 30 minutes. Only items that appear after a feed is added are downloaded.");
+
+        heading("Floating window");
+        MaterialSwitch floating = new MaterialSwitch(this);
+        floating.setText("Show a speed bubble over other apps\nTap it to open the app; drag to move it");
+        floating.setChecked(settings.floatingWindow() && FloatingBubble.allowed(this));
+        floating.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        floating.setOnCheckedChangeListener((b, on) -> {
+            if (on && !FloatingBubble.allowed(this)) {
+                b.setChecked(false);
+                android.widget.Toast.makeText(this, "Allow \"Display over other apps\", then turn this on again", android.widget.Toast.LENGTH_LONG).show();
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+                return;
+            }
+            settings.raw().edit().putBoolean(AppSettings.FLOATING, on).apply();
+        });
+        list.addView(floating);
+
         heading("Finished downloads");
+        if (FileTools.canMoveToDownloads()) {
+            toggle(AppSettings.MOVE_FINISHED, "Move finished files to Download/" + FileTools.PUBLIC_FOLDER,
+                    "Other apps (gallery, files, players) can see them there", settings.moveFinished());
+        }
         number(AppSettings.REMOVE_AFTER_DAYS, "Remove from the list after (days, 0 = never; files are kept)", settings.removeAfterDays());
 
         heading("Notifications");
         toggle(AppSettings.PROGRESS_NOTIFICATION, "Show progress",
                 "Speed and active downloads, with Pause all / Resume all", settings.progressNotification());
         toggle(AppSettings.NOTIFY_FINISHED, "Notify when a download finishes", "", settings.notifyFinished());
+    }
+
+    private LinearLayout rssList;
+
+    private void renderFeeds() {
+        rssList.removeAllViews();
+        org.json.JSONArray feeds = settings.rssFeeds();
+        if (feeds.length() == 0) {
+            TextView none = new TextView(this);
+            none.setText("No feeds yet.");
+            rssList.addView(none);
+        }
+        for (int i = 0; i < feeds.length(); i++) {
+            final int index = i;
+            org.json.JSONObject f = feeds.optJSONObject(i);
+            if (f == null) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            TextView t = new TextView(this);
+            String words = f.optString("words");
+            t.setText(f.optString("url") + (words.isEmpty() ? "" : "\nwith: " + words));
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            android.widget.Button remove = new android.widget.Button(this);
+            remove.setText("Remove");
+            remove.setOnClickListener(v -> {
+                org.json.JSONArray all = settings.rssFeeds();
+                all.remove(index);
+                settings.raw().edit().putString(AppSettings.RSS_FEEDS, all.toString()).apply();
+                renderFeeds();
+            });
+            row.addView(t);
+            row.addView(remove);
+            rssList.addView(row);
+        }
+    }
+
+    private void text(String key, String title, String value) {
+        label(title);
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setText(value);
+        e.setSingleLine(true);
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                settings.raw().edit().putString(key, s.toString().trim()).apply();
+            }
+        });
+        list.addView(e);
     }
 
     private void heading(String text) {
@@ -171,6 +283,8 @@ public class SettingsActivity extends AppCompatActivity {
         // Push changed torrent options to the running session.
         TorrentEngine.get().configure(settings);
         App.applySpeedLimit(settings);
+        SchedulerReceiver.schedule(this);
+        RssReceiver.schedule(this);
     }
 
     private int dp(int v) {

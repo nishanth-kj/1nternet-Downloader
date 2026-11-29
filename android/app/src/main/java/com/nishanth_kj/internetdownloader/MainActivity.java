@@ -173,7 +173,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return false;
         });
 
-        setupWebView();
+        setupWebView(webView);
+        tabs.add(webView);
+        findViewById(R.id.btnBrowserTabs).setOnClickListener(v -> showTabs());
+        SchedulerReceiver.schedule(this);
+        RssReceiver.schedule(this);
 
         chipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (!checkedIds.isEmpty()) {
@@ -284,13 +288,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Media on this page")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    String url = urls.get(which);
-                    if (url.toLowerCase(Locale.US).contains(".mpd")) {
-                        copyToClipboard(url);
-                        Toast.makeText(this, "DASH streams (.mpd) aren't supported yet; the link was copied", Toast.LENGTH_LONG).show();
-                    } else {
-                        startDownloadFromUrl(url);
-                    }
+                    startDownloadFromUrl(urls.get(which));
                 })
                 .setNegativeButton("Close", null)
                 .show();
@@ -301,13 +299,15 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("link", text));
     }
 
-    private void setupWebView() {
-        webView.getSettings().setJavaScriptEnabled(true);
-        webView.getSettings().setDomStorageEnabled(true);
-        applyBrowserSettings();
-        findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.setWebViewClient(new WebViewClient() {
+    private void setupWebView(WebView w) {
+        w.getSettings().setJavaScriptEnabled(true);
+        w.getSettings().setDomStorageEnabled(true);
+        if (tabs.isEmpty()) {
+            applyBrowserSettings();
+            findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
+        }
+        w.setWebChromeClient(new WebChromeClient());
+        w.setWebViewClient(new WebViewClient() {
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -348,15 +348,80 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (url != null) etBrowserUrl.setText(url);
+                if (url != null && view == webView) etBrowserUrl.setText(url);
             }
         });
-        webView.setDownloadListener(new DownloadListener() {
+        w.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimeType, long contentLength) {
                 startDownloadFromUrl(url);
             }
         });
+    }
+
+    /** Open browser pages; `webView` is the one on screen. */
+    private final java.util.List<WebView> tabs = new java.util.ArrayList<>();
+
+    private void showTabs() {
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (WebView t : tabs) {
+            String title = t.getTitle();
+            String url = t.getUrl();
+            labels.add((t == webView ? "● " : "") + (title != null && !title.isEmpty() ? title : url != null ? url : "New tab"));
+        }
+        labels.add("+ New tab");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tabs (" + tabs.size() + ")")
+                .setItems(labels.toArray(new String[0]), (dlg, which) -> {
+                    if (which == tabs.size()) newTab();
+                    else switchTab(tabs.get(which));
+                })
+                .setNeutralButton("Close this tab", (dlg, w) -> closeTab(webView))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void newTab() {
+        WebView w = new WebView(this);
+        setupWebView(w);
+        w.getSettings().setUserAgentString(webView.getSettings().getUserAgentString());
+        tabs.add(w);
+        switchTab(w);
+        etBrowserUrl.setText("https://");
+        etBrowserUrl.requestFocus();
+    }
+
+    private void switchTab(WebView w) {
+        if (w == webView) return;
+        android.view.ViewGroup pane = (android.view.ViewGroup) webView.getParent();
+        android.view.ViewGroup.LayoutParams lp = webView.getLayoutParams();
+        pane.removeView(webView);
+        pane.addView(w, lp);
+        webView = w;
+        etBrowserUrl.setText(w.getUrl() != null ? w.getUrl() : "https://");
+        synchronized (pageMedia) {
+            pageMedia.clear();
+        }
+        updateMediaButton();
+        updateTabsButton();
+    }
+
+    private void closeTab(WebView w) {
+        if (tabs.size() <= 1) {
+            w.loadUrl("about:blank");
+            etBrowserUrl.setText("https://");
+            return;
+        }
+        int i = tabs.indexOf(w);
+        tabs.remove(w);
+        switchTab(tabs.get(Math.max(0, i - 1)));
+        w.destroy();
+        updateTabsButton();
+    }
+
+    private void updateTabsButton() {
+        android.widget.Button b = findViewById(R.id.btnBrowserTabs);
+        if (b != null) b.setText(String.valueOf(tabs.size()));
     }
 
     private boolean shouldGrabUrl(String url) {
@@ -455,14 +520,16 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
 
-        if (HlsEngine.isHls(url)) {
+        if (HlsEngine.isStream(url)) {
+            boolean dash = DashManifest.isDash(url);
             String stem = URLUtil.guessFileName(url, null, null);
             int dot = stem.lastIndexOf('.');
             stem = dot > 0 ? stem.substring(0, dot) : stem;
-            if (stem.isEmpty() || stem.equalsIgnoreCase("index") || stem.equalsIgnoreCase("master") || stem.equalsIgnoreCase("playlist")) {
+            if (stem.isEmpty() || stem.equalsIgnoreCase("index") || stem.equalsIgnoreCase("master")
+                    || stem.equalsIgnoreCase("playlist") || stem.equalsIgnoreCase("manifest")) {
                 stem = "video";
             }
-            File target = freeName(new File(destFolder, stem + ".ts"));
+            File target = freeName(new File(destFolder, stem + (dash ? ".mp4" : ".ts")));
             HlsEngine.get().add(url, target);
             Toast.makeText(this, "Video stream added", Toast.LENGTH_SHORT).show();
             DownloadService.ensureRunning(this);
@@ -968,8 +1035,74 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     @Override
     public void onOpen(DownloadItem item) {
+        File f = new File(item.destination);
+        if (item.isTorrent || !f.isFile()) {
+            openFile(item);
+            return;
+        }
+        java.util.List<String> options = new java.util.ArrayList<>(java.util.Arrays.asList("Open", "Verify checksum…"));
+        if (FileTools.canMoveToDownloads()) options.add("Move to Download/" + FileTools.PUBLIC_FOLDER);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(item.filename)
+                .setItems(options.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) openFile(item);
+                    else if (which == 1) askChecksum(f);
+                    else new Thread(() -> {
+                        android.net.Uri moved = FileTools.moveToDownloads(this, f);
+                        runOnUiThread(() -> Toast.makeText(this, moved != null
+                                ? "Moved to Download/" + FileTools.PUBLIC_FOLDER : "Couldn't move the file", Toast.LENGTH_LONG).show());
+                    }, "move").start();
+                })
+                .show();
+    }
+
+    /** Settings-free checksum check: paste the published MD5, SHA-1 or SHA-256. */
+    private void askChecksum(File f) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("Paste the MD5, SHA-1 or SHA-256 (or leave empty to see SHA-256)");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Verify " + f.getName())
+                .setView(input)
+                .setPositiveButton("Check", (d, w) -> {
+                    String expected = input.getText().toString().trim().toLowerCase(Locale.US).replaceAll("^(md5|sha-?1|sha-?256)[:= ]*", "");
+                    String algo = expected.isEmpty() ? "SHA-256" : FileTools.algorithmFor(expected);
+                    if (algo == null || !expected.matches("[0-9a-f]*")) {
+                        Toast.makeText(this, "That isn't an MD5 (32), SHA-1 (40) or SHA-256 (64) value", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Toast.makeText(this, "Computing " + algo + "…", Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        String msg;
+                        try {
+                            String got = FileTools.hash(f, algo);
+                            if (expected.isEmpty()) {
+                                copyToClipboard(got);
+                                msg = "SHA-256 (copied): " + got;
+                            } else {
+                                msg = got.equals(expected) ? algo + " matches. The file is intact." : algo + " doesn't match!\nExpected " + expected + "\nGot " + got;
+                            }
+                        } catch (Exception e) {
+                            msg = "Couldn't read the file: " + e.getMessage();
+                        }
+                        final String text = msg;
+                        runOnUiThread(() -> new MaterialAlertDialogBuilder(this).setTitle("Checksum").setMessage(text).setPositiveButton("OK", null).show());
+                    }, "checksum").start();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openFile(DownloadItem item) {
         try {
             File file = new File(item.destination);
+            android.net.Uri moved = FileTools.movedUri(this, item.destination);
+            if (!file.exists() && moved != null) {
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(moved, "*/*");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(intent, "Open file"));
+                return;
+            }
             if (!file.exists()) {
                 Toast.makeText(this, "File not found: " + item.destination, Toast.LENGTH_LONG).show();
                 return;
