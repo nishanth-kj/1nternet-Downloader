@@ -1620,7 +1620,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 }
             }
         });
-        w.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> startDownloadFromUrl(url));
+        w.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            // Many sites only serve the file with the page it was on and their cookies.
+            NativeEngine.setRequestHeaders(url, w.getUrl(), CookieManager.getInstance().getCookie(url));
+            startDownloadFromUrl(url);
+        });
         w.setOnLongClickListener(v -> {
             WebView.HitTestResult hit = w.getHitTestResult();
             if (hit == null) return false;
@@ -2112,6 +2116,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         String link = firstLink(text == null ? null : text.toString());
         if (link == null || link.equals(lastOfferedLink)) return;
         lastOfferedLink = link;
+        String path = Uri.parse(link).getLastPathSegment();
+        String ext = path != null && path.contains(".") ? path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.US) : "";
+        if (!ext.isEmpty() && Arrays.asList(new AppSettings(this).clipSkipTypes().toLowerCase(Locale.US).split("[\\s,]+")).contains(ext)) return;
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Download copied link?")
                 .setMessage(link)

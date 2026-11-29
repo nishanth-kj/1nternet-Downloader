@@ -141,3 +141,13 @@ appear in the list (ids above 200000) and in the notification.
 - Settings › **Don't start below battery**: while not charging, no new downloads start under
   that percentage (the existing low-battery pause still works).
 - `downloads.db` is version 3; the upgrade adds the two columns.
+
+## Network settings and browser downloads
+
+- Settings: **Proxy** (`http://host:port` or `socks5://host:port`), **User agent**, **Connection
+  timeout**, **Extra request headers** (`Name: value | Other: value`), **Keep Wi-Fi on while
+  downloading** (Wi-Fi lock with the wake lock), **Don't offer copied links for** (file types).
+- The native engine applies them to every request (`ApplyNetOptions` in `native-lib.cpp`,
+  `NativeEngine.setNetworkOptions`, set with the speed limit in `App.applySpeedLimit`).
+- Downloads started from the in-app browser send the page they came from (Referer) and the
+  site's cookies (`NativeEngine.setRequestHeaders`, kept in memory only).

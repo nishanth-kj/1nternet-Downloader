@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <algorithm>
+#include <map>
 #include <curl/curl.h>
 #include <android/log.h>
 
@@ -61,6 +62,66 @@ namespace idr_android
 
         constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) InternetDownloader/1.0";
 
+        // Settings › Network (proxy, user agent, connect timeout, extra headers) and what the
+        // in-app browser sent with a link (page and cookies), keyed by the link.
+        struct NetOptions
+        {
+            std::string proxy;
+            std::string userAgent;
+            std::string headers; // "Name: value" lines
+            long connectTimeout = 15;
+        };
+        NetOptions g_net;
+        std::map<std::string, std::pair<std::string, std::string>> g_urlHeaders;
+        std::mutex g_netMutex;
+
+        struct HeaderList
+        {
+            curl_slist *list = nullptr;
+            ~HeaderList()
+            {
+                if (list)
+                    curl_slist_free_all(list);
+            }
+        };
+
+        void ApplyNetOptions(CURL *curl, const std::string &url, HeaderList &extra)
+        {
+            NetOptions o;
+            std::pair<std::string, std::string> req;
+            {
+                std::lock_guard<std::mutex> lock(g_netMutex);
+                o = g_net;
+                auto it = g_urlHeaders.find(url);
+                if (it != g_urlHeaders.end())
+                    req = it->second;
+            }
+            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, o.connectTimeout > 0 ? o.connectTimeout : 15L);
+            // libcurl copies string options, so the locals may go away after this.
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, o.userAgent.empty() ? kUserAgent : o.userAgent.c_str());
+            if (!o.proxy.empty())
+                curl_easy_setopt(curl, CURLOPT_PROXY, o.proxy.c_str());
+            if (!req.first.empty())
+                curl_easy_setopt(curl, CURLOPT_REFERER, req.first.c_str());
+            if (!req.second.empty())
+                curl_easy_setopt(curl, CURLOPT_COOKIE, req.second.c_str());
+            size_t start = 0;
+            while (start < o.headers.size())
+            {
+                size_t end = o.headers.find('\n', start);
+                if (end == std::string::npos)
+                    end = o.headers.size();
+                std::string line = o.headers.substr(start, end - start);
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+                    line.pop_back();
+                if (line.find(':') != std::string::npos)
+                    extra.list = curl_slist_append(extra.list, line.c_str());
+                start = end + 1;
+            }
+            if (extra.list)
+                curl_easy_setopt(curl, CURLOPT_HTTPHEADER, extra.list);
+        }
+
         struct ProbeResult
         {
             bool ok{false};
@@ -95,11 +156,11 @@ namespace idr_android
             curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
             curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
+            HeaderList extraHeaders;
+            ApplyNetOptions(curl, url, extraHeaders);
             curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, HeaderCallback);
             curl_easy_setopt(curl, CURLOPT_HEADERDATA, &result);
 
@@ -214,11 +275,11 @@ namespace idr_android
                 curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
             }
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
+            HeaderList extraHeaders;
+            ApplyNetOptions(curl, url, extraHeaders);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, RangeWriteCallback);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
             curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, RangeHeaderCallback);
@@ -863,6 +924,34 @@ extern "C"
     Java_com_nishanth_1kj_internetdownloader_NativeEngine_setSpeedLimit(JNIEnv * /* env */, jclass /* cls */, jlong bytesPerSecond)
     {
         idr_android::net::g_speedLimit.store(bytesPerSecond > 0 ? static_cast<int64_t>(bytesPerSecond) : 0);
+    }
+
+    static std::string JavaString(JNIEnv *env, jstring s)
+    {
+        if (!s)
+            return {};
+        const char *chars = env->GetStringUTFChars(s, nullptr);
+        std::string out = chars ? chars : "";
+        if (chars)
+            env->ReleaseStringUTFChars(s, chars);
+        return out;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setNetworkOptions(JNIEnv *env, jclass /* cls */, jstring proxy, jstring userAgent, jint connectTimeout, jstring headers)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        idr_android::net::g_net.proxy = JavaString(env, proxy);
+        idr_android::net::g_net.userAgent = JavaString(env, userAgent);
+        idr_android::net::g_net.headers = JavaString(env, headers);
+        idr_android::net::g_net.connectTimeout = connectTimeout > 0 ? connectTimeout : 15;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setRequestHeaders(JNIEnv *env, jclass /* cls */, jstring url, jstring referer, jstring cookies)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        idr_android::net::g_urlHeaders[JavaString(env, url)] = {JavaString(env, referer), JavaString(env, cookies)};
     }
 
 } // extern "C"

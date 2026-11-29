@@ -151,6 +151,14 @@ public class SettingsActivity extends AppCompatActivity {
                 "Others wait their turn. 0 = no limit", settings.maxActive(), "");
         addNumber(AppSettings.MIN_BATTERY, "Don't start below battery",
                 "% while not charging. 0 = no limit", settings.minBattery(), "");
+        addText(AppSettings.PROXY, "Proxy", "http://host:port or socks5://host:port (empty = none)", settings.proxy());
+        addText(AppSettings.USER_AGENT, "User agent", "Empty = the app's own", settings.userAgent());
+        addNumber(AppSettings.CONNECT_TIMEOUT, "Connection timeout",
+                "Seconds to wait for a server to answer", settings.connectTimeout(), "s");
+        addText(AppSettings.EXTRA_HEADERS, "Extra request headers", "Name: value | Other: value", settings.extraHeaders());
+        addSwitch(AppSettings.WIFI_LOCK, "Keep Wi-Fi on while downloading",
+                "Stops Wi-Fi from sleeping during downloads", settings.wifiLock());
+        addText(AppSettings.CLIP_SKIP_TYPES, "Don't offer copied links for", "File types, e.g. html php", settings.clipSkipTypes());
         addSwitch(AppSettings.AUTO_RETRY, "Retry failed downloads",
                 "Up to 3 times, 15 seconds apart", settings.autoRetry());
         addSwitch(AppSettings.KEEP_AWAKE, "Keep the phone awake while downloading",

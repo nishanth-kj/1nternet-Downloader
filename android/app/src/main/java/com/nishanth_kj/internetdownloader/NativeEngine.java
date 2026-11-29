@@ -27,4 +27,10 @@ public final class NativeEngine {
 
     /** Total download speed for all normal downloads, bytes per second (0 = no limit). */
     public static native void setSpeedLimit(long bytesPerSecond);
+
+    /** Proxy ("" = none), user agent ("" = default), connect timeout (s) and "Name: value" header lines. */
+    public static native void setNetworkOptions(String proxy, String userAgent, int connectTimeoutSeconds, String headers);
+
+    /** What the browser sent with a link (the page it was on, and cookies), used for that link's requests. */
+    public static native void setRequestHeaders(String url, String referer, String cookies);
 }

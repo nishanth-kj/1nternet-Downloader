@@ -43,6 +43,12 @@ public final class AppSettings {
     public static final String FLOATING = "floating";
     public static final String MAX_ACTIVE = "max_active";
     public static final String MIN_BATTERY = "min_battery";
+    public static final String PROXY = "proxy";
+    public static final String USER_AGENT = "user_agent";
+    public static final String CONNECT_TIMEOUT = "connect_timeout";
+    public static final String EXTRA_HEADERS = "extra_headers";
+    public static final String WIFI_LOCK = "wifi_lock";
+    public static final String CLIP_SKIP_TYPES = "clip_skip_types";
     public static final String AUTO_RETRY = "auto_retry";
     public static final String STORAGE_SD = "storage_sd";
     public static final String KEEP_AWAKE = "keep_awake";
@@ -222,6 +228,33 @@ public final class AppSettings {
     /** Don't start downloads on battery below this percentage (0 = no limit). */
     public int minBattery() {
         return Math.max(0, Math.min(100, prefs.getInt(MIN_BATTERY, 0)));
+    }
+
+    /** "http://host:port" or "socks5://host:port"; empty = no proxy. */
+    public String proxy() {
+        return prefs.getString(PROXY, "").trim();
+    }
+
+    public String userAgent() {
+        return prefs.getString(USER_AGENT, "").trim();
+    }
+
+    public int connectTimeout() {
+        return Math.max(3, Math.min(300, prefs.getInt(CONNECT_TIMEOUT, 15)));
+    }
+
+    /** Extra request headers, "Name: value" separated by | . */
+    public String extraHeaders() {
+        return prefs.getString(EXTRA_HEADERS, "").trim();
+    }
+
+    public boolean wifiLock() {
+        return prefs.getBoolean(WIFI_LOCK, true);
+    }
+
+    /** File types not offered when a link is copied, e.g. "html php". */
+    public String clipSkipTypes() {
+        return prefs.getString(CLIP_SKIP_TYPES, "html htm php asp aspx").trim();
     }
 
     public boolean autoRetry() {

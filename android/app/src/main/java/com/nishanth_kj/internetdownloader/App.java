@@ -69,6 +69,8 @@ public class App extends Application {
 
     static void applySpeedLimit(AppSettings settings) {
         NativeEngine.setSpeedLimit(settings.speedLimitKbps() * 1024L);
+        NativeEngine.setNetworkOptions(settings.proxy(), settings.userAgent(), settings.connectTimeout(),
+                settings.extraHeaders().replace("|", "\n"));
     }
 
     /** True when this device can show the lock prompt (a screen lock or biometric is set up). */

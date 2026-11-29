@@ -29,6 +29,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import android.os.BatteryManager;
+import android.net.wifi.WifiManager;
 
 /**
  * Keeps HTTP workers and the torrent session alive while transfers run, and shows a
@@ -352,7 +353,20 @@ public class DownloadService extends Service {
         return pct > 0 && pct < min;
     }
 
+    private WifiManager.WifiLock wifiLock;
+
     private void keepAwake(boolean on) {
+        // Settings › Keep Wi-Fi on while downloading.
+        if (on && wifiLock == null && settings.wifiLock()) {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "idr:downloads");
+                wifiLock.acquire();
+            }
+        } else if (!on && wifiLock != null) {
+            if (wifiLock.isHeld()) wifiLock.release();
+            wifiLock = null;
+        }
         if (on && wakeLock == null) {
             PowerManager pm = getSystemService(PowerManager.class);
             if (pm == null) return;
