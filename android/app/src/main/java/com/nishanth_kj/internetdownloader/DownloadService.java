@@ -33,6 +33,7 @@ public class DownloadService extends Service {
     private final Set<String> announced = new HashSet<>();
     private boolean firstPass = true;
     private AppSettings settings;
+    private FloatingBubble bubble;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -55,6 +56,7 @@ public class DownloadService extends Service {
     public void onCreate() {
         super.onCreate();
         settings = new AppSettings(this);
+        bubble = new FloatingBubble(this);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26 && manager != null) {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW));
@@ -108,6 +110,7 @@ public class DownloadService extends Service {
             // wasn't registered
         }
         handler.removeCallbacks(tick);
+        if (bubble != null) bubble.hide();
         super.onDestroy();
     }
 
@@ -133,7 +136,7 @@ public class DownloadService extends Service {
                     done += o.getLong("downloaded");
                     total += o.getLong("total");
                 }
-                finished(key, status == 3, o.getString("filename"));
+                finished(key, status == 3, o.getString("filename"), o.optString("destination", null));
             }
         } catch (Exception ignored) {
             // no downloads yet, or the engine returned nothing
@@ -145,7 +148,7 @@ public class DownloadService extends Service {
                 done += s.downloaded;
                 total += s.total;
             }
-            finished("s" + s.id, s.status == 3, s.name);
+            finished("s" + s.id, s.status == 3, s.name, s.path);
         }
         for (TorrentEngine.Snapshot s : TorrentEngine.get().snapshots()) {
             if (s.status == 1) {
@@ -154,9 +157,10 @@ public class DownloadService extends Service {
                 done += s.downloaded;
                 total += s.total;
             }
-            finished("t" + s.id, s.status == 3, s.name);
+            finished("t" + s.id, s.status == 3, s.name, null);
         }
         firstPass = false;
+        bubble.update(settings.floatingWindow(), active, rate(speed));
 
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -171,14 +175,19 @@ public class DownloadService extends Service {
     }
 
     /** One "finished" notification per download that finished while the app ran. */
-    private void finished(String key, boolean isDone, String name) {
+    private void finished(String key, boolean isDone, String name, String path) {
         if (!isDone) {
             announced.remove(key);
             return;
         }
         if (announced.contains(key)) return;
         announced.add(key);
-        if (firstPass || !settings.notifyFinished()) return; // already finished before
+        if (firstPass) return; // already finished before
+        if (path != null && settings.moveFinished()) {
+            // Settings › Finished downloads: move into the phone's Downloads folder.
+            new Thread(() -> FileTools.moveToDownloads(this, new java.io.File(path)), "move-finished").start();
+        }
+        if (!settings.notifyFinished()) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
         Notification n = new NotificationCompat.Builder(this, CHANNEL_DONE)
