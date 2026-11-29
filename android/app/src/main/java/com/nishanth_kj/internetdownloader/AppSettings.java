@@ -51,6 +51,8 @@ public final class AppSettings {
     public static final String T_ANONYMOUS = "t_anonymous";
     public static final String BOOKMARKS = "bookmarks";
     public static final String HISTORY = "browser_history";
+    public static final String JACKETT_URL = "jackett_url";
+    public static final String JACKETT_KEY = "jackett_key";
 
     /** Search engines for the browser address bar: name, query prefix, home page. */
     public static final String[][] SEARCH_ENGINES = {
@@ -245,6 +247,17 @@ public final class AppSettings {
 
     public boolean torrentAnonymous() {
         return prefs.getBoolean(T_ANONYMOUS, false);
+    }
+
+    /** Optional Jackett base URL for torrent search, e.g. http://127.0.0.1:9117 */
+    public String jackettUrl() {
+        String u = prefs.getString(JACKETT_URL, "");
+        return u == null ? "" : u.trim();
+    }
+
+    public String jackettKey() {
+        String k = prefs.getString(JACKETT_KEY, "");
+        return k == null ? "" : k.trim();
     }
 
     /** [{"title": ..., "url": ...}] */
