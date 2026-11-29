@@ -1,11 +1,4 @@
-/// A published release that is newer than the running app.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReleaseInfo {
-    /// e.g. "0.2.0"
-    pub version: String,
-    /// Release page to open in the browser.
-    pub url: String,
-}
+use crate::services::ReleaseInfo;
 
 /// Checks the project's published releases for a newer version.
 pub trait UpdateServiceTrait: Send + Sync {
