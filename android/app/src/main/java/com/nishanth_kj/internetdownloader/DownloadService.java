@@ -5,17 +5,28 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -34,6 +45,11 @@ public class DownloadService extends Service {
     private boolean firstPass = true;
     private AppSettings settings;
     private FloatingBubble bubble;
+    /** Downloads this service paused to respect "downloads at once"; it resumes them. */
+    private final TreeSet<Integer> waiting = new TreeSet<>();
+    /** Retries per failed download, and when the last one was. */
+    private final Map<Integer, long[]> retries = new HashMap<>();
+    private PowerManager.WakeLock wakeLock;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -65,7 +81,7 @@ public class DownloadService extends Service {
         startForeground(ONGOING_ID, build("Downloads running", null, 0, 0));
         TorrentEngine.get().configure(settings);
         TorrentEngine.get().start();
-        registerReceiver(lowBattery, new android.content.IntentFilter(Intent.ACTION_BATTERY_LOW));
+        registerReceiver(lowBattery, new IntentFilter(Intent.ACTION_BATTERY_LOW));
         handler.post(tick);
     }
 
@@ -83,7 +99,7 @@ public class DownloadService extends Service {
     }
 
     /** Settings › Battery: pause everything when Android reports low battery. */
-    private final android.content.BroadcastReceiver lowBattery = new android.content.BroadcastReceiver() {
+    private final BroadcastReceiver lowBattery = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (!settings.pauseOnLowBattery()) return;
@@ -111,6 +127,7 @@ public class DownloadService extends Service {
         }
         handler.removeCallbacks(tick);
         if (bubble != null) bubble.hide();
+        keepAwake(false);
         super.onDestroy();
     }
 
@@ -126,6 +143,7 @@ public class DownloadService extends Service {
         double speed = 0;
         try {
             JSONArray arr = new JSONArray(NativeEngine.getAllDownloads());
+            manageQueue(arr);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 int status = o.getInt("status");
@@ -161,6 +179,7 @@ public class DownloadService extends Service {
         }
         firstPass = false;
         bubble.update(settings.floatingWindow(), active, rate(speed));
+        keepAwake(active > 0 && settings.keepAwake());
 
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -174,6 +193,57 @@ public class DownloadService extends Service {
         manager.notify(ONGOING_ID, build(title, text, pct, active));
     }
 
+    /**
+     * Settings › Downloads: at most N downloads run at once (extra ones are paused here and
+     * resumed in order), and failed downloads are retried up to 3 times, 15 s apart.
+     */
+    private void manageQueue(JSONArray arr) throws JSONException {
+        int max = settings.maxActive();
+        List<Integer> running = new ArrayList<>();
+        Set<Integer> paused = new HashSet<>();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            int id = o.getInt("id"), status = o.getInt("status");
+            if (status == 1) running.add(id);
+            else if (status == 2) paused.add(id);
+            else if (status == 4 && settings.autoRetry()) {
+                long[] r = retries.get(id);
+                if (r == null) retries.put(id, r = new long[] {0, now});
+                if (r[0] < 3 && now - r[1] >= 15_000) {
+                    r[0]++;
+                    r[1] = now;
+                    NativeEngine.resume(id);
+                }
+            } else if (status == 3) {
+                retries.remove(id);
+            }
+        }
+        waiting.retainAll(paused); // removed, finished or resumed by hand
+        Collections.sort(running);
+        if (max > 0 && running.size() > max) {
+            for (int id : running.subList(max, running.size())) {
+                NativeEngine.pause(id);
+                waiting.add(id);
+            }
+        } else if (max == 0 || running.size() < max) {
+            int free = max == 0 ? waiting.size() : max - running.size();
+            while (free-- > 0 && !waiting.isEmpty()) NativeEngine.resume(waiting.pollFirst());
+        }
+    }
+
+    private void keepAwake(boolean on) {
+        if (on && wakeLock == null) {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (pm == null) return;
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "idr:downloads");
+            wakeLock.acquire(6 * 60 * 60 * 1000L);
+        } else if (!on && wakeLock != null) {
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock = null;
+        }
+    }
+
     /** One "finished" notification per download that finished while the app ran. */
     private void finished(String key, boolean isDone, String name, String path) {
         if (!isDone) {
@@ -185,7 +255,7 @@ public class DownloadService extends Service {
         if (firstPass) return; // already finished before
         if (path != null && settings.moveFinished()) {
             // Settings › Finished downloads: move into the phone's Downloads folder.
-            new Thread(() -> FileTools.moveToDownloads(this, new java.io.File(path)), "move-finished").start();
+            new Thread(() -> FileTools.moveToDownloads(this, new File(path)), "move-finished").start();
         }
         if (!settings.notifyFinished()) return;
         NotificationManager manager = getSystemService(NotificationManager.class);

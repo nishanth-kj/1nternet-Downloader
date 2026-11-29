@@ -1,14 +1,30 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Settings screen, built in code (one switch or slider per setting). */
 public class SettingsActivity extends AppCompatActivity {
@@ -33,7 +49,7 @@ public class SettingsActivity extends AppCompatActivity {
         TextView title = new TextView(this);
         title.setText("Settings");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
         list.addView(title);
 
         heading("Downloads");
@@ -51,13 +67,19 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.RENAME_DUPLICATES, "Save with a new name if the file exists",
                 "Otherwise the old file is replaced", settings.renameDuplicates());
         number(AppSettings.SPEED_KBPS, "Speed limit for all downloads (KB/s, 0 = none)", settings.speedLimitKbps());
+        number(AppSettings.MAX_ACTIVE, "Downloads at once (0 = no limit; others wait)", settings.maxActive());
+        toggle(AppSettings.AUTO_RETRY, "Retry failed downloads", "Up to 3 times, 15 seconds apart", settings.autoRetry());
+        toggle(AppSettings.KEEP_AWAKE, "Keep the phone awake while downloading", "Stops Android from pausing downloads when the screen is off", settings.keepAwake());
+        if (AppSettings.sdCardDir(this) != null) {
+            toggle(AppSettings.STORAGE_SD, "Save new downloads on the memory card", "Otherwise they are saved on the phone", settings.storageSd());
+        }
 
         heading("Appearance");
-        android.widget.RadioGroup theme = new android.widget.RadioGroup(this);
+        RadioGroup theme = new RadioGroup(this);
         String[] themeNames = {"Follow the system", "Light", "Dark"};
         for (int i = 0; i < themeNames.length; i++) {
-            android.widget.RadioButton r = new android.widget.RadioButton(this);
-            r.setId(android.view.View.generateViewId());
+            RadioButton r = new RadioButton(this);
+            r.setId(View.generateViewId());
             r.setText(themeNames[i]);
             r.setTag(i);
             theme.addView(r);
@@ -79,8 +101,8 @@ public class SettingsActivity extends AppCompatActivity {
         lock.setOnCheckedChangeListener((b, on) -> {
             if (on && !App.canLock(this)) {
                 b.setChecked(false);
-                android.widget.Toast.makeText(this, "Set up a screen lock or fingerprint on this phone first",
-                        android.widget.Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Set up a screen lock or fingerprint on this phone first",
+                        Toast.LENGTH_LONG).show();
                 return;
             }
             settings.raw().edit().putBoolean(AppSettings.APP_LOCK, on).apply();
@@ -101,6 +123,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.T_PORT_MAPPING, "Port mapping (UPnP / NAT-PMP)", "Lets other peers connect to you", settings.torrentPortMapping());
         toggle(AppSettings.T_RANDOM_PORT, "Random port each start", "", settings.torrentRandomPort());
         toggle(AppSettings.T_SEQUENTIAL, "Download in order (sequential)", "Lets you play a video while it downloads", settings.torrentSequential());
+        toggle(AppSettings.T_UTP, "µTP (uTP)", "Lighter connections that give way to other traffic", settings.torrentUtp());
+        toggle(AppSettings.T_ANONYMOUS, "Anonymous mode", "Don't tell peers and trackers which app this is", settings.torrentAnonymous());
+        choice(AppSettings.T_ENCRYPTION, "Encryption", new String[] {"Prefer encryption", "Require encryption", "No encryption"}, settings.torrentEncryption());
         toggle(AppSettings.T_KEEP_SEEDING, "Keep sharing after downloading", "Off: pause each torrent when it finishes", settings.torrentKeepSeeding());
         number(AppSettings.T_DOWN_KBPS, "Download limit (KB/s, 0 = none)", settings.torrentDownKbps());
         number(AppSettings.T_UP_KBPS, "Upload limit (KB/s, 0 = none)", settings.torrentUpKbps());
@@ -110,6 +135,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.PAUSE_LOW_BATTERY, "Pause downloads when the battery is low", "", settings.pauseOnLowBattery());
         heading("Browser");
         toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
+        String[] engines = new String[AppSettings.SEARCH_ENGINES.length];
+        for (int i = 0; i < engines.length; i++) engines[i] = AppSettings.SEARCH_ENGINES[i][0];
+        choice(AppSettings.SEARCH_ENGINE, "Search with", engines, settings.searchEngine());
         toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
         heading("Scheduler");
@@ -123,26 +151,26 @@ public class SettingsActivity extends AppCompatActivity {
         rssList.setOrientation(LinearLayout.VERTICAL);
         list.addView(rssList);
         renderFeeds();
-        android.widget.EditText feedUrl = new android.widget.EditText(this);
+        EditText feedUrl = new EditText(this);
         feedUrl.setHint("Feed address (https://…)");
-        feedUrl.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        feedUrl.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         list.addView(feedUrl);
-        android.widget.EditText feedWords = new android.widget.EditText(this);
+        EditText feedWords = new EditText(this);
         feedWords.setHint("Title must contain (words, optional)");
         list.addView(feedWords);
-        android.widget.Button addFeed = new android.widget.Button(this);
+        Button addFeed = new Button(this);
         addFeed.setText("Add feed");
         addFeed.setOnClickListener(v -> {
             String u = feedUrl.getText().toString().trim();
             if (!u.startsWith("http://") && !u.startsWith("https://")) {
-                android.widget.Toast.makeText(this, "The feed address must start with http:// or https://", android.widget.Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "The feed address must start with http:// or https://", Toast.LENGTH_LONG).show();
                 return;
             }
             try {
-                org.json.JSONArray feeds = settings.rssFeeds();
-                feeds.put(new org.json.JSONObject().put("url", u).put("words", feedWords.getText().toString().trim()));
+                JSONArray feeds = settings.rssFeeds();
+                feeds.put(new JSONObject().put("url", u).put("words", feedWords.getText().toString().trim()));
                 settings.raw().edit().putString(AppSettings.RSS_FEEDS, feeds.toString()).apply();
-            } catch (org.json.JSONException ignored) {
+            } catch (JSONException ignored) {
                 return;
             }
             feedUrl.setText("");
@@ -162,9 +190,9 @@ public class SettingsActivity extends AppCompatActivity {
         floating.setOnCheckedChangeListener((b, on) -> {
             if (on && !FloatingBubble.allowed(this)) {
                 b.setChecked(false);
-                android.widget.Toast.makeText(this, "Allow \"Display over other apps\", then turn this on again", android.widget.Toast.LENGTH_LONG).show();
-                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        android.net.Uri.parse("package:" + getPackageName())));
+                Toast.makeText(this, "Allow \"Display over other apps\", then turn this on again", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
                 return;
             }
             settings.raw().edit().putBoolean(AppSettings.FLOATING, on).apply();
@@ -188,7 +216,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void renderFeeds() {
         rssList.removeAllViews();
-        org.json.JSONArray feeds = settings.rssFeeds();
+        JSONArray feeds = settings.rssFeeds();
         if (feeds.length() == 0) {
             TextView none = new TextView(this);
             none.setText("No feeds yet.");
@@ -196,7 +224,7 @@ public class SettingsActivity extends AppCompatActivity {
         }
         for (int i = 0; i < feeds.length(); i++) {
             final int index = i;
-            org.json.JSONObject f = feeds.optJSONObject(i);
+            JSONObject f = feeds.optJSONObject(i);
             if (f == null) continue;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -204,10 +232,10 @@ public class SettingsActivity extends AppCompatActivity {
             String words = f.optString("words");
             t.setText(f.optString("url") + (words.isEmpty() ? "" : "\nwith: " + words));
             t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            android.widget.Button remove = new android.widget.Button(this);
+            Button remove = new Button(this);
             remove.setText("Remove");
             remove.setOnClickListener(v -> {
-                org.json.JSONArray all = settings.rssFeeds();
+                JSONArray all = settings.rssFeeds();
                 all.remove(index);
                 settings.raw().edit().putString(AppSettings.RSS_FEEDS, all.toString()).apply();
                 renderFeeds();
@@ -218,15 +246,31 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    /** One option out of several (radio buttons), stored as its index. */
+    private void choice(String key, String title, String[] options, int selected) {
+        label(title);
+        RadioGroup g = new RadioGroup(this);
+        for (int i = 0; i < options.length; i++) {
+            RadioButton b = new RadioButton(this);
+            b.setId(View.generateViewId());
+            b.setText(options[i]);
+            b.setTag(i);
+            g.addView(b);
+            if (i == selected) b.setChecked(true);
+        }
+        g.setOnCheckedChangeListener((group, id) -> settings.raw().edit().putInt(key, (int) group.findViewById(id).getTag()).apply());
+        list.addView(g);
+    }
+
     private void text(String key, String title, String value) {
         label(title);
-        android.widget.EditText e = new android.widget.EditText(this);
+        EditText e = new EditText(this);
         e.setText(value);
         e.setSingleLine(true);
-        e.addTextChangedListener(new android.text.TextWatcher() {
+        e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable s) {
+            @Override public void afterTextChanged(Editable s) {
                 settings.raw().edit().putString(key, s.toString().trim()).apply();
             }
         });
@@ -238,7 +282,7 @@ public class SettingsActivity extends AppCompatActivity {
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setPadding(0, dp(18), 0, dp(6));
-        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
         list.addView(t);
     }
 
@@ -260,13 +304,13 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void number(String key, String title, int value) {
         label(title);
-        android.widget.EditText e = new android.widget.EditText(this);
-        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setText(String.valueOf(value));
-        e.addTextChangedListener(new android.text.TextWatcher() {
+        e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable s) {
+            @Override public void afterTextChanged(Editable s) {
                 try {
                     settings.raw().edit().putInt(key, Integer.parseInt(s.toString().trim())).apply();
                 } catch (NumberFormatException ignored) {

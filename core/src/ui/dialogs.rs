@@ -13,7 +13,7 @@ use crate::ui::view::{flat_button, icon, input_style, panel, primary_button, sec
 use iced::widget::text::Wrapping;
 use iced::widget::{
     button, checkbox, column, container, horizontal_rule, horizontal_space, pick_list, row, scrollable, text,
-    text_editor, text_input,
+    text_editor, text_input, vertical_rule,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length};
 #[allow(unused_imports)]
@@ -38,6 +38,7 @@ impl IcedApp {
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
             Dialog::Search => self.dialog_search(),
             Dialog::Grabber => self.dialog_grabber(),
+            Dialog::Category(ids) => self.dialog_category(ids),
         }
     }
 
@@ -300,8 +301,9 @@ impl IcedApp {
         let p = self.palette;
         let o = &self.options;
         let tab = |label: &'static str, t: OptionsTab| {
-            button(text(label).size(11.5))
-                .padding([4, 14])
+            button(text(label).size(12))
+                .width(Length::Fill)
+                .padding([6, 12])
                 .on_press(Message::SetOptionsTab(t))
                 .style(flat_button(p, self.options_tab == t))
         };
@@ -477,8 +479,10 @@ impl IcedApp {
             .into(),
         };
 
+        // Tabs as a list on the left: all of them stay readable however many there are.
         let mut body = column![
             row![
+            column![
                 tab("General", OptionsTab::General),
                 tab("Connection", OptionsTab::Connection),
                 tab("Proxy", OptionsTab::Proxy),
@@ -491,15 +495,18 @@ impl IcedApp {
                 tab("Torrent", OptionsTab::Torrent),
                 tab("Appearance", OptionsTab::Appearance)
             ]
-            .spacing(2),
-            horizontal_rule(1),
-            container(scrollable(page)).height(Length::Fixed(340.0)).padding([6, 0]),
+            .spacing(2)
+            .width(Length::Fixed(150.0)),
+            vertical_rule(1),
+            container(scrollable(page)).height(Length::Fixed(440.0)).width(Length::Fill).padding([6, 4]),
+            ]
+            .spacing(10),
         ]
         .spacing(6);
         if let Some(err) = &o.error {
             body = body.push(text(err).size(11.5).color(p.danger));
         }
-        self.dialog_frame("Options".into(), 600.0, body.into(), self.footer("Save", Some(Message::SaveOptions), false))
+        self.dialog_frame("Options".into(), 820.0, body.into(), self.footer("Save", Some(Message::SaveOptions), false))
     }
 
     fn options_proxy_page(&self) -> Element<'_, Message> {
@@ -1188,6 +1195,54 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
+    }
+
+    fn dialog_category(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {
+        let p = self.palette;
+        let cats = self.queue_manager.torrent_settings().categories;
+        let current = ids.first().and_then(|id| self.queue_manager.category_of(*id));
+        let mut list = column![
+            button(text("No category").size(12)).width(Length::Fill).padding([4, 10]).on_press(Message::SetCategory(None)).style(flat_button(p, current.is_none())),
+        ]
+        .spacing(2);
+        for c in &cats {
+            let on = current.as_deref() == Some(c.name.as_str());
+            list = list.push(
+                row![
+                    button(
+                        column![
+                            text(c.name.clone()).size(12),
+                            text(if c.save_path.is_empty() { "default folder".to_string() } else { c.save_path.clone() }).size(10.5).color(p.muted),
+                        ]
+                        .spacing(1),
+                    )
+                    .width(Length::Fill)
+                    .padding([4, 10])
+                    .on_press(Message::SetCategory(Some(c.name.clone())))
+                    .style(flat_button(p, on)),
+                    button(text("Delete").size(11)).padding([2, 8]).on_press(Message::CatRemove(c.name.clone())).style(secondary_button(p)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let body = column![
+            text(format!("Pick a category for {} item(s). Click one to apply.", ids.len())).size(12).color(p.muted),
+            scrollable(list).height(Length::Fixed(220.0)),
+            checkbox("Move a torrent's files to the category's folder", self.cat_move).on_toggle(Message::CatMove).size(14).text_size(12),
+            horizontal_rule(1),
+            text("New category").size(11.5).color(p.muted),
+            row![
+                text_input("Name, e.g. Linux", &self.cat_name).on_input(Message::CatName).padding([5, 8]).size(12).width(Length::Fixed(160.0)).style(input_style(p)),
+                text_input("Save folder (optional), e.g. D:\\Torrents\\Linux", &self.cat_folder).on_input(Message::CatFolder).padding([5, 8]).size(12).style(input_style(p)),
+                button(text("Add").size(12)).padding([5, 12]).on_press(Message::CatAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(10);
+        let footer = row![horizontal_space(), button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p))];
+        self.dialog_frame_icon("\u{E8B7}", "Category".into(), 560.0, body.into(), footer.into())
     }
 
     fn dialog_grabber(&self) -> Element<'_, Message> {

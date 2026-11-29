@@ -2,6 +2,7 @@ package com.nishanth_kj.internetdownloader;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.annotation.NonNull;
@@ -49,7 +50,7 @@ public class App extends Application {
     }
 
     /** True when this device can show the lock prompt (a screen lock or biometric is set up). */
-    static boolean canLock(android.content.Context context) {
+    static boolean canLock(Context context) {
         return BiometricManager.from(context).canAuthenticate(LOCK_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS;
     }
 

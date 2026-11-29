@@ -3,20 +3,23 @@ package com.nishanth_kj.internetdownloader;
 import android.util.Log;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import org.libtorrent4j.AnnounceEntry;
 import org.libtorrent4j.SessionManager;
 import org.libtorrent4j.SessionParams;
 import org.libtorrent4j.SettingsPack;
 import org.libtorrent4j.Sha1Hash;
+import org.libtorrent4j.swig.settings_pack;
+import org.libtorrent4j.swig.torrent_flags_t;
 import org.libtorrent4j.TorrentFlags;
 import org.libtorrent4j.TorrentHandle;
 import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
-import org.libtorrent4j.swig.settings_pack;
-import org.libtorrent4j.swig.torrent_flags_t;
 
 /**
  * Android BitTorrent engine. Independent from core/; wraps libtorrent4j
@@ -59,7 +62,7 @@ public final class TorrentEngine {
     /** Torrent options from Settings (applied on start and whenever they change). */
     private volatile boolean sequential;
     private volatile boolean keepSeeding = true;
-    private final java.util.Set<Integer> pausedWhenFinished = new java.util.HashSet<>();
+    private final Set<Integer> pausedWhenFinished = new HashSet<>();
     private SettingsPack pending;
 
     private TorrentEngine() {}
@@ -90,10 +93,28 @@ public final class TorrentEngine {
         pack.setInteger(settings_pack.int_types.download_rate_limit.swigValue(), s.torrentDownKbps() * 1024);
         pack.setInteger(settings_pack.int_types.upload_rate_limit.swigValue(), s.torrentUpKbps() * 1024);
         pack.setInteger(settings_pack.int_types.connections_limit.swigValue(), s.torrentMaxConnections());
+        pack.setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), s.torrentUtp());
+        pack.setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), s.torrentUtp());
+        pack.setBoolean(settings_pack.bool_types.anonymous_mode.swigValue(), s.torrentAnonymous());
+        // libtorrent policy: 0 = forced, 1 = enabled, 2 = disabled
+        int policy = s.torrentEncryption() == 1 ? 0 : s.torrentEncryption() == 2 ? 2 : 1;
+        pack.setInteger(settings_pack.int_types.out_enc_policy.swigValue(), policy);
+        pack.setInteger(settings_pack.int_types.in_enc_policy.swigValue(), policy);
         sequential = s.torrentSequential();
         keepSeeding = s.torrentKeepSeeding();
         pending = pack;
         if (started && session.isRunning()) session.applySettings(pack);
+    }
+
+    /** Adds a tracker to a torrent. False if the torrent isn't loaded. */
+    public synchronized boolean addTracker(int id, String url) {
+        Task task = tasks.get(id);
+        if (task == null || task.hash == null) return false;
+        TorrentHandle h = session.find(task.hash);
+        if (h == null || !h.isValid()) return false;
+        h.addTracker(new AnnounceEntry(url.trim()));
+        h.forceReannounce();
+        return true;
     }
 
     public synchronized int add(String source, File saveDir) {

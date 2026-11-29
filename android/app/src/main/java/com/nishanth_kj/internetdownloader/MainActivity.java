@@ -1,49 +1,75 @@
 package com.nishanth_kj.internetdownloader;
 
-import androidx.activity.OnBackPressedCallback;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.view.GravityCompat;
-import androidx.drawerlayout.widget.DrawerLayout;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.core.content.FileProvider;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
+import android.view.inputmethod.EditorInfo;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.inputmethod.EditorInfo;
+import android.view.ViewGroup;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
+import androidx.core.view.GravityCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.textfield.TextInputEditText;
-import org.json.JSONArray;
-import org.json.JSONObject;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URLDecoder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class MainActivity extends AppCompatActivity implements DownloadAdapter.OnDownloadActionListener {
 
@@ -144,6 +170,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             refreshDownloads();
         });
         findViewById(R.id.menuClearCompleted).setOnClickListener(v -> { closeMenu(); clearCompleted(); });
+        findViewById(R.id.menuExportLinks).setOnClickListener(v -> { closeMenu(); exportLinks(); });
         findViewById(R.id.menuAbout).setOnClickListener(v -> { closeMenu(); showAbout(); });
         findViewById(R.id.menuBackup).setOnClickListener(v -> {
             closeMenu();
@@ -247,7 +274,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     /** Media the current page loaded (url -> kind), newest last. Cleared on navigation. */
-    private final java.util.LinkedHashMap<String, String> pageMedia = new java.util.LinkedHashMap<>();
+    private final LinkedHashMap<String, String> pageMedia = new LinkedHashMap<>();
     private String defaultUserAgent;
 
     private void applyBrowserSettings() {
@@ -263,7 +290,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void updateMediaButton() {
-        android.widget.Button b = findViewById(R.id.btnBrowserMedia);
+        Button b = findViewById(R.id.btnBrowserMedia);
         if (b == null) return;
         int n;
         synchronized (pageMedia) {
@@ -275,10 +302,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     /** Lists the media the page loaded; streams need the desktop app for now. */
     private void showPageMedia() {
-        final java.util.List<String> urls = new java.util.ArrayList<>();
-        final java.util.List<String> labels = new java.util.ArrayList<>();
+        final List<String> urls = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
         synchronized (pageMedia) {
-            for (java.util.Map.Entry<String, String> e : pageMedia.entrySet()) {
+            for (Map.Entry<String, String> e : pageMedia.entrySet()) {
                 urls.add(e.getKey());
                 String name = URLUtil.guessFileName(e.getKey(), null, null);
                 labels.add(("stream".equals(e.getValue()) ? "[stream] " : "[" + e.getValue() + "] ") + name);
@@ -309,11 +336,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         w.setWebChromeClient(new WebChromeClient());
         w.setWebViewClient(new WebViewClient() {
             @Override
-            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (blockAdsCached && BrowserGuard.isAd(uri)) {
                     // Empty response instead of the ad/tracker.
-                    return new android.webkit.WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
                 String kind = BrowserGuard.mediaKind(uri, request.getRequestHeaders() == null ? null : request.getRequestHeaders().get("Accept"));
                 if (kind != null && !request.isForMainFrame()) {
@@ -327,7 +354,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             }
 
             @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 synchronized (pageMedia) {
                     pageMedia.clear();
                 }
@@ -360,20 +387,29 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     /** Open browser pages; `webView` is the one on screen. */
-    private final java.util.List<WebView> tabs = new java.util.ArrayList<>();
+    private final List<WebView> tabs = new ArrayList<>();
 
     private void showTabs() {
-        java.util.List<String> labels = new java.util.ArrayList<>();
+        List<String> labels = new ArrayList<>();
         for (WebView t : tabs) {
             String title = t.getTitle();
             String url = t.getUrl();
             labels.add((t == webView ? "● " : "") + (title != null && !title.isEmpty() ? title : url != null ? url : "New tab"));
         }
         labels.add("+ New tab");
+        labels.add("+ New private tab");
+        labels.add("★ Bookmark this page");
+        labels.add("Bookmarks…");
+        labels.add("Add this page to the home screen");
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Tabs (" + tabs.size() + ")")
                 .setItems(labels.toArray(new String[0]), (dlg, which) -> {
-                    if (which == tabs.size()) newTab();
+                    int extra = which - tabs.size();
+                    if (extra == 0) newTab(false);
+                    else if (extra == 1) newTab(true);
+                    else if (extra == 2) addBookmark();
+                    else if (extra == 3) showBookmarks();
+                    else if (extra == 4) addHomeShortcut();
                     else switchTab(tabs.get(which));
                 })
                 .setNeutralButton("Close this tab", (dlg, w) -> closeTab(webView))
@@ -381,9 +417,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .show();
     }
 
-    private void newTab() {
+    /** Private tabs keep no cache, form data or history and are wiped when closed. */
+    private final Set<WebView> privateTabs = new HashSet<>();
+
+    private void newTab(boolean isPrivate) {
         WebView w = new WebView(this);
         setupWebView(w);
+        if (isPrivate) {
+            privateTabs.add(w);
+            w.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+            w.getSettings().setSaveFormData(false);
+            Toast.makeText(this, "Private tab: nothing is cached or kept after it closes (cookies are shared with other tabs)", Toast.LENGTH_LONG).show();
+        }
         w.getSettings().setUserAgentString(webView.getSettings().getUserAgentString());
         tabs.add(w);
         switchTab(w);
@@ -393,8 +438,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void switchTab(WebView w) {
         if (w == webView) return;
-        android.view.ViewGroup pane = (android.view.ViewGroup) webView.getParent();
-        android.view.ViewGroup.LayoutParams lp = webView.getLayoutParams();
+        ViewGroup pane = (ViewGroup) webView.getParent();
+        ViewGroup.LayoutParams lp = webView.getLayoutParams();
         pane.removeView(webView);
         pane.addView(w, lp);
         webView = w;
@@ -415,12 +460,125 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         int i = tabs.indexOf(w);
         tabs.remove(w);
         switchTab(tabs.get(Math.max(0, i - 1)));
+        if (privateTabs.remove(w)) {
+            w.clearHistory();
+            w.clearCache(true);
+            w.clearFormData();
+        }
         w.destroy();
         updateTabsButton();
     }
 
+    private void addBookmark() {
+        String url = webView.getUrl();
+        if (url == null || !url.startsWith("http")) return;
+        try {
+            AppSettings s = new AppSettings(this);
+            JSONArray all = s.bookmarks();
+            String title = webView.getTitle();
+            all.put(new JSONObject().put("title", title == null || title.isEmpty() ? url : title).put("url", url));
+            s.raw().edit().putString(AppSettings.BOOKMARKS, all.toString()).apply();
+            Toast.makeText(this, "Bookmarked", Toast.LENGTH_SHORT).show();
+        } catch (JSONException ignored) {
+            // nothing saved
+        }
+    }
+
+    private void showBookmarks() {
+        AppSettings s = new AppSettings(this);
+        JSONArray all = s.bookmarks();
+        if (all.length() == 0) {
+            Toast.makeText(this, "No bookmarks yet (Tabs › Bookmark this page)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] titles = new String[all.length()];
+        for (int i = 0; i < all.length(); i++) titles[i] = all.optJSONObject(i).optString("title");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Bookmarks")
+                .setItems(titles, (dlg, which) -> webView.loadUrl(all.optJSONObject(which).optString("url")))
+                .setNeutralButton("Delete…", (dlg, w) -> new MaterialAlertDialogBuilder(this)
+                        .setTitle("Delete a bookmark")
+                        .setItems(titles, (d2, which) -> {
+                            all.remove(which);
+                            s.raw().edit().putString(AppSettings.BOOKMARKS, all.toString()).apply();
+                        })
+                        .show())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** Pins the current page to the launcher; it opens in the built-in browser. */
+    private void addHomeShortcut() {
+        String url = webView.getUrl();
+        if (url == null || !url.startsWith("http")) return;
+        if (Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(this, "Home screen shortcuts need Android 8 or newer", Toast.LENGTH_LONG).show();
+            return;
+        }
+        ShortcutManager sm = getSystemService(ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "Your launcher doesn't accept shortcuts", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent open = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("open_url", url);
+        String title = webView.getTitle() == null || webView.getTitle().isEmpty() ? url : webView.getTitle();
+        ShortcutInfo info = new ShortcutInfo.Builder(this, "page-" + url.hashCode())
+                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
+                .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setIntent(open)
+                .build();
+        sm.requestPinShortcut(info, null);
+    }
+
+    /** Shares every download address in the list as text. */
+    private void exportLinks() {
+        StringBuilder sb = new StringBuilder();
+        for (DownloadStore.Record rec : store.loadAll()) sb.append(rec.url).append('\n');
+        if (sb.length() == 0) {
+            Toast.makeText(this, "The list is empty", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, sb.toString());
+        startActivity(Intent.createChooser(send, "Export download links"));
+    }
+
+    /** Unpacks a .zip next to it, into a folder with the same name (paths outside it are skipped). */
+    private void extractZip(File zip) {
+        Toast.makeText(this, "Extracting " + zip.getName() + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            File dir = new File(zip.getParentFile(), zip.getName().replaceFirst("(?i)\\.zip$", ""));
+            int count = 0;
+            String error = null;
+            try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
+                String root = dir.getCanonicalPath() + File.separator;
+                ZipEntry e;
+                byte[] buf = new byte[256 * 1024];
+                while ((e = in.getNextEntry()) != null) {
+                    File out = new File(dir, e.getName());
+                    if (!out.getCanonicalPath().startsWith(root)) continue; // "zip slip"
+                    if (e.isDirectory()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        out.mkdirs();
+                        continue;
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    out.getParentFile().mkdirs();
+                    try (OutputStream os = new FileOutputStream(out)) {
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    count++;
+                }
+            } catch (Exception ex) {
+                error = ex.getMessage();
+            }
+            final String msg = error == null ? "Extracted " + count + " file(s) to " + dir.getName() : "Couldn't extract: " + error;
+            runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+        }, "unzip").start();
+    }
+
     private void updateTabsButton() {
-        android.widget.Button b = findViewById(R.id.btnBrowserTabs);
+        Button b = findViewById(R.id.btnBrowserTabs);
         if (b != null) b.setText(String.valueOf(tabs.size()));
     }
 
@@ -443,6 +601,12 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
         if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:")) {
+            if (url.contains(" ") || !url.contains(".")) {
+                // Not an address: search for it.
+                String prefix = AppSettings.SEARCH_ENGINES[new AppSettings(this).searchEngine()][1];
+                webView.loadUrl(prefix + Uri.encode(url));
+                return;
+            }
             url = "https://" + url;
         }
         if (shouldGrabUrl(url) && (url.toLowerCase(Locale.US).startsWith("magnet:") || looksLikeDirectFile(url))) {
@@ -474,6 +638,13 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     // prompting the user for a save path.
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        String pinned = intent.getStringExtra("open_url");
+        if (pinned != null && pinned.startsWith("http")) {
+            // A page pinned to the home screen.
+            showBrowserTab();
+            webView.loadUrl(pinned);
+            return;
+        }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             String shared = firstLink(intent.getStringExtra(Intent.EXTRA_TEXT));
             if (shared == null) {
@@ -496,7 +667,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         if (scheme != null && scheme.equalsIgnoreCase("idr")) {
             String encoded = url.length() > 6 ? url.substring(6) : "";
             try {
-                url = java.net.URLDecoder.decode(encoded, "UTF-8");
+                url = URLDecoder.decode(encoded, "UTF-8");
             } catch (Exception e) {
                 url = encoded;
             }
@@ -512,7 +683,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void startDownloadFromUrl(String url, int threads) {
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         if (destFolder == null) return;
         AppSettings settings = new AppSettings(this);
         if (settings.wifiOnly() && AppSettings.onMobileData(this)) {
@@ -597,8 +768,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     /** First http(s) or magnet link in a piece of text, or null. */
     static String firstLink(String text) {
         if (text == null) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("(https?://\\S+|magnet:\\?\\S+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+        Matcher m = Pattern
+                .compile("(https?://\\S+|magnet:\\?\\S+)", Pattern.CASE_INSENSITIVE)
                 .matcher(text);
         return m.find() ? m.group(1).replaceAll("[)\\].,;!?\"']+$", "") : null;
     }
@@ -725,7 +896,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     String url = etUrl.getText() != null ? etUrl.getText().toString().trim() : "";
                     if (!url.isEmpty()) {
                         int threads = (int) sliderThreads.getValue();
-                        File destFolder = getExternalFilesDir(null);
+                        File destFolder = AppSettings.downloadDir(this);
                         String destPath = new File(destFolder, "download_" + System.currentTimeMillis()).getAbsolutePath();
                         startDownloadFromUrl(url, threads);
                     }
@@ -794,7 +965,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void openDownloadsFolder() {
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         if (destFolder == null) return;
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(Uri.parse(destFolder.getAbsolutePath()), "resource/folder");
@@ -926,7 +1097,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         try {
             JSONObject root = new JSONObject();
             JSONObject prefs = new JSONObject();
-            for (java.util.Map.Entry<String, ?> e : new AppSettings(this).raw().getAll().entrySet()) {
+            for (Map.Entry<String, ?> e : new AppSettings(this).raw().getAll().entrySet()) {
                 prefs.put(e.getKey(), e.getValue());
             }
             root.put("settings", prefs);
@@ -941,7 +1112,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             }
             root.put("downloads", list);
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                if (os == null) throw new java.io.IOException("can't write there");
+                if (os == null) throw new IOException("can't write there");
                 os.write(root.toString(2).getBytes("UTF-8"));
             }
             Toast.makeText(this, "Backup saved (" + list.length() + " downloads)", Toast.LENGTH_SHORT).show();
@@ -954,16 +1125,16 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private void readBackup(Uri uri) {
         if (uri == null) return;
         try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new java.io.IOException("can't read that file");
-            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            if (in == null) throw new IOException("can't read that file");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
             byte[] b = new byte[8192];
             int n;
             while ((n = in.read(b)) > 0) buf.write(b, 0, n);
             JSONObject root = new JSONObject(buf.toString("UTF-8"));
-            android.content.SharedPreferences.Editor ed = new AppSettings(this).raw().edit();
+            SharedPreferences.Editor ed = new AppSettings(this).raw().edit();
             JSONObject prefs = root.optJSONObject("settings");
             if (prefs != null) {
-                java.util.Iterator<String> keys = prefs.keys();
+                Iterator<String> keys = prefs.keys();
                 while (keys.hasNext()) {
                     String k = keys.next();
                     Object v = prefs.get(k);
@@ -974,7 +1145,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 }
                 ed.apply();
             }
-            java.util.Set<String> known = new java.util.HashSet<>();
+            Set<String> known = new HashSet<>();
             for (DownloadStore.Record r : store.loadAll()) known.add(r.url);
             JSONArray list = root.optJSONArray("downloads");
             int added = 0;
@@ -995,7 +1166,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void restorePersistedDownloads() {
         restoring = true;
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         for (DownloadStore.Record record : store.loadAll()) {
             if (record.torrent) {
                 File save = record.destination != null ? new File(record.destination) : destFolder;
@@ -1036,19 +1207,32 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     @Override
     public void onOpen(DownloadItem item) {
         File f = new File(item.destination);
-        if (item.isTorrent || !f.isFile()) {
+        if (item.isTorrent) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(item.filename)
+                    .setItems(new String[] {"Open folder", "Add a tracker…"}, (d, which) -> {
+                        if (which == 0) openFile(item);
+                        else askTracker(item.id);
+                    })
+                    .show();
+            return;
+        }
+        if (!f.isFile()) {
             openFile(item);
             return;
         }
-        java.util.List<String> options = new java.util.ArrayList<>(java.util.Arrays.asList("Open", "Verify checksum…"));
+        List<String> options = new ArrayList<>(Arrays.asList("Open", "Verify checksum…"));
         if (FileTools.canMoveToDownloads()) options.add("Move to Download/" + FileTools.PUBLIC_FOLDER);
+        final boolean zip = f.getName().toLowerCase(Locale.US).endsWith(".zip");
+        if (zip) options.add("Extract here");
         new MaterialAlertDialogBuilder(this)
                 .setTitle(item.filename)
                 .setItems(options.toArray(new String[0]), (d, which) -> {
                     if (which == 0) openFile(item);
                     else if (which == 1) askChecksum(f);
+                    else if (zip && which == options.size() - 1) extractZip(f);
                     else new Thread(() -> {
-                        android.net.Uri moved = FileTools.moveToDownloads(this, f);
+                        Uri moved = FileTools.moveToDownloads(this, f);
                         runOnUiThread(() -> Toast.makeText(this, moved != null
                                 ? "Moved to Download/" + FileTools.PUBLIC_FOLDER : "Couldn't move the file", Toast.LENGTH_LONG).show());
                     }, "move").start();
@@ -1056,9 +1240,25 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .show();
     }
 
+    private void askTracker(int id) {
+        EditText input = new EditText(this);
+        input.setHint("udp://tracker.example.org:1337/announce");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Add a tracker")
+                .setView(input)
+                .setPositiveButton("Add", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    boolean ok = (url.startsWith("udp://") || url.startsWith("http://") || url.startsWith("https://"))
+                            && TorrentEngine.get().addTracker(id, url);
+                    Toast.makeText(this, ok ? "Tracker added" : "Couldn't add it (needs udp://, http:// or https://)", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     /** Settings-free checksum check: paste the published MD5, SHA-1 or SHA-256. */
     private void askChecksum(File f) {
-        android.widget.EditText input = new android.widget.EditText(this);
+        EditText input = new EditText(this);
         input.setHint("Paste the MD5, SHA-1 or SHA-256 (or leave empty to see SHA-256)");
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Verify " + f.getName())
@@ -1095,7 +1295,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private void openFile(DownloadItem item) {
         try {
             File file = new File(item.destination);
-            android.net.Uri moved = FileTools.movedUri(this, item.destination);
+            Uri moved = FileTools.movedUri(this, item.destination);
             if (!file.exists() && moved != null) {
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(moved, "*/*");
