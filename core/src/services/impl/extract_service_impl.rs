@@ -1,0 +1,199 @@
+use crate::config::ExtractionSettings;
+use crate::services::ExtractServiceTrait;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tracing::{info, warn};
+
+pub struct ExtractServiceImpl;
+
+fn lower_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// "a.part01.rar" -> ("a", 1); None if it isn't a .partN.rar name.
+fn rar_part(name: &str) -> Option<(String, u32)> {
+    let stem = name.strip_suffix(".rar")?;
+    let (base, part) = stem.rsplit_once(".part")?;
+    part.parse().ok().map(|n| (base.to_string(), n))
+}
+
+impl ExtractServiceTrait for ExtractServiceImpl {
+    fn is_archive_start(&self, path: &Path) -> bool {
+        let n = lower_name(path);
+        if let Some((_, part)) = rar_part(&n) {
+            return part == 1;
+        }
+        if let Some((_, num)) = n.rsplit_once('.') {
+            if num.len() == 3 && num.chars().all(|c| c.is_ascii_digit()) {
+                return num == "001"; // a.7z.001 / a.zip.001
+            }
+        }
+        [".zip", ".rar", ".7z", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2"].iter().any(|e| n.ends_with(e))
+    }
+
+    fn archive_parts(&self, first: &Path) -> Vec<PathBuf> {
+        let n = lower_name(first);
+        let Some(dir) = first.parent() else { return vec![first.to_path_buf()] };
+        let prefix = if let Some((base, _)) = rar_part(&n) {
+            Some(format!("{}.part", base))
+        } else if n.ends_with(".001") {
+            Some(n.trim_end_matches(".001").to_string() + ".")
+        } else if n.ends_with(".rar") {
+            Some(n.trim_end_matches(".rar").to_string() + ".r") // old style: a.rar, a.r00, a.r01
+        } else {
+            None
+        };
+        let mut parts = vec![first.to_path_buf()];
+        if let (Some(prefix), Ok(entries)) = (prefix, std::fs::read_dir(dir)) {
+            for e in entries.flatten() {
+                let p = e.path();
+                let name = lower_name(&p);
+                if p != first && name.starts_with(&prefix) && p.is_file() {
+                    parts.push(p);
+                }
+            }
+        }
+        parts.sort();
+        parts
+    }
+}
+
+impl ExtractServiceImpl {
+    /// 7-Zip's command-line program: the configured path, the usual install folders, or PATH.
+    pub fn seven_zip(settings: &ExtractionSettings) -> Option<PathBuf> {
+        if !settings.seven_zip_path.trim().is_empty() {
+            let p = PathBuf::from(settings.seven_zip_path.trim());
+            return p.is_file().then_some(p);
+        }
+        let candidates = [
+            "C:\\Program Files\\7-Zip\\7z.exe",
+            "C:\\Program Files (x86)\\7-Zip\\7z.exe",
+            "/usr/bin/7z",
+            "/usr/bin/7zz",
+            "/usr/local/bin/7z",
+            "/opt/homebrew/bin/7z",
+            "/opt/homebrew/bin/7zz",
+        ];
+        candidates.iter().map(PathBuf::from).find(|p| p.is_file()).or_else(|| {
+            ["7z", "7zz"].iter().find_map(|name| {
+                Command::new(name).arg("i").output().ok().filter(|o| o.status.success()).map(|_| PathBuf::from(name))
+            })
+        })
+    }
+
+    /// Extracts `archive` into a folder named after it (or next to it), trying no password
+    /// and then each saved one. Deletes the archive and its parts afterwards when asked.
+    /// Runs the external tool, so call it off the UI thread.
+    pub fn extract(&self, archive: &Path, settings: &ExtractionSettings) -> Result<PathBuf, String> {
+        let dir = archive.parent().ok_or("no folder")?.to_path_buf();
+        let stem = crate::services::LinkGrabberServiceTrait::package_name(
+            &crate::services::LinkGrabberServiceImpl,
+            &archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        );
+        let target = if settings.into_subfolder { dir.join(&stem) } else { dir.clone() };
+        let _ = std::fs::create_dir_all(&target);
+        let quiet = |cmd: &mut Command| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            let _ = cmd;
+        };
+        let ok = if let Some(seven) = Self::seven_zip(settings) {
+            let mut passwords: Vec<String> = vec![String::new()];
+            passwords.extend(settings.passwords.iter().filter(|p| !p.is_empty()).cloned());
+            passwords.into_iter().any(|pw| {
+                let mut cmd = Command::new(&seven);
+                // -p with an empty value stops 7-Zip from asking for a password.
+                cmd.arg("x").arg("-y").arg(format!("-p{}", pw)).arg(format!("-o{}", target.display())).arg(archive);
+                quiet(&mut cmd);
+                cmd.output().map(|o| o.status.success()).unwrap_or(false)
+            })
+        } else if lower_name(archive).ends_with(".zip") {
+            // No 7-Zip: plain .zip files with the system's own tools.
+            let mut cmd = if cfg!(windows) {
+                let mut c = Command::new("powershell");
+                c.args(["-NoProfile", "-Command", "Expand-Archive", "-Force", "-LiteralPath"]).arg(archive).arg("-DestinationPath").arg(&target);
+                c
+            } else {
+                let mut c = Command::new("unzip");
+                c.arg("-o").arg(archive).arg("-d").arg(&target);
+                c
+            };
+            quiet(&mut cmd);
+            cmd.output().map(|o| o.status.success()).unwrap_or(false)
+        } else {
+            return Err("7-Zip isn't installed (needed for .rar and .7z); set its path in Options › Link grabber".into());
+        };
+        if !ok {
+            return Err("extraction failed (wrong password or damaged archive)".into());
+        }
+        info!("Extracted {} into {}", archive.display(), target.display());
+        if settings.delete_after {
+            for part in self.archive_parts(archive) {
+                if let Err(e) = std::fs::remove_file(&part) {
+                    warn!("Couldn't delete {}: {}", part.display(), e);
+                }
+            }
+        }
+        Ok(target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_archive_starts_and_parts() {
+        let x = ExtractServiceImpl;
+        assert!(x.is_archive_start(Path::new("a.zip")));
+        assert!(x.is_archive_start(Path::new("a.part1.rar")));
+        assert!(x.is_archive_start(Path::new("a.part01.rar")));
+        assert!(!x.is_archive_start(Path::new("a.part2.rar")));
+        assert!(x.is_archive_start(Path::new("a.7z.001")));
+        assert!(!x.is_archive_start(Path::new("a.7z.002")));
+        assert!(x.is_archive_start(Path::new("a.tar.gz")));
+        assert!(!x.is_archive_start(Path::new("a.mp4")));
+
+        let dir = std::env::temp_dir().join(format!("idr_parts_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        for f in ["m.part1.rar", "m.part2.rar", "m.part3.rar", "other.rar"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let parts = x.archive_parts(&dir.join("m.part1.rar"));
+        assert_eq!(parts.len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_a_zip() {
+        // Builds a small zip with the system tools when they exist, then extracts it.
+        let dir = std::env::temp_dir().join(format!("idr_zip_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src").join("hello.txt"), b"hello").unwrap();
+        let zip = dir.join("pack.zip");
+        let made = if cfg!(windows) {
+            Command::new("powershell")
+                .args(["-NoProfile", "-Command", "Compress-Archive", "-LiteralPath"])
+                .arg(dir.join("src").join("hello.txt"))
+                .arg("-DestinationPath")
+                .arg(&zip)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        } else {
+            Command::new("zip").arg("-j").arg(&zip).arg(dir.join("src").join("hello.txt")).status().map(|s| s.success()).unwrap_or(false)
+        };
+        if !made {
+            return; // no zip tool on this machine
+        }
+        let settings = ExtractionSettings { enabled: true, delete_after: true, into_subfolder: true, ..ExtractionSettings::default() };
+        let out = ExtractServiceImpl.extract(&zip, &settings).expect("extracts");
+        assert_eq!(std::fs::read(out.join("hello.txt")).unwrap(), b"hello");
+        assert!(!zip.exists(), "archive deleted after extraction");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

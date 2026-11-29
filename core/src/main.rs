@@ -105,6 +105,12 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    // 8a. Click'n'Load listener (Options › Link grabber)
+    if idm_lib::config::Config::load().get().click_n_load {
+        use idm_lib::services::{ClickNLoadServiceImpl, ClickNLoadServiceTrait};
+        ClickNLoadServiceImpl::global().set_enabled(true);
+    }
+
     // 8b. Launch Native Iced Desktop UI
     info!("Launching Iced Native GUI");
     let qm_ui = Arc::clone(&queue_manager);

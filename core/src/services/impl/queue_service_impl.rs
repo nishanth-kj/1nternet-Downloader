@@ -503,9 +503,9 @@ impl QueueServiceImpl {
                 let mut snap = snap;
                 if snap.status == DownloadStatus::Completed && !finished {
                     finished = true;
-                    let (automation, av) = {
+                    let (automation, av, extraction) = {
                         let s = settings.read();
-                        (s.automation.clone(), s.antivirus.clone())
+                        (s.automation.clone(), s.antivirus.clone(), s.extraction.clone())
                     };
                     if let Some(moved) = move_finished(&task, &automation.move_finished_to).await {
                         if let Ok(mut c) = conn.lock() {
@@ -545,6 +545,17 @@ impl QueueServiceImpl {
                     if av.enabled && !av.program.trim().is_empty() {
                         scan_file(&av, &snap.destination);
                     }
+                    // Unpack archives (first part of multi-part ones, once all parts are there).
+                    let path = std::path::PathBuf::from(&snap.destination);
+                    if extraction.enabled && crate::services::ExtractServiceTrait::is_archive_start(&crate::services::ExtractServiceImpl, &path) {
+                        let ex = extraction.clone();
+                        let r = tokio::task::spawn_blocking(move || crate::services::ExtractServiceImpl.extract(&path, &ex)).await;
+                        match r {
+                            Ok(Ok(dir)) => info!("Download #{}: extracted into {}", snap.id, dir.display()),
+                            Ok(Err(e)) => tracing::warn!("Download #{}: not extracted: {}", snap.id, e),
+                            Err(_) => {}
+                        }
+                    }
                     run_on_finish(&automation, &snap.destination, &snap.filename, &snap.url);
                     crate::services::StatsServiceTrait::record_completed(crate::services::StatsServiceImpl::global());
                 }
@@ -572,7 +583,26 @@ impl QueueServiceImpl {
         let store = crate::config::Config::app_data_dir().join("torrents").join("watched");
         for e in entries.flatten() {
             let p = e.path();
-            if !p.is_file() || p.extension().and_then(|x| x.to_str()).map(|x| x.eq_ignore_ascii_case("torrent")) != Some(true) {
+            let ext = p.extension().and_then(|x| x.to_str()).map(|x| x.to_ascii_lowercase()).unwrap_or_default();
+            if p.is_file() && ext == "crawljob" {
+                // Link list (.crawljob): add every link it names, then mark it done.
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                let links = crate::services::LinkGrabberServiceTrait::parse_container(&crate::services::LinkGrabberServiceImpl, &text);
+                let mut done = p.clone().into_os_string();
+                done.push(".added");
+                let _ = std::fs::rename(&p, &done);
+                info!("Watched folder: {} link(s) from {}", links.len(), p.display());
+                let qm = Arc::clone(self);
+                crate::services::spawn(async move {
+                    for link in links {
+                        if let Err(e) = qm.add_download(&link, None, true).await {
+                            tracing::warn!("Watched folder: couldn't add {}: {}", link, e);
+                        }
+                    }
+                });
+                continue;
+            }
+            if !p.is_file() || ext != "torrent" {
                 continue;
             }
             let _ = std::fs::create_dir_all(&store);

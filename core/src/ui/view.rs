@@ -2,7 +2,7 @@
 
 use crate::model::DownloadStatus;
 use crate::services::DownloadSnapshot;
-use crate::ui::app::{search_input_id, DetailsTab, Dialog, Filter, IcedApp, MenuKind, Message};
+use crate::ui::app::{MainTab, search_input_id, DetailsTab, Dialog, Filter, IcedApp, MenuKind, Message};
 use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::prefs::Column;
 use crate::ui::theme::Palette;
@@ -162,9 +162,16 @@ impl IcedApp {
         if self.prefs.show_categories {
             body = body.push(self.view_sidebar()).push(vertical_rule(1));
         }
-        let mut main_col = column![self.view_list()].height(Length::Fill);
-        if self.prefs.show_details {
-            main_col = main_col.push(horizontal_rule(1)).push(self.view_details());
+        let mut main_col = column![self.view_main_tabs()].height(Length::Fill);
+        match self.main_tab {
+            MainTab::Downloads => {
+                main_col = main_col.push(self.view_list());
+                if self.prefs.show_details {
+                    main_col = main_col.push(horizontal_rule(1)).push(self.view_details());
+                }
+            }
+            MainTab::LinkGrabber => main_col = main_col.push(self.link_grabber_panel()),
+            MainTab::Search => main_col = main_col.push(self.search_panel()),
         }
         body = body.push(main_col);
 
@@ -558,6 +565,39 @@ impl IcedApp {
             .into()
     }
 
+    /// Downloads | Link Grabber | Search, above the main area.
+    fn view_main_tabs(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let tab = |glyph: &'static str, label: String, t: MainTab| {
+            let active = self.main_tab == t;
+            button(row![icon(glyph, 13.0, if active { p.accent } else { p.muted }), text(label).size(12.5)].spacing(7).align_y(Alignment::Center))
+                .padding([6, 16])
+                .on_press(Message::SetMainTab(t))
+                .style(move |_t: &iced::Theme, status| {
+                    let hover = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+                    iced::widget::button::Style {
+                        background: Some(iced::Background::Color(if active { p.panel } else if hover { p.hover } else { p.toolbar })),
+                        text_color: if active { p.text } else { p.muted },
+                        border: iced::Border { color: if active { p.accent } else { p.border }, width: if active { 1.0 } else { 0.0 }, radius: 4.0.into() },
+                        ..Default::default()
+                    }
+                })
+        };
+        let waiting = self.link_grabber.rows.len();
+        container(
+            row![
+                tab("\u{E896}", format!("Downloads ({})", self.downloads.len()), MainTab::Downloads),
+                tab("\u{E71B}", if waiting > 0 { format!("Link Grabber ({})", waiting) } else { "Link Grabber".into() }, MainTab::LinkGrabber),
+                tab("\u{E721}", "Search".into(), MainTab::Search),
+            ]
+            .spacing(4),
+        )
+        .padding([5, 8])
+        .width(Length::Fill)
+        .style(panel(p, p.toolbar))
+        .into()
+    }
+
     fn view_details(&self) -> Element<'_, Message> {
         let p = self.palette;
         let selected = self.selected_snaps();
@@ -895,6 +935,7 @@ impl IcedApp {
                 item("Add new download…", "Ctrl+N", Some(Message::OpenAddDialog)),
                 item("Add batch download…", "Ctrl+B", Some(Message::OpenBatchDialog)),
                 item("Add links from clipboard", "", Some(Message::BatchFromClipboard)),
+                item("Link grabber…", "Ctrl+L", Some(Message::OpenLinkGrabber)),
                 item("Site grabber…", "", Some(Message::OpenGrabber)),
                 Separator,
                 item("Exit", "", Some(Message::Exit)),
@@ -927,6 +968,7 @@ impl IcedApp {
                 let mut v = vec![
                 item("Resume all", "", Some(Message::ResumeAll)),
                 item("Pause all", "", Some(Message::PauseAll)),
+                item("Reconnect now (new IP)", "", Some(Message::ReconnectNow)),
                 Separator,
                 Heading("Speed mode".into()),
                 ];

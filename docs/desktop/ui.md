@@ -183,3 +183,24 @@ items that appear after it was added. Handled item ids are kept in `rss_seen.jso
 - Sidebar filters like a torrent client: Seeding (finished torrents), Active (moving data),
   Inactive (unfinished, not moving).
 - Options › Torrent › Anonymous mode hides the client name and version from peers and trackers.
+
+## Main tabs: Downloads, Link Grabber, Search
+
+Tabs above the main area switch between the download list, the Link Grabber and torrent
+search (the last two used to be separate windows).
+
+- **Link Grabber** (Tasks › Link grabber, Ctrl+L): paste links (numbered ranges are expanded) or
+  Import a `.crawljob` / link list; Check links probes each one (name, size, online / offline, 8
+  at a time) and groups them into packages (`Movie.part1.rar` and `part2` → `Movie`). Start
+  or Add (later) puts the ticked files into `<Save to>\<package>` and tags them with the package.
+- **Rules** (Options › Link grabber, saved right away): packagizer rules (`*.iso` → a folder), link
+  filter patterns (left out), archive extraction, Click'n'Load, keep awake, reconnect command.
+- **Extraction**: after a download, the first file of an archive (zip, rar, 7z, tar, multi-part)
+  is extracted with 7-Zip (found automatically or set in Options), trying no password and then the
+  saved ones; without 7-Zip only .zip works. Optionally into a folder and deleting all parts.
+- **Click'n'Load**: listens on 127.0.0.1:9666 (`/jdcheck.js`, `/flash/add`, `/flash/addcrypted2` with
+  AES-128-CBC, key from the page's `jk` function). Links go to the Link Grabber for the user to confirm.
+- **Watched folder** (Options › Torrent) also takes `.crawljob` link lists.
+- **Keep awake**: while something downloads, Windows is asked not to sleep
+  (`SetThreadExecutionState`).
+- **Reconnect now** (Downloads menu) runs the configured command (for a new IP from the router).
