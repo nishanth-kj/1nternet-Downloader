@@ -131,3 +131,13 @@ appear in the list (ids above 200000) and in the notification.
   or the sequence number). Other encryption (DRM) is still refused.
 - Tapping a finished .zip offers Extract here (paths that would leave the folder are skipped).
 - Menu › Export download links shares every address in the list as text.
+
+## Comments, order, newer version, battery
+
+- Row menu: **Comment…** (saved in the app's `downloads.db`, `comment` column; the search box
+  matches it), **Move up / Move down** (saved order, `position` column; applies to the default
+  sort), **Check for a newer version** (HEAD request; compares size and date with the file).
+- Main menu: **Remove finished whose files are gone**.
+- Settings › **Don't start below battery**: while not charging, no new downloads start under
+  that percentage (the existing low-battery pause still works).
+- `downloads.db` is version 3; the upgrade adds the two columns.

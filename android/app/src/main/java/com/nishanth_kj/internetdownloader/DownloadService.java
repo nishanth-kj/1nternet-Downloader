@@ -28,6 +28,7 @@ import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import android.os.BatteryManager;
 
 /**
  * Keeps HTTP workers and the torrent session alive while transfers run, and shows a
@@ -335,10 +336,20 @@ public class DownloadService extends Service {
                 NativeEngine.pause(id);
                 waiting.add(id);
             }
-        } else if (max == 0 || running.size() < max) {
+        } else if ((max == 0 || running.size() < max) && !batteryTooLow()) {
             int free = max == 0 ? waiting.size() : max - running.size();
             while (free-- > 0 && !waiting.isEmpty()) NativeEngine.resume(waiting.pollFirst());
         }
+    }
+
+    /** Settings › Don't start below battery: true while not charging and under the limit. */
+    private boolean batteryTooLow() {
+        int min = settings.minBattery();
+        if (min <= 0) return false;
+        BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        if (bm == null || bm.isCharging()) return false;
+        int pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        return pct > 0 && pct < min;
     }
 
     private void keepAwake(boolean on) {
