@@ -22,6 +22,8 @@ public class SchedulerReceiver extends BroadcastReceiver {
         if (START.equals(action)) {
             NativeEngine.resumeAll();
             TorrentEngine.get().resumeAll();
+            HlsEngine.get().resumeAll();
+            DirectFetch.get().resumeAll();
             try {
                 DownloadService.ensureRunning(context);
             } catch (Exception ignored) {
@@ -30,6 +32,8 @@ public class SchedulerReceiver extends BroadcastReceiver {
         } else if (STOP.equals(action)) {
             NativeEngine.pauseAll();
             TorrentEngine.get().pauseAll();
+            HlsEngine.get().pauseAll();
+            DirectFetch.get().pauseAll();
         }
         // START / STOP / BOOT_COMPLETED / settings change: arm the next alarms.
         schedule(context);

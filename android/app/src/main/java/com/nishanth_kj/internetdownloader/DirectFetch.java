@@ -171,6 +171,9 @@ public final class DirectFetch {
                         throw new Exception("bad Content-Range " + range);
                     }
                     Long total = parseRangeTotal(range);
+                    if (j.s.total > 0 && total != null && total != j.s.total) {
+                        throw new Exception("Content-Range total " + total + " != " + j.s.total);
+                    }
                     if (total != null) j.s.total = total;
                     append = true;
                 } else if (code == HttpURLConnection.HTTP_OK) {

@@ -420,12 +420,16 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             closeMenu();
             nativePauseAll();
             TorrentEngine.get().pauseAll();
+            HlsEngine.get().pauseAll();
+            DirectFetch.get().pauseAll();
             refreshDownloads();
         });
         findViewById(R.id.navResumeAll).setOnClickListener(v -> {
             closeMenu();
             nativeResumeAll();
             TorrentEngine.get().resumeAll();
+            HlsEngine.get().resumeAll();
+            DirectFetch.get().resumeAll();
             refreshDownloads();
         });
         findViewById(R.id.navClearCompleted).setOnClickListener(v -> { closeMenu(); clearCompleted(); });
@@ -608,9 +612,13 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     if (which == 0) {
                         nativePauseAll();
                         TorrentEngine.get().pauseAll();
+                        HlsEngine.get().pauseAll();
+                        DirectFetch.get().pauseAll();
                     } else {
                         nativeResumeAll();
                         TorrentEngine.get().resumeAll();
+                        HlsEngine.get().resumeAll();
+                        DirectFetch.get().resumeAll();
                     }
                     refreshDownloads();
                 })
@@ -655,8 +663,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 11: showLinkGrabberDialog(""); return true;
                 case 12: linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"}); return true;
                 case 10: showSortMenu(anchor); return true;
-                case 2: nativePauseAll(); TorrentEngine.get().pauseAll(); refreshDownloads(); return true;
-                case 3: nativeResumeAll(); TorrentEngine.get().resumeAll(); refreshDownloads(); return true;
+                case 2: nativePauseAll(); TorrentEngine.get().pauseAll(); HlsEngine.get().pauseAll(); DirectFetch.get().pauseAll(); refreshDownloads(); return true;
+                case 3: nativeResumeAll(); TorrentEngine.get().resumeAll(); HlsEngine.get().resumeAll(); DirectFetch.get().resumeAll(); refreshDownloads(); return true;
                 case 4: clearCompleted(); return true;
                 case 15: removeMissingFiles(); return true;
                 case 5: exportLinks(); return true;
@@ -1953,6 +1961,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             intent.putExtra("pause_all", false);
             nativePauseAll();
             TorrentEngine.get().pauseAll();
+            HlsEngine.get().pauseAll();
             DirectFetch.get().pauseAll();
             refreshDownloads();
             return;

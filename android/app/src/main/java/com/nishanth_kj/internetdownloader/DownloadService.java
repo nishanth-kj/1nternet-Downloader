@@ -17,14 +17,15 @@ import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -63,7 +64,9 @@ public class DownloadService extends Service {
     private AppSettings settings;
     private FloatingBubble bubble;
     /** Downloads this service paused to respect "downloads at once"; it resumes them. */
-    private final TreeSet<Integer> waiting = new TreeSet<>();
+    private final LinkedHashSet<Slot> waiting = new LinkedHashSet<>();
+    /** Jobs this service paused on ACTION_BATTERY_LOW; resumed on OKAY / charging. */
+    private final LinkedHashSet<Slot> batteryPaused = new LinkedHashSet<>();
     /** Retries per failed download, and when the last one was. */
     private final Map<Integer, long[]> retries = new HashMap<>();
     private PowerManager.WakeLock wakeLock;
@@ -106,7 +109,11 @@ public class DownloadService extends Service {
                 0, 0, Collections.emptyList()));
         TorrentEngine.get().configure(settings);
         TorrentEngine.get().start();
-        registerReceiver(lowBattery, new IntentFilter(Intent.ACTION_BATTERY_LOW));
+        IntentFilter battery = new IntentFilter();
+        battery.addAction(Intent.ACTION_BATTERY_LOW);
+        battery.addAction(Intent.ACTION_BATTERY_OKAY);
+        battery.addAction(Intent.ACTION_POWER_CONNECTED);
+        registerReceiver(lowBattery, battery);
         handler.post(tick);
     }
 
@@ -115,14 +122,9 @@ public class DownloadService extends Service {
         if (intent != null) {
             String action = intent.getAction();
             if (ACTION_PAUSE_ALL.equals(action)) {
-                NativeEngine.pauseAll();
-                TorrentEngine.get().pauseAll();
-                for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) HlsEngine.get().pause(s.id);
-                DirectFetch.get().pauseAll();
+                pauseEveryEngine();
             } else if (ACTION_RESUME_ALL.equals(action)) {
-                NativeEngine.resumeAll();
-                TorrentEngine.get().resumeAll();
-                DirectFetch.get().resumeAll();
+                resumeEveryEngine();
             } else if (ACTION_PAUSE_ONE.equals(action) || ACTION_RESUME_ONE.equals(action)) {
                 one(intent.getStringExtra(EXTRA_KIND), intent.getIntExtra(EXTRA_ID, -1),
                         ACTION_PAUSE_ONE.equals(action));
@@ -151,25 +153,58 @@ public class DownloadService extends Service {
         }
     }
 
+    private void pauseEveryEngine() {
+        NativeEngine.pauseAll();
+        TorrentEngine.get().pauseAll();
+        HlsEngine.get().pauseAll();
+        DirectFetch.get().pauseAll();
+    }
+
+    private void resumeEveryEngine() {
+        NativeEngine.resumeAll();
+        TorrentEngine.get().resumeAll();
+        HlsEngine.get().resumeAll();
+        DirectFetch.get().resumeAll();
+    }
+
     /** Settings › Battery: pause everything when Android reports low battery. */
     private final BroadcastReceiver lowBattery = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (!settings.pauseOnLowBattery()) return;
-            NativeEngine.pauseAll();
-            TorrentEngine.get().pauseAll();
-            NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) {
-                manager.notify(BATTERY_ID, new NotificationCompat.Builder(context, CHANNEL_DONE)
-                        .setContentTitle("Downloads paused")
-                        .setContentText("The battery is low. Resume them from the app or this notification.")
-                        .setSmallIcon(R.mipmap.ic_launcher)
-                        .addAction(0, "Resume all", action(ACTION_RESUME_ALL))
-                        .setAutoCancel(true)
-                        .build());
+            if (!settings.pauseOnLowBattery() || intent == null) return;
+            String action = intent.getAction();
+            if (Intent.ACTION_BATTERY_LOW.equals(action)) {
+                pauseForBattery(context);
+            } else if (Intent.ACTION_BATTERY_OKAY.equals(action)
+                    || Intent.ACTION_POWER_CONNECTED.equals(action)) {
+                resumeAfterBattery();
             }
         }
     };
+
+    private void pauseForBattery(Context context) {
+        batteryPaused.clear();
+        collectRunning(batteryPaused);
+        pauseEveryEngine();
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.notify(BATTERY_ID, new NotificationCompat.Builder(context, CHANNEL_DONE)
+                    .setContentTitle("Downloads paused")
+                    .setContentText("The battery is low. They resume when you charge, or from this notice.")
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .addAction(0, "Resume all", action(ACTION_RESUME_ALL))
+                    .setAutoCancel(true)
+                    .build());
+        }
+    }
+
+    private void resumeAfterBattery() {
+        if (batteryPaused.isEmpty()) return;
+        for (Slot s : new ArrayList<>(batteryPaused)) resumeSlot(s);
+        batteryPaused.clear();
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(BATTERY_ID);
+    }
 
     @Override
     public void onDestroy() {
@@ -309,18 +344,14 @@ public class DownloadService extends Service {
     /**
      * Settings › Downloads: at most N downloads run at once (extra ones are paused here and
      * resumed in order), and failed downloads are retried up to 3 times, 15 s apart.
+     * Native HTTP, HLS, direct-fetch and torrent jobs all count toward the cap.
      */
     private void manageQueue(JSONArray arr) throws JSONException {
-        int max = settings.maxActive();
-        List<Integer> running = new ArrayList<>();
-        Set<Integer> paused = new HashSet<>();
         long now = System.currentTimeMillis();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.getJSONObject(i);
             int id = o.getInt("id"), status = o.getInt("status");
-            if (status == 1) running.add(id);
-            else if (status == 2) paused.add(id);
-            else if (status == 4 && settings.autoRetry()) {
+            if (status == 4 && settings.autoRetry()) {
                 long[] r = retries.get(id);
                 if (r == null) retries.put(id, r = new long[] {0, now});
                 if (r[0] < 3 && now - r[1] >= 15_000) {
@@ -345,17 +376,74 @@ public class DownloadService extends Service {
                 failedAnnounced.remove(id);
             }
         }
+
+        List<Slot> running = new ArrayList<>();
+        Set<Slot> paused = new HashSet<>();
+        collectByStatus(arr, running, paused);
         waiting.retainAll(paused); // removed, finished or resumed by hand
-        Collections.sort(running);
+        int max = settings.maxActive();
         if (max > 0 && running.size() > max) {
-            for (int id : running.subList(max, running.size())) {
-                NativeEngine.pause(id);
-                waiting.add(id);
+            for (Slot s : running.subList(max, running.size())) {
+                pauseSlot(s);
+                waiting.add(s);
             }
         } else if ((max == 0 || running.size() < max) && !batteryTooLow()) {
             int free = max == 0 ? waiting.size() : max - running.size();
-            while (free-- > 0 && !waiting.isEmpty()) NativeEngine.resume(waiting.pollFirst());
+            java.util.Iterator<Slot> it = waiting.iterator();
+            while (free-- > 0 && it.hasNext()) {
+                Slot s = it.next();
+                it.remove();
+                resumeSlot(s);
+            }
         }
+    }
+
+    private void collectRunning(Set<Slot> dest) {
+        JSONArray arr;
+        try {
+            arr = new JSONArray(NativeEngine.getAllDownloads());
+        } catch (Exception e) {
+            arr = new JSONArray();
+        }
+        try {
+            collectByStatus(arr, dest, null);
+        } catch (JSONException ignored) {
+            // malformed engine payload
+        }
+    }
+
+    private void collectByStatus(JSONArray arr, Collection<Slot> running, Set<Slot> paused)
+            throws JSONException {
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            Slot s = new Slot("http", o.getInt("id"));
+            int status = o.getInt("status");
+            if (status == 1) running.add(s);
+            else if (status == 2 && paused != null) paused.add(s);
+        }
+        for (HlsEngine.Snapshot snap : HlsEngine.get().snapshots()) {
+            Slot s = new Slot("hls", snap.id);
+            if (snap.status == 1) running.add(s);
+            else if (snap.status == 2 && paused != null) paused.add(s);
+        }
+        for (DirectFetch.Snapshot snap : DirectFetch.get().snapshots()) {
+            Slot s = new Slot("direct", snap.id);
+            if (snap.status == 1) running.add(s);
+            else if (snap.status == 2 && paused != null) paused.add(s);
+        }
+        for (TorrentEngine.Snapshot snap : TorrentEngine.get().snapshots()) {
+            Slot s = new Slot("torrent", snap.id);
+            if (snap.status == 1) running.add(s);
+            else if (snap.status == 2 && paused != null) paused.add(s);
+        }
+    }
+
+    private void pauseSlot(Slot s) {
+        one(s.kind, s.id, true);
+    }
+
+    private void resumeSlot(Slot s) {
+        one(s.kind, s.id, false);
     }
 
     /** Settings › Don't start below battery: true while not charging and under the limit. */
@@ -552,6 +640,30 @@ public class DownloadService extends Service {
 
     static String rate(double bytesPerSec) {
         return bytes((long) bytesPerSec) + "/s";
+    }
+
+    /** One job in any engine, used by the shared queue and battery pause. */
+    private static final class Slot {
+        final String kind;
+        final int id;
+
+        Slot(String kind, int id) {
+            this.kind = kind;
+            this.id = id;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Slot)) return false;
+            Slot other = (Slot) o;
+            return id == other.id && kind.equals(other.kind);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * kind.hashCode() + id;
+        }
     }
 
     private static final class Row {

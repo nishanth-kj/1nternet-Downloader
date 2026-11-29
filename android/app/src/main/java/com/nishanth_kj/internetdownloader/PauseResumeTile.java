@@ -16,9 +16,13 @@ public class PauseResumeTile extends TileService {
         if (anyActive()) {
             NativeEngine.pauseAll();
             TorrentEngine.get().pauseAll();
+            HlsEngine.get().pauseAll();
+            DirectFetch.get().pauseAll();
         } else {
             NativeEngine.resumeAll();
             TorrentEngine.get().resumeAll();
+            HlsEngine.get().resumeAll();
+            DirectFetch.get().resumeAll();
             DownloadService.ensureRunning(this);
         }
         update();
@@ -34,6 +38,12 @@ public class PauseResumeTile extends TileService {
             // nothing loaded yet
         }
         for (TorrentEngine.Snapshot s : TorrentEngine.get().snapshots()) {
+            if (s.status == 1) return true;
+        }
+        for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) {
+            if (s.status == 1) return true;
+        }
+        for (DirectFetch.Snapshot s : DirectFetch.get().snapshots()) {
             if (s.status == 1) return true;
         }
         return false;

@@ -121,6 +121,23 @@ public final class HlsEngine {
         if (j != null && (j.s.status == 2 || j.s.status == 4)) start(j);
     }
 
+    public synchronized void pauseAll() {
+        for (Job j : jobs.values()) {
+            if (j.s.status == 1) {
+                j.stop = true;
+                j.s.status = 2;
+            }
+        }
+    }
+
+    public synchronized void resumeAll() {
+        List<Integer> ids = new ArrayList<>();
+        for (Job j : jobs.values()) {
+            if (j.s.status == 2) ids.add(j.s.id);
+        }
+        for (int id : ids) resume(id);
+    }
+
     public synchronized void remove(int id, boolean deleteFile) {
         Job j = jobs.remove(id);
         if (j == null) return;
