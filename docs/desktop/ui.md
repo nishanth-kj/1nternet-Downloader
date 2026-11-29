@@ -204,3 +204,20 @@ search (the last two used to be separate windows).
 - **Keep awake**: while something downloads, Windows is asked not to sleep
   (`SetThreadExecutionState`).
 - **Reconnect now** (Downloads menu) runs the configured command (for a new IP from the router).
+
+## Video sites (YouTube, Vimeo, TikTok, …) and playlists
+
+Links to pages on video sites (`VideoSiteServiceImpl::is_video_page`: YouTube, Vimeo,
+Dailymotion, Twitch, TikTok, Instagram, X, Facebook, Reddit, SoundCloud, Bilibili, Bandcamp,
+Rumble, Odysee, Streamable, archive.org item pages) are downloaded with **yt-dlp**, an
+open-source downloader for those sites. The app runs it with the best video + best audio
+joined into an .mp4 (yt-dlp uses FFmpeg for that), reads its progress (bytes, size, speed)
+into the list, and takes the saved file's name from it. Pause stops yt-dlp; Resume
+continues its partial file.
+
+In the Link Grabber, a video page or a **playlist / channel** link expands into one row per
+video (`--flat-playlist`), grouped as a package named after the playlist.
+
+yt-dlp is found in the app's `tools` folder, the WinGet links folder, the usual Unix places
+or PATH. Options › Link grabber › **Get yt-dlp** downloads the official release from its
+GitHub page into `%APPDATA%\InternetDownloader\tools\`.
