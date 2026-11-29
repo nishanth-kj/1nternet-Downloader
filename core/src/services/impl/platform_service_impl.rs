@@ -380,6 +380,35 @@ impl PlatformServiceTrait for PlatformServiceImpl {
         set_autostart(on)
     }
 
+    fn free_space(&self, path: &Path) -> Option<u64> {
+        // The folder may not exist yet: use the closest existing parent.
+        let mut p = path.to_path_buf();
+        while !p.exists() {
+            p = p.parent()?.to_path_buf();
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+            let mut free: u64 = 0;
+            // SAFETY: `wide` is NUL-terminated; the out pointer is valid for the call.
+            let ok = unsafe {
+                windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
+            };
+            return (ok != 0).then_some(free);
+        }
+        #[cfg(unix)]
+        {
+            // POSIX df: one line with available 1K blocks in column 4.
+            let out = std::process::Command::new("df").arg("-Pk").arg(&p).output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            let kb: u64 = text.lines().nth(1)?.split_whitespace().nth(3)?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+        #[allow(unreachable_code)]
+        None
+    }
+
     fn open_path(&self, path: &Path, reveal: bool) {
         open_path(path, reveal)
     }

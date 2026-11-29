@@ -106,6 +106,7 @@ pub enum OptionsTab {
     Rss,
     WebUi,
     LinkRules,
+    Advanced,
     Files,
     Notifications,
     Torrent,
@@ -132,6 +133,8 @@ pub enum Dialog {
     SearchPlugins,
     /// Plugin source: local file or web link.
     AddSearchPlugin,
+    /// Rename a download / change its address.
+    Prompt(PromptKind, DownloadId),
     Grabber,
 }
 
@@ -162,6 +165,24 @@ impl Default for GrabberState {
     }
 }
 
+/// On/off settings edited on Options › Advanced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingToggle {
+    KeepServerDate,
+    AutoStartOnLaunch,
+    RemoveWhenFinished,
+    SilentMode,
+    DeepExtraction,
+    DeleteInfoFiles,
+}
+
+/// What a one-line prompt dialog changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    Rename,
+    EditAddress,
+}
+
 /// What the main area shows (tabs above the list).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MainTab {
@@ -179,6 +200,8 @@ pub struct LinkGrabberState {
     pub busy: bool,
     pub folder: String,
     pub error: Option<String>,
+    /// Auto-confirm: when the checked links start by themselves.
+    pub auto_confirm_at: Option<std::time::Instant>,
 }
 
 /// The torrent search window.
@@ -228,6 +251,8 @@ pub struct AddForm {
     pub checksum: String,
     /// Other addresses for the same file, separated by spaces, commas or new lines.
     pub mirrors: String,
+    /// The web page the link came from (sent as the Referer; some sites need it).
+    pub referer: String,
     pub error: Option<String>,
 }
 
@@ -367,6 +392,33 @@ pub enum Message {
     PreventSleep(bool),
     ReconnectCommand(String),
     ReconnectNow,
+    StopAfterThis,
+    SkipSelected(bool),
+    ForceStartSelected,
+    OpenPrompt(PromptKind),
+    PromptInput(String),
+    PromptOk,
+    OpenAddressInBrowser,
+    ExtractNow,
+    Extracted(Result<String, String>),
+    LgCancelAutoConfirm,
+    RuleFrom(String),
+    RuleTo(String),
+    RewriteAdd,
+    RewriteRemove(usize),
+    NameRuleAdd,
+    NameRuleRemove(usize),
+    SkipInput(String),
+    SkipAdd,
+    SkipRemove(usize),
+    SetAutoConfirm(String),
+    SetPerHost(String),
+    SetMinFree(String),
+    SetFfmpegPath(String),
+    ExtractFolder(String),
+    GetFfmpeg,
+    GotFfmpeg(Result<String, String>),
+    ToggleSetting(SettingToggle, bool),
     GetYtDlp,
     GotYtDlp(Result<String, String>),
     GrabUrl(String),
@@ -426,6 +478,7 @@ pub enum Message {
     AddUrlChanged(String),
     AddChecksum(String),
     AddMirrors(String),
+    AddReferer(String),
     ShowSha256(DownloadId),
     Sha256Ready(DownloadId, Result<String, String>),
     AddFilenameChanged(String),
@@ -665,6 +718,12 @@ pub struct IcedApp {
     pub(super) password_input: String,
     /// Windows: the "keep awake" request is active.
     pub(super) awake_requested: bool,
+    /// Text of the Rename / Edit address prompt.
+    pub(super) prompt_input: String,
+    /// Options › Advanced: new rewrite / file-name rule and skip pattern being typed.
+    pub(super) rule_from: String,
+    pub(super) rule_to: String,
+    pub(super) skip_input: String,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -757,6 +816,10 @@ impl IcedApp {
             filter_input: String::new(),
             password_input: String::new(),
             awake_requested: false,
+            prompt_input: String::new(),
+            rule_from: String::new(),
+            rule_to: String::new(),
+            skip_input: String::new(),
             tray: None,
             window_hidden: false,
         };
@@ -824,12 +887,13 @@ impl IcedApp {
         if !self.started {
             return;
         }
-        if is_new && self.prefs.show_progress_on_start && self.dialog.is_none() {
+        let silent = self.settings.silent_mode;
+        if is_new && !silent && self.prefs.show_progress_on_start && self.dialog.is_none() {
             self.selected = vec![s.id];
             self.anchor = Some(s.id);
             self.dialog = Some(Dialog::Properties(s.id));
         }
-        if self.settings.sounds.enabled && (just_finished || just_failed) {
+        if !silent && self.settings.sounds.enabled && (just_finished || just_failed) {
             let busy = self
                 .downloads
                 .iter()
@@ -847,12 +911,16 @@ impl IcedApp {
         if just_finished {
             self.status_note = Some(format!("Finished: {}", s.filename));
             let showing_this = matches!(self.dialog, Some(Dialog::Properties(id)) if id == s.id);
-            if self.prefs.show_complete_dialog && (self.dialog.is_none() || showing_this) {
+            if !silent && self.prefs.show_complete_dialog && (self.dialog.is_none() || showing_this) {
                 self.complete_dont_show = false;
                 self.dialog = Some(Dialog::Complete(s.id));
             }
             if self.prefs.open_folder_when_done {
                 open_path(&s.destination, true);
+            }
+            if self.settings.remove_when_finished {
+                // Off the list (the file stays).
+                self.queue_manager.delete_download(s.id, false);
             }
         }
     }
@@ -1025,6 +1093,10 @@ impl IcedApp {
             Message::Tick => {
                 let snaps = self.queue_manager.get_all_snapshots();
                 self.ingest(snaps);
+                if self.link_grabber.auto_confirm_at.is_some_and(|at| std::time::Instant::now() >= at) {
+                    let t = self.update_inner(Message::LgAdd(true));
+                    return t;
+                }
                 let tooltip = self.title();
                 let actions = match self.tray.as_mut() {
                     Some(t) => {
@@ -1151,13 +1223,24 @@ impl IcedApp {
             }
             Message::LgChecked(found) => {
                 self.link_grabber.busy = false;
+                let mut dupes = 0;
                 for l in found {
                     if !self.link_grabber.rows.iter().any(|(r, _)| r.url == l.url) {
-                        let pick = l.state != crate::constants::LinkState::Offline;
+                        // Already in the download list: shown, but not ticked.
+                        let known = self.downloads.iter().any(|d| d.url == l.url);
+                        dupes += known as usize;
+                        let pick = !known && l.state != crate::constants::LinkState::Offline;
                         self.link_grabber.rows.push((l, pick));
                     }
                 }
                 self.link_grabber.input = text_editor::Content::new();
+                if dupes > 0 {
+                    self.set_note(format!("{} link(s) are already in the download list (not ticked)", dupes));
+                }
+                let secs = self.settings.link_grabber.auto_confirm_seconds;
+                if secs > 0 && self.link_grabber.rows.iter().any(|r| r.1) {
+                    self.link_grabber.auto_confirm_at = Some(std::time::Instant::now() + Duration::from_secs(secs as u64));
+                }
             }
             Message::LgToggle(i, on) => {
                 if let Some(r) = self.link_grabber.rows.get_mut(i) {
@@ -1182,6 +1265,7 @@ impl IcedApp {
             }
             Message::LgImported(None) => {}
             Message::LgAdd(start) => {
+                self.link_grabber.auto_confirm_at = None;
                 let base = PathBuf::from(self.link_grabber.folder.trim());
                 let picked: Vec<crate::services::GrabbedLink> = self.link_grabber.rows.iter().filter(|r| r.1).map(|r| r.0.clone()).collect();
                 if picked.is_empty() {
@@ -1266,6 +1350,144 @@ impl IcedApp {
             }
             Message::GotYtDlp(Ok(path)) => self.set_note(format!("yt-dlp saved to {}", path)),
             Message::GotYtDlp(Err(e)) => self.set_note(format!("Couldn't get yt-dlp: {}", e)),
+            Message::StopAfterThis => {
+                self.close_overlays();
+                let id = self.selected.first().copied();
+                let same = id.is_some() && id == self.queue_manager.stop_sign();
+                self.queue_manager.set_stop_sign(if same { None } else { id });
+                self.set_note(if same { "Stop sign removed" } else { "Nothing new will start after this download finishes" });
+            }
+            Message::SkipSelected(skip) => {
+                self.close_overlays();
+                for id in self.selected.clone() {
+                    self.queue_manager.set_skipped(id, skip);
+                }
+                self.set_note(if skip { "Skipped (Resume all leaves them alone)" } else { "No longer skipped" });
+            }
+            Message::ForceStartSelected => {
+                self.close_overlays();
+                for id in self.selected.clone() {
+                    self.queue_manager.force_start(id);
+                }
+            }
+            Message::OpenPrompt(kind) => {
+                self.close_overlays();
+                let found = self.selected.first().and_then(|id| self.find(*id)).map(|d| {
+                    (d.id, match kind {
+                        PromptKind::Rename => d.filename.clone(),
+                        PromptKind::EditAddress => d.url.clone(),
+                    })
+                });
+                if let Some((id, value)) = found {
+                    self.prompt_input = value;
+                    self.dialog = Some(Dialog::Prompt(kind, id));
+                }
+            }
+            Message::PromptInput(v) => self.prompt_input = v,
+            Message::PromptOk => {
+                if let Some(Dialog::Prompt(kind, id)) = self.dialog.clone() {
+                    let r = match kind {
+                        PromptKind::Rename => self.queue_manager.rename(id, &self.prompt_input),
+                        PromptKind::EditAddress => self.queue_manager.change_url(id, &self.prompt_input),
+                    };
+                    match r {
+                        Ok(()) => {
+                            self.dialog = None;
+                            self.set_note(match kind {
+                                PromptKind::Rename => "Renamed",
+                                PromptKind::EditAddress => "Address changed; Resume continues from where it stopped",
+                            });
+                        }
+                        Err(e) => self.set_note(format!("Not changed: {}", e)),
+                    }
+                }
+            }
+            Message::OpenAddressInBrowser => {
+                self.close_overlays();
+                if let Some(u) = self.selected.first().and_then(|id| self.find(*id)).map(|d| d.url.clone()).filter(|u| u.starts_with("http")) {
+                    PlatformServiceImpl.open_path(std::path::Path::new(&u), false);
+                }
+            }
+            Message::ExtractNow => {
+                self.close_overlays();
+                if let Some(d) = self.selected.first().and_then(|id| self.find(*id)) {
+                    let path = PathBuf::from(&d.destination);
+                    let settings = self.settings.extraction.clone();
+                    self.set_note(format!("Extracting {}…", d.filename));
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || crate::services::ExtractServiceImpl.extract(&path, &settings).map(|p| p.display().to_string()))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()))
+                        },
+                        Message::Extracted,
+                    );
+                }
+            }
+            Message::Extracted(Ok(dir)) => self.set_note(format!("Extracted into {}", dir)),
+            Message::Extracted(Err(e)) => self.set_note(format!("Not extracted: {}", e)),
+            Message::LgCancelAutoConfirm => self.link_grabber.auto_confirm_at = None,
+            Message::RuleFrom(v) => self.rule_from = v,
+            Message::RuleTo(v) => self.rule_to = v,
+            Message::RewriteAdd | Message::NameRuleAdd => {
+                let rule = crate::config::ReplaceRule { pattern: self.rule_from.trim().to_string(), replacement: self.rule_to.clone() };
+                if rule.pattern.is_empty() || regex::Regex::new(&rule.pattern).is_err() {
+                    self.set_note("That isn't a valid pattern (regular expression)");
+                    return Task::none();
+                }
+                if matches!(message, Message::RewriteAdd) {
+                    self.edit_settings(|s| s.link_grabber.url_rewrite.push(rule));
+                } else {
+                    self.edit_settings(|s| s.filename_rules.push(rule));
+                }
+                self.rule_from.clear();
+                self.rule_to.clear();
+            }
+            Message::RewriteRemove(i) => self.edit_settings(|s| {
+                if i < s.link_grabber.url_rewrite.len() {
+                    s.link_grabber.url_rewrite.remove(i);
+                }
+            }),
+            Message::NameRuleRemove(i) => self.edit_settings(|s| {
+                if i < s.filename_rules.len() {
+                    s.filename_rules.remove(i);
+                }
+            }),
+            Message::SkipInput(v) => self.skip_input = v,
+            Message::SkipAdd => {
+                let p = self.skip_input.trim().to_string();
+                if !p.is_empty() {
+                    self.edit_settings(|s| s.extraction.skip_patterns.push(p));
+                    self.skip_input.clear();
+                }
+            }
+            Message::SkipRemove(i) => self.edit_settings(|s| {
+                if i < s.extraction.skip_patterns.len() {
+                    s.extraction.skip_patterns.remove(i);
+                }
+            }),
+            Message::SetAutoConfirm(v) => self.edit_settings(|s| s.link_grabber.auto_confirm_seconds = v.trim().parse().unwrap_or(0)),
+            Message::SetPerHost(v) => self.edit_settings(|s| s.max_downloads_per_host = v.trim().parse().unwrap_or(0)),
+            Message::SetMinFree(v) => self.edit_settings(|s| s.min_free_space_mb = v.trim().parse().unwrap_or(0)),
+            Message::SetFfmpegPath(v) => self.edit_settings(|s| s.ffmpeg_path = v),
+            Message::ExtractFolder(v) => self.edit_settings(|s| s.extraction.custom_folder = v),
+            Message::GetFfmpeg => {
+                self.set_note("Downloading FFmpeg (about 100 MB)…");
+                return Task::perform(
+                    async { crate::services::VideoSiteServiceImpl.fetch_ffmpeg().await.map(|p| p.display().to_string()) },
+                    Message::GotFfmpeg,
+                );
+            }
+            Message::GotFfmpeg(Ok(p)) => self.set_note(format!("FFmpeg saved to {}", p)),
+            Message::GotFfmpeg(Err(e)) => self.set_note(format!("Couldn't get FFmpeg: {}", e)),
+            Message::ToggleSetting(which, on) => self.edit_settings(|s| match which {
+                SettingToggle::KeepServerDate => s.keep_server_date = on,
+                SettingToggle::AutoStartOnLaunch => s.auto_start_on_launch = on,
+                SettingToggle::RemoveWhenFinished => s.remove_when_finished = on,
+                SettingToggle::SilentMode => s.silent_mode = on,
+                SettingToggle::DeepExtraction => s.extraction.deep = on,
+                SettingToggle::DeleteInfoFiles => s.extraction.delete_info_files = on,
+            }),
             Message::ReconnectNow => {
                 self.close_overlays();
                 let cmd = self.settings.reconnect_command.trim().to_string();
@@ -1819,6 +2041,7 @@ impl IcedApp {
             }
             Message::AddChecksum(v) => self.add.checksum = v,
             Message::AddMirrors(v) => self.add.mirrors = v,
+            Message::AddReferer(v) => self.add.referer = v,
             Message::ShowSha256(id) => {
                 if let Some(d) = self.find(id) {
                     let path = PathBuf::from(&d.destination);
@@ -1910,8 +2133,10 @@ impl IcedApp {
                 let start = self.add.start_now;
                 let override_name = if name.is_empty() { None } else { Some(name) };
                 let url_for_task = url.clone();
+                let referer = self.add.referer.trim().to_string();
+                let request = crate::services::RequestDetails { referer: (!referer.is_empty()).then_some(referer), cookies: None };
                 crate::services::spawn(async move {
-                    match qm.add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start).await {
+                    match qm.add_download_with(&url_for_task, Some(PathBuf::from(folder)), override_name, start, request).await {
                         Ok(id) => {
                             if !checksum.is_empty() {
                                 qm.set_expected_checksum(id, &checksum);

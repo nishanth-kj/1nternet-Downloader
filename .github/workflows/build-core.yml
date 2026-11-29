@@ -66,18 +66,19 @@ jobs:
           cache-on-failure: true
 
       # libtorrent with Boost and OpenSSL takes 20-40 min to compile, so CI downloads a
-      # prebuilt copy from the GitHub Release named in core/libtorrent-prebuilt.txt
-      # (about 30 MB, a few seconds). vcpkg below only runs if that download fails.
-      - name: Download prebuilt libtorrent
+      # prebuilt copy from the GitHub Release named in core/deps-prebuilt.txt, together
+      # with FFmpeg (DLL build, in x64-windows/tools/ffmpeg). vcpkg below only runs if
+      # that download fails. build.rs puts both next to 1idm.exe.
+      - name: Download prebuilt libtorrent and FFmpeg
         id: prebuilt
         continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = (Get-Content core/libtorrent-prebuilt.txt -Raw).Trim()
-          gh release download $tag --repo ${{ github.repository }} -p libtorrent-x64-windows.zip -D $env:RUNNER_TEMP
-          Expand-Archive "$env:RUNNER_TEMP/libtorrent-x64-windows.zip" -DestinationPath core/vcpkg_installed -Force
+          $tag = (Get-Content core/deps-prebuilt.txt -Raw).Trim()
+          gh release download $tag --repo ${{ github.repository }} -p deps-x64-windows.zip -D $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP/deps-x64-windows.zip" -DestinationPath core/vcpkg_installed -Force
           if (-not (Test-Path core/vcpkg_installed/x64-windows/lib/torrent-rasterbar.lib)) { throw "prebuilt archive is incomplete" }
 
       - name: Restore libtorrent from cache

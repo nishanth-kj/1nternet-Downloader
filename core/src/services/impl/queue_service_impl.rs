@@ -41,6 +41,12 @@ pub struct QueueServiceImpl {
     tags: Arc<RwLock<HashMap<DownloadId, Vec<String>>>>,
     /// Torrent category per download (loaded once, written through).
     categories: Arc<RwLock<HashMap<DownloadId, String>>>,
+    /// "Stop after this download": when it finishes, nothing new starts.
+    stop_sign: Arc<RwLock<Option<DownloadId>>>,
+    /// Skipped downloads: left alone by Resume all and the queue.
+    skipped: Arc<RwLock<std::collections::HashSet<DownloadId>>>,
+    /// Downloads that were running or waiting when the app last closed.
+    unfinished_at_start: RwLock<Vec<DownloadId>>,
 }
 
 impl QueueServiceImpl {
@@ -59,6 +65,9 @@ impl QueueServiceImpl {
             .unwrap_or_default();
         let qm = Arc::new(Self {
             categories: Arc::new(RwLock::new(cat_map)),
+            stop_sign: Arc::new(RwLock::new(None)),
+            skipped: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            unfinished_at_start: RwLock::new(Vec::new()),
             tags: Arc::new(RwLock::new(tag_map)),
             conn,
             tasks: Arc::new(RwLock::new(HashMap::new())),
@@ -79,6 +88,13 @@ impl QueueServiceImpl {
         TorrentServiceImpl::apply_settings(&qm.torrent_settings.read());
         TorrentServiceImpl::set_resume_dir(&crate::config::Config::app_data_dir().join("torrents").join("resume"));
         qm.load_history();
+        if qm.settings.read().auto_start_on_launch {
+            // Options › Advanced: pick up where the last session stopped.
+            let ids = qm.unfinished_at_start.read().clone();
+            for id in ids {
+                qm.resume_download(id);
+            }
+        }
         {
             // Scheduler: start/stop at set times; act once everything has finished.
             let weak = Arc::downgrade(&qm);
@@ -193,6 +209,12 @@ impl QueueServiceImpl {
             .ok()
             .and_then(|mut c| crate::model::MirrorItem::all_by_download(&mut c).ok())
             .unwrap_or_default();
+        let request_map = self
+            .conn
+            .lock()
+            .ok()
+            .and_then(|mut c| crate::model::RequestHeaderItem::all_by_download(&mut c).ok())
+            .unwrap_or_default();
         if let Ok(items) = items_res {
             info!("Loaded {} items from database history", items.len());
             let mut tasks = self.tasks.write();
@@ -204,10 +226,16 @@ impl QueueServiceImpl {
                     continue;
                 }
                 let dest = PathBuf::from(&item.destination);
+                if matches!(item.status, DownloadStatus::Downloading | DownloadStatus::Queued) {
+                    self.unfinished_at_start.write().push(item.download_id);
+                }
                 if let Ok(task) = DownloadServiceImpl::new(item.download_id, item.url, dest, settings.clone()) {
                     task.restore_state(item.status, item.downloaded_bytes.max(0) as u64, item.total_bytes.max(0) as u64);
                     if let Some(m) = mirror_map.get(&item.download_id) {
                         task.set_mirrors(m.clone());
+                    }
+                    if let Some(r) = request_map.get(&item.download_id) {
+                        task.set_request_details(r.clone());
                     }
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
@@ -236,6 +264,19 @@ impl QueueServiceImpl {
         filename_override: Option<String>,
         auto_start: bool,
     ) -> Result<DownloadId> {
+        self.add_download_with(url, destination, filename_override, auto_start, crate::services::RequestDetails::default()).await
+    }
+
+    /// Same as [`add_download_as`](Self::add_download_as), sending the browser's Referer and
+    /// cookies with every request (and after restarts).
+    pub async fn add_download_with(
+        self: &Arc<Self>,
+        url: &str,
+        destination: Option<PathBuf>,
+        filename_override: Option<String>,
+        auto_start: bool,
+        request: crate::services::RequestDetails,
+    ) -> Result<DownloadId> {
         if TorrentServiceImpl::is_torrent_url(url) || is_local_torrent(url) {
             return self.add_torrent_download(url, destination, auto_start).await;
         }
@@ -244,7 +285,7 @@ impl QueueServiceImpl {
             .map(|f| f.trim().to_string())
             .filter(|f| !f.is_empty() && !f.contains(['/', '\\', ':']) && f != "." && f != "..")
             .unwrap_or_else(|| {
-                let name = crate::services::NetworkServiceImpl::extract_filename_from_url(url);
+                let name = crate::config::apply_replace_rules(&crate::services::NetworkServiceImpl::extract_filename_from_url(url), &settings.filename_rules);
                 // A stream playlist becomes one video file.
                 if crate::services::VideoSiteServiceTrait::is_video_page(&crate::services::VideoSiteServiceImpl, url) {
                     // The real name comes from the video's title once yt-dlp has it.
@@ -297,7 +338,11 @@ impl QueueServiceImpl {
                 .conn
                 .lock()
                 .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-            item.insert(&mut conn)?
+            let id = item.insert(&mut conn)?;
+            if !request.is_empty() {
+                crate::model::RequestHeaderItem::save(&mut conn, id, &request)?;
+            }
+            id
         };
 
         let task = Arc::new(DownloadServiceImpl::new(
@@ -306,6 +351,7 @@ impl QueueServiceImpl {
             full_path,
             settings,
         )?);
+        task.set_request_details(request);
 
         self.attach_listener(&task, false);
 
@@ -499,6 +545,8 @@ impl QueueServiceImpl {
         let event_tx = self.event_tx.clone();
         let conn = Arc::clone(&self.conn);
         let settings = Arc::clone(&self.settings);
+        let stop_sign = Arc::clone(&self.stop_sign);
+        let ready = Arc::clone(&self.ready);
         let task = Arc::clone(task);
         crate::services::spawn(async move {
             let mut last_saved = std::time::Instant::now();
@@ -519,6 +567,10 @@ impl QueueServiceImpl {
                         snap = task.get_snapshot();
                     }
                     remove_preview_link(&task.destination());
+                    if *stop_sign.read() == Some(snap.id) {
+                        info!("Download #{}: stop sign reached; nothing new will start", snap.id);
+                        ready.write().clear();
+                    }
                     // Expected checksum (Add dialog): verify before anything else runs on the file.
                     let expected = conn
                         .lock()
@@ -719,6 +771,101 @@ impl QueueServiceImpl {
         self.categories.write().retain(|_, v| v != name);
     }
 
+    /// Stop after this download: when it finishes, nothing new starts (None clears it).
+    pub fn set_stop_sign(&self, id: Option<DownloadId>) {
+        *self.stop_sign.write() = id;
+    }
+
+    pub fn stop_sign(&self) -> Option<DownloadId> {
+        *self.stop_sign.read()
+    }
+
+    /// Skips a download (paused, and left alone by Resume all) or takes it back.
+    pub fn set_skipped(&self, id: DownloadId, skip: bool) {
+        if skip {
+            self.skipped.write().insert(id);
+            QueueServiceTrait::pause_download(self, id);
+        } else {
+            self.skipped.write().remove(&id);
+        }
+    }
+
+    pub fn is_skipped(&self, id: DownloadId) -> bool {
+        self.skipped.read().contains(&id)
+    }
+
+    /// Starts a download now, ignoring the simultaneous-download and per-server limits.
+    pub fn force_start(self: &Arc<Self>, id: DownloadId) {
+        if let Some(lt) = self.live_torrent(id) {
+            TorrentServiceImpl::force_start(lt);
+            return;
+        }
+        self.skipped.write().remove(&id);
+        let ok = self.tasks.read().get(&id).is_some_and(|m| !matches!(m.task.status(), DownloadStatus::Downloading | DownloadStatus::Completed));
+        if ok {
+            self.start_task(id);
+        }
+    }
+
+    /// Renames a download's file (on disk too when it is finished). Not while it runs.
+    pub fn rename(&self, id: DownloadId, new_name: &str) -> std::result::Result<(), String> {
+        let name = new_name.trim();
+        if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+            return Err("that isn't a valid file name".into());
+        }
+        let task = self.tasks.read().get(&id).map(|m| Arc::clone(&m.task)).ok_or("only files can be renamed here")?;
+        if task.status() == DownloadStatus::Downloading {
+            return Err("pause it first".into());
+        }
+        let old = task.destination();
+        let new = old.with_file_name(name);
+        if new.exists() {
+            return Err("a file with that name already exists".into());
+        }
+        if old.is_file() {
+            std::fs::rename(&old, &new).map_err(|e| e.to_string())?;
+        }
+        let partial = old.with_extension("idm_tmp");
+        if partial.is_file() {
+            let _ = std::fs::rename(&partial, new.with_extension("idm_tmp"));
+        }
+        task.set_destination(new.clone());
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = DownloadItem::update_destination(&mut c, id, &new.to_string_lossy(), name);
+        }
+        Ok(())
+    }
+
+    /// Points a stopped download at a new address (e.g. a refreshed link); the part already
+    /// downloaded is kept and continued.
+    pub fn change_url(&self, id: DownloadId, url: &str) -> std::result::Result<(), String> {
+        let url = url.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return Err("the address must start with http:// or https://".into());
+        }
+        let mut tasks = self.tasks.write();
+        let m = tasks.get_mut(&id).ok_or("only files can be changed here")?;
+        if m.task.status() == DownloadStatus::Downloading {
+            return Err("pause it first".into());
+        }
+        let old = Arc::clone(&m.task);
+        let settings = self.settings.read().clone();
+        let task = DownloadServiceImpl::new(id, url.to_string(), old.destination(), settings).map_err(|e| e.to_string())?;
+        let snap = old.get_snapshot();
+        task.restore_state(snap.status, snap.downloaded_bytes, snap.total_bytes);
+        task.set_mirrors(old.mirrors());
+        task.set_request_details(old.request_details());
+        let task = Arc::new(task);
+        m.task = Arc::clone(&task);
+        m.handle = None;
+        drop(tasks);
+        self.attach_listener(&task, snap.status == DownloadStatus::Completed);
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = DownloadItem::update_url(&mut c, id, url);
+        }
+        Ok(())
+    }
+
     /// Tags of one download (empty when it has none).
     pub fn tags_of(&self, id: DownloadId) -> Vec<String> {
         self.tags.read().get(&id).cloned().unwrap_or_default()
@@ -842,6 +989,9 @@ impl QueueServiceImpl {
         if self.quota_exceeded() {
             return; // wait until the quota window frees up
         }
+        if self.stop_sign.read().is_some_and(|id| self.tasks.read().get(&id).is_none_or(|m| m.task.status() == DownloadStatus::Completed)) {
+            return; // the stop sign was reached: nothing new starts until it is cleared
+        }
         let limit = self.settings.read().max_concurrent_downloads.max(1) as usize;
         let mut free = limit.saturating_sub(self.active_count());
         if free == 0 {
@@ -858,9 +1008,30 @@ impl QueueServiceImpl {
                 .collect()
         };
         queued.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        // Options › Advanced: at most N downloads from one server at once.
+        let per_host = self.settings.read().max_downloads_per_host as usize;
+        let host_of = |id: &DownloadId| {
+            self.tasks.read().get(id).and_then(|m| url::Url::parse(&m.task.url).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+        };
+        let mut running_per_host: HashMap<String, usize> = HashMap::new();
+        if per_host > 0 {
+            let running: Vec<DownloadId> =
+                self.tasks.read().iter().filter(|(_, m)| m.task.status() == DownloadStatus::Downloading).map(|(id, _)| *id).collect();
+            for id in running {
+                *running_per_host.entry(host_of(&id)).or_insert(0) += 1;
+            }
+        }
         for (_, id) in queued {
             if free == 0 {
                 break;
+            }
+            if per_host > 0 {
+                let host = host_of(&id);
+                let n = running_per_host.entry(host).or_insert(0);
+                if *n >= per_host {
+                    continue;
+                }
+                *n += 1;
             }
             self.start_task(id);
             free -= 1;
@@ -1274,7 +1445,9 @@ impl QueueServiceTrait for QueueServiceImpl {
                 TorrentServiceImpl::resume(t.lt_id);
             }
         }
-        let ids: Vec<DownloadId> = self.tasks.read().keys().copied().collect();
+        let skipped = self.skipped.read().clone();
+        let ids: Vec<DownloadId> = self.tasks.read().keys().copied().filter(|id| !skipped.contains(id)).collect();
+        *self.stop_sign.write() = None;
         for id in ids {
             self.resume_download(id);
         }
