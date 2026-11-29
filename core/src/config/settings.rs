@@ -568,6 +568,8 @@ pub struct ProxySettings {
     pub username: String,
     /// Hosts that skip the proxy, separated by spaces or commas (e.g. "localhost .lan").
     pub bypass: String,
+    /// Proxy auto-config script (PAC) address, or "auto" for WPAD; empty = off. Windows.
+    pub pac_url: String,
 }
 
 /// A site that needs HTTP sign-in. `site` matches the host or any subdomain of it.

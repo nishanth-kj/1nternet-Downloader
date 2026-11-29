@@ -169,6 +169,17 @@ impl Default for GrabberState {
     }
 }
 
+/// The UI font: the system default, or one with the chosen language's script (Nirmala UI on
+/// Windows covers Latin and Indian scripts). Fonts are loaded at start (see IcedApp::new).
+pub fn ui_default_font() -> iced::Font {
+    let lang = UiPrefs::load().language;
+    match crate::ui::i18n::script_of(&lang) {
+        None => iced::Font::DEFAULT,
+        Some(_) if cfg!(windows) => iced::Font::with_name("Nirmala UI"),
+        Some(script) => iced::Font::with_name(crate::ui::i18n::noto_family(script)),
+    }
+}
+
 /// Actions that can have a Ctrl + letter shortcut: (id, label, default letter).
 pub const SHORTCUT_ACTIONS: [(&str, &str, &str); 8] = [
     ("add", "Add new download", "n"),
@@ -481,6 +492,11 @@ pub enum Message {
     CreatePortable,
     PortableCreated(Option<Result<String, String>>),
     Zoom(i32),
+    FontLoaded,
+    LoadIcons,
+    IconLoaded(String, Option<Vec<u8>>),
+    ToggleSiteIcons,
+    SetPacUrl(String),
     SetShortcut(&'static str, String),
     SetHiddenMenu(String),
     SetLanguage(String),
@@ -818,6 +834,9 @@ pub struct IcedApp {
     pub(super) crawl_action: crate::constants::CrawlAction,
     pub(super) rule_host: String,
     pub(super) rule_rename: String,
+    /// Site icons by host (None = the site has none); hosts already asked for.
+    pub(super) site_icons: HashMap<String, Option<iced::widget::image::Handle>>,
+    pub(super) icon_requests: std::collections::HashSet<String>,
     /// Batch download naming.
     pub(super) batch_prefix: String,
     pub(super) batch_suffix: String,
@@ -930,6 +949,8 @@ impl IcedApp {
             crawl_action: Default::default(),
             rule_host: String::new(),
             rule_rename: String::new(),
+            site_icons: HashMap::new(),
+            icon_requests: std::collections::HashSet::new(),
             batch_prefix: String::new(),
             batch_suffix: String::new(),
             batch_numbered: false,
@@ -949,6 +970,14 @@ impl IcedApp {
         app.tray = Tray::new();
         tracing::info!("System tray icon: {}", if app.tray.is_some() { "ready" } else { "unavailable" });
         let mut startup = vec![sync_title_bar(dark)];
+        // Translated UIs: load system fonts for their script (Devanagari etc.) so text isn't boxes.
+        if crate::ui::i18n::script_of(&app.prefs.language).is_some() {
+            for f in PlatformServiceImpl.script_fonts() {
+                if let Ok(bytes) = std::fs::read(&f) {
+                    startup.push(iced::font::load(bytes).map(|_| Message::FontLoaded));
+                }
+            }
+        }
         if app.prefs.start_minimized && app.tray.is_some() {
             app.window_hidden = true;
             startup.push(set_window_hidden(true));
@@ -1853,6 +1882,52 @@ impl IcedApp {
             Message::PortableCreated(Some(Ok(p))) => self.set_note(format!("Portable copy in {}", p)),
             Message::PortableCreated(Some(Err(e))) => self.set_note(format!("Portable copy failed: {}", e)),
             Message::PortableCreated(None) => {}
+            Message::LoadIcons => {
+                if !self.prefs.show_site_icons {
+                    return Task::none();
+                }
+                let dir = crate::config::Config::app_data_dir().join("icons");
+                let hosts: Vec<String> = self
+                    .downloads
+                    .iter()
+                    .filter_map(|d| url::Url::parse(&d.url).ok().filter(|u| matches!(u.scheme(), "http" | "https")).and_then(|u| u.host_str().map(str::to_string)))
+                    .filter(|h| !self.icon_requests.contains(h))
+                    .take(4)
+                    .collect();
+                let mut tasks = Vec::new();
+                for host in hosts {
+                    self.icon_requests.insert(host.clone());
+                    let file = dir.join(format!("{}.ico", host.replace([':', '/', '\\'], "_")));
+                    if let Ok(bytes) = std::fs::read(&file) {
+                        self.site_icons.insert(host, (!bytes.is_empty()).then(|| iced::widget::image::Handle::from_bytes(bytes)));
+                        continue;
+                    }
+                    tasks.push(Task::perform(
+                        async move {
+                            let got = match crate::services::NetworkServiceImpl::for_url(&format!("https://{}/", host)) {
+                                Ok(c) => c.fetch_bytes(&format!("https://{}/favicon.ico", host)).await.ok().map(|b| b.to_vec()),
+                                Err(_) => None,
+                            };
+                            // Only small real images (ICO, PNG, GIF, JPEG); anything else counts as none.
+                            let ok = got.filter(|b| b.len() < 200_000 && (b.starts_with(&[0, 0, 1, 0]) || b.starts_with(b"\x89PNG") || b.starts_with(b"GIF8") || b.starts_with(&[0xFF, 0xD8])));
+                            let _ = std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")));
+                            let _ = std::fs::write(&file, ok.as_deref().unwrap_or(&[]));
+                            (host, ok)
+                        },
+                        |(h, b)| Message::IconLoaded(h, b),
+                    ));
+                }
+                return Task::batch(tasks);
+            }
+            Message::IconLoaded(host, bytes) => {
+                self.site_icons.insert(host, bytes.map(iced::widget::image::Handle::from_bytes));
+            }
+            Message::ToggleSiteIcons => {
+                self.prefs.show_site_icons = !self.prefs.show_site_icons;
+                self.prefs.save();
+            }
+            Message::SetPacUrl(v) => self.edit_settings(|s| s.proxy.pac_url = v),
+            Message::FontLoaded => {}
             Message::Zoom(step) => {
                 self.prefs.ui_scale = if step == 0 { 1.0 } else { (self.prefs.ui_scale + step as f32 * 0.1).clamp(0.75, 2.0) };
                 self.prefs.save();
@@ -1870,8 +1945,8 @@ impl IcedApp {
                 }
                 self.prefs.save();
             }
-            Message::SetLanguage(code) => {
-                self.prefs.language = code;
+            Message::SetLanguage(entry) => {
+                self.prefs.language = crate::ui::i18n::code_from_display(&entry);
                 self.prefs.save();
                 self.set_note("The language changes the next time the app starts");
             }
@@ -3551,6 +3626,7 @@ impl IcedApp {
             port,
             username: o.proxy_user.trim().to_string(),
             bypass: o.proxy_bypass.trim().to_string(),
+            pac_url: s.proxy.pac_url.clone(),
         };
         s.site_logins = o
             .logins
@@ -3643,6 +3719,7 @@ impl IcedApp {
         let sub = self.queue_manager.subscribe();
         Subscription::batch([
             iced::time::every(Duration::from_millis(crate::config::system::UI_TICK_INTERVAL_MS)).map(|_| Message::Tick),
+            iced::time::every(Duration::from_secs(2)).map(|_| Message::LoadIcons),
             Subscription::run_with_id(
                 "queue_events",
                 futures::stream::unfold(sub, |mut sub| async move {
