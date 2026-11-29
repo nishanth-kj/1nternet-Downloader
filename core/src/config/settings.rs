@@ -114,11 +114,67 @@ pub struct SchedulerSettings {
     /// Monday = 0 … Sunday = 6.
     pub days: [bool; 7],
     pub when_done: WhenDone,
+    /// Use another speed mode during a time window (e.g. slow during work hours).
+    pub speed_enabled: bool,
+    pub speed_from: String,
+    pub speed_to: String,
+    pub speed_days: [bool; 7],
+    pub speed_mode: SpeedMode,
 }
 
 impl Default for SchedulerSettings {
     fn default() -> Self {
-        Self { enabled: false, start_at: "02:00".into(), stop_at: String::new(), days: [true; 7], when_done: WhenDone::Nothing }
+        Self {
+            enabled: false,
+            start_at: "02:00".into(),
+            stop_at: String::new(),
+            days: [true; 7],
+            when_done: WhenDone::Nothing,
+            speed_enabled: false,
+            speed_from: "09:00".into(),
+            speed_to: "18:00".into(),
+            speed_days: [true, true, true, true, true, false, false],
+            speed_mode: SpeedMode::Low,
+        }
+    }
+}
+
+/// True when hour:minute is inside [from, to); a window like 22:00-06:00 crosses midnight.
+pub fn in_window(from: &str, to: &str, hour: u32, minute: u32) -> bool {
+    let (Some((fh, fm)), Some((th, tm))) = (parse_hhmm(from), parse_hhmm(to)) else { return false };
+    let (now, a, b) = (hour * 60 + minute, fh * 60 + fm, th * 60 + tm);
+    if a <= b {
+        now >= a && now < b
+    } else {
+        now >= a || now < b
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn windows() {
+        assert!(in_window("09:00", "18:00", 9, 0));
+        assert!(in_window("09:00", "18:00", 17, 59));
+        assert!(!in_window("09:00", "18:00", 18, 0));
+        assert!(!in_window("09:00", "18:00", 8, 59));
+        assert!(in_window("22:00", "06:00", 23, 30));
+        assert!(in_window("22:00", "06:00", 5, 0));
+        assert!(!in_window("22:00", "06:00", 12, 0));
+        assert!(!in_window("bad", "06:00", 1, 0));
+    }
+
+    #[test]
+    fn scheduled_mode_wins_inside_the_window() {
+        let mut s = Settings::default();
+        s.speed_mode = SpeedMode::Unlimited;
+        s.scheduler.speed_enabled = true;
+        s.scheduler.speed_mode = SpeedMode::Snail;
+        assert_eq!(s.limit_bytes_at(0, 10, 0), 64 * 1024); // Monday 10:00
+        assert_eq!(s.limit_bytes_at(0, 20, 0), 0); // Monday 20:00
+        assert_eq!(s.limit_bytes_at(6, 10, 0), 0); // Sunday isn't selected
     }
 }
 
@@ -267,9 +323,27 @@ impl SiteLogin {
 
 impl Settings {
     /// The download speed limit in effect, in bytes per second (0 = unlimited).
+    /// The limit in effect right now (the scheduled speed window wins while it's active).
     pub fn effective_limit_bytes(&self) -> u64 {
-        self.speed_mode.limit_kbps(self.speed_limit_k_bps) * 1024
+        use chrono::{Datelike, Timelike};
+        let now = chrono::Local::now();
+        self.limit_bytes_at(now.weekday().num_days_from_monday() as usize, now.hour(), now.minute())
     }
+
+    /// The limit at a given weekday (Monday = 0) and time.
+    pub fn limit_bytes_at(&self, weekday: usize, hour: u32, minute: u32) -> u64 {
+        let s = &self.scheduler;
+        let mode = if s.speed_enabled
+            && s.speed_days.get(weekday).copied().unwrap_or(false)
+            && in_window(&s.speed_from, &s.speed_to, hour, minute)
+        {
+            s.speed_mode
+        } else {
+            self.speed_mode
+        };
+        mode.limit_kbps(self.speed_limit_k_bps) * 1024
+    }
+
 }
 
 fn default_max_concurrent() -> u32 {
