@@ -11,17 +11,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:minHeight="68dp"
+        android:minHeight="64dp"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="10dp">
+        android:paddingTop="8dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="8dp">
 
         <FrameLayout
             android:id="@+id/iconContainer"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_icon_badge">
 
             <ImageView
@@ -38,7 +38,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -61,13 +61,13 @@
                 android:progress="0"
                 app:indicatorColor="@color/idm_accent"
                 app:trackColor="@color/idm_progress_track"
-                app:trackCornerRadius="4dp"
-                app:trackThickness="4dp" />
+                app:trackCornerRadius="0dp"
+                app:trackThickness="3dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -78,7 +78,7 @@
                     android:ellipsize="end"
                     android:singleLine="true"
                     android:textColor="@color/classic_muted"
-                    android:textSize="11.5sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/tvTag"
@@ -98,10 +98,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:gravity="end"
-                    android:minWidth="56dp"
+                    android:minWidth="52dp"
                     android:singleLine="true"
                     android:textColor="@color/idm_accent"
-                    android:textSize="11.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -131,7 +131,7 @@
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="0.6dp"
+        android:layout_height="0.5dp"
         android:background="@color/idm_divider" />
 
 </LinearLayout>

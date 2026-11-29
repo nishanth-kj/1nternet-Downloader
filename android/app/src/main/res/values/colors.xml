@@ -1,30 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="classic_blue">#16A34A</color>
-    <color name="classic_blue_dark">#15803D</color>
-    <color name="classic_chrome">#F2F5F3</color>
+    <!-- 1DM 20.0 shipped tokens from 1DM_base.apk resources.arsc -->
+    <color name="classic_blue">#0073EF</color>
+    <color name="classic_blue_dark">#0060C8</color>
+    <color name="classic_chrome">#F5F5F5</color>
     <color name="classic_panel">#FAFAFA</color>
-    <color name="classic_border">#DCE4DF</color>
-    <color name="classic_text">#1A1C1E</color>
-    <color name="classic_muted">#5F6672</color>
+    <color name="classic_border">#E0E0E0</color>
+    <color name="classic_text">#DE000000</color>
+    <color name="classic_muted">#8A000000</color>
     <color name="classic_white">#FFFFFF</color>
     <color name="classic_row">#FFFFFF</color>
-    <color name="classic_selected">#DCFCE7</color>
+    <color name="classic_selected">#1A0073EF</color>
     <color name="classic_danger">#D93025</color>
 
-    <!-- 1DM layout tokens harmonized with browser green -->
-    <color name="idm_accent">#16A34A</color>
+    <color name="idm_accent">#0073EF</color>
     <color name="idm_tab_indicator">#FFD54F</color>
-    <color name="idm_tab_unselected">#C8FFFFFF</color>
-    <color name="idm_success">#15803D</color>
+    <color name="idm_tab_unselected">#999999</color>
+    <color name="idm_success">#8CA638</color>
     <color name="idm_orange">#F46C36</color>
-    <color name="idm_teal">#00897B</color>
+    <color name="idm_teal">#4162F1</color>
     <color name="idm_drawer_bg">#FFFFFF</color>
-    <color name="idm_drawer_header_bg">#16A34A</color>
-    <color name="idm_drawer_selected">#DCFCE7</color>
-    <color name="idm_divider">#1F000000</color>
-    <color name="idm_icon_badge_bg">#EBFBEF</color>
+    <color name="idm_drawer_header_bg">#0073EF</color>
+    <color name="idm_drawer_selected">#140073EF</color>
+    <color name="idm_divider">#10000000</color>
+    <color name="idm_icon_badge_bg">#E8F1FC</color>
     <color name="idm_fab_label_bg">#FFFFFF</color>
     <color name="idm_fab_scrim">#66000000</color>
-    <color name="idm_progress_track">#E3E7F0</color>
+    <color name="idm_progress_track">#DDDDDD</color>
 </resources>

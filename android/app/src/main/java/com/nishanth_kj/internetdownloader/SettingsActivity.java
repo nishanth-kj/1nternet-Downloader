@@ -16,7 +16,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -37,20 +36,9 @@ public class SettingsActivity extends AppCompatActivity {
         setTitle("Settings");
         settings = new AppSettings(this);
 
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        list.setPadding(pad, pad, pad, pad);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        setContentView(scroll);
-
-        // The app theme has no action bar, so the title is part of the page.
-        TextView title = new TextView(this);
-        title.setText("Settings");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
-        list.addView(title);
+        setContentView(R.layout.activity_settings);
+        list = findViewById(R.id.settingsList);
+        findViewById(R.id.btnSettingsBack).setOnClickListener(v -> finish());
 
         heading("Downloads");
         TextView connLabel = label("Connections per download: " + settings.connections());
@@ -280,9 +268,12 @@ public class SettingsActivity extends AppCompatActivity {
     private void heading(String text) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setPadding(0, dp(18), 0, dp(6));
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setTextColor(getColor(R.color.idm_accent));
+        t.setAllCaps(true);
+        t.setLetterSpacing(0.04f);
         list.addView(t);
     }
 
