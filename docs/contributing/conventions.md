@@ -40,7 +40,7 @@ Each one comes from a real bug or a deliberate decision.
 
 - `core/tests/` and `plugins/` (reserved). The suite in `core/tests/` builds
   `DownloadSnapshot` directly, so changing that struct's fields needs the owner's OK.
-- `LICENSE` (non-commercial).
+- `LICENSE` (free license plus paid Company License).
 - `site/AGENTS.md`: `next dev` regenerates its marker block.
 
 ## Rust (`core/`)

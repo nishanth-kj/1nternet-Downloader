@@ -58,5 +58,5 @@ In your summary, say what you verified and what you didn't.
 
 ## Ask before changing
 
-`core/tests/*`, `plugins/`, `LICENSE` (non-commercial), and the generated block in
+`core/tests/*`, `plugins/`, `LICENSE` (free + Company License), and the generated block in
 `site/AGENTS.md`.
