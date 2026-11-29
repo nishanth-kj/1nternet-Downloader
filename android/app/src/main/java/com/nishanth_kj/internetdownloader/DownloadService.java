@@ -21,8 +21,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.json.JSONArray;
@@ -31,17 +31,30 @@ import org.json.JSONObject;
 
 /**
  * Keeps HTTP workers and the torrent session alive while transfers run, and shows a
- * live progress notification with Pause all / Resume all.
+ * live progress notification: a summary plus one row per file (percent, size, speed).
  */
 public class DownloadService extends Service {
     private static final String CHANNEL_ID = "idr_downloads";
     private static final String CHANNEL_DONE = "idr_finished";
+    private static final String GROUP_PROGRESS = "idr.progress";
     private static final int ONGOING_ID = 1;
+    private static final int BATTERY_ID = 2;
+    private static final int ITEM_HTTP = 10_000;
+    private static final int ITEM_HLS = 20_000;
+    private static final int ITEM_TORRENT = 30_000;
+    private static final int ITEM_DIRECT = 40_000;
+    private static final int MAX_ITEM_NOTIFICATIONS = 8;
+
     static final String ACTION_PAUSE_ALL = "com.nishanth_kj.internetdownloader.PAUSE_ALL";
     static final String ACTION_RESUME_ALL = "com.nishanth_kj.internetdownloader.RESUME_ALL";
+    static final String ACTION_PAUSE_ONE = "com.nishanth_kj.internetdownloader.PAUSE_ONE";
+    static final String ACTION_RESUME_ONE = "com.nishanth_kj.internetdownloader.RESUME_ONE";
+    static final String EXTRA_KIND = "kind";
+    static final String EXTRA_ID = "id";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> announced = new HashSet<>();
+    private final Set<Integer> itemNotifs = new HashSet<>();
     private boolean firstPass = true;
     private AppSettings settings;
     private FloatingBubble bubble;
@@ -75,10 +88,18 @@ public class DownloadService extends Service {
         bubble = new FloatingBubble(this);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26 && manager != null) {
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW));
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT));
+            NotificationChannel progress = new NotificationChannel(CHANNEL_ID, "Downloads",
+                    NotificationManager.IMPORTANCE_LOW);
+            progress.setDescription("Live progress for each file");
+            progress.setShowBadge(false);
+            manager.createNotificationChannel(progress);
+            NotificationChannel done = new NotificationChannel(CHANNEL_DONE, "Finished downloads",
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            done.setDescription("One notice when a file finishes");
+            manager.createNotificationChannel(done);
         }
-        startForeground(ONGOING_ID, build("Downloads running", null, 0, 0));
+        startForeground(ONGOING_ID, buildSummary("Downloads running", "Waiting for transfers…",
+                0, 0, Collections.emptyList()));
         TorrentEngine.get().configure(settings);
         TorrentEngine.get().start();
         registerReceiver(lowBattery, new IntentFilter(Intent.ACTION_BATTERY_LOW));
@@ -87,15 +108,43 @@ public class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_PAUSE_ALL.equals(intent.getAction())) {
-            NativeEngine.pauseAll();
-            TorrentEngine.get().pauseAll();
-            for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) HlsEngine.get().pause(s.id);
-        } else if (intent != null && ACTION_RESUME_ALL.equals(intent.getAction())) {
-            NativeEngine.resumeAll();
-            TorrentEngine.get().resumeAll();
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_PAUSE_ALL.equals(action)) {
+                NativeEngine.pauseAll();
+                TorrentEngine.get().pauseAll();
+                for (HlsEngine.Snapshot s : HlsEngine.get().snapshots()) HlsEngine.get().pause(s.id);
+                DirectFetch.get().pauseAll();
+            } else if (ACTION_RESUME_ALL.equals(action)) {
+                NativeEngine.resumeAll();
+                TorrentEngine.get().resumeAll();
+                DirectFetch.get().resumeAll();
+            } else if (ACTION_PAUSE_ONE.equals(action) || ACTION_RESUME_ONE.equals(action)) {
+                one(intent.getStringExtra(EXTRA_KIND), intent.getIntExtra(EXTRA_ID, -1),
+                        ACTION_PAUSE_ONE.equals(action));
+            }
         }
         return START_STICKY;
+    }
+
+    private void one(String kind, int id, boolean pause) {
+        if (id < 0 || kind == null) return;
+        switch (kind) {
+            case "http":
+                if (pause) NativeEngine.pause(id); else NativeEngine.resume(id);
+                break;
+            case "hls":
+                if (pause) HlsEngine.get().pause(id); else HlsEngine.get().resume(id);
+                break;
+            case "direct":
+                if (pause) DirectFetch.get().pause(id); else DirectFetch.get().resume(id);
+                break;
+            case "torrent":
+                if (pause) TorrentEngine.get().pause(id); else TorrentEngine.get().resume(id);
+                break;
+            default:
+                break;
+        }
     }
 
     /** Settings › Battery: pause everything when Android reports low battery. */
@@ -107,7 +156,7 @@ public class DownloadService extends Service {
             TorrentEngine.get().pauseAll();
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
-                manager.notify(2, new NotificationCompat.Builder(context, CHANNEL_DONE)
+                manager.notify(BATTERY_ID, new NotificationCompat.Builder(context, CHANNEL_DONE)
                         .setContentTitle("Downloads paused")
                         .setContentText("The battery is low. Resume them from the app or this notification.")
                         .setSmallIcon(R.mipmap.ic_launcher)
@@ -126,6 +175,7 @@ public class DownloadService extends Service {
             // wasn't registered
         }
         handler.removeCallbacks(tick);
+        cancelItemNotifications();
         if (bubble != null) bubble.hide();
         keepAwake(false);
         super.onDestroy();
@@ -136,8 +186,9 @@ public class DownloadService extends Service {
         return null;
     }
 
-    /** Sums active downloads and speed, and posts "finished" notifications. */
+    /** Sums active downloads and speed, and posts per-file progress + finished notices. */
     private void update() {
+        List<Row> rows = new ArrayList<>();
         int active = 0;
         long done = 0, total = 0;
         double speed = 0;
@@ -147,14 +198,22 @@ public class DownloadService extends Service {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 int status = o.getInt("status");
-                String key = "h" + o.getInt("id");
+                int id = o.getInt("id");
+                String name = o.optString("filename", "Download");
+                long d = o.optLong("downloaded", 0);
+                long t = o.optLong("total", 0);
+                double sp = o.optDouble("speed", 0);
+                String key = "h" + id;
                 if (status == 1) {
                     active++;
-                    speed += o.getDouble("speed");
-                    done += o.getLong("downloaded");
-                    total += o.getLong("total");
+                    speed += sp;
+                    done += d;
+                    total += t;
                 }
-                finished(key, status == 3, o.getString("filename"), o.optString("destination", null));
+                if (status != 3) {
+                    rows.add(new Row(ITEM_HTTP + id, "http", id, name, status, d, t, sp));
+                }
+                finished(key, status == 3, name, o.optString("destination", null), t > 0 ? t : d);
             }
         } catch (Exception ignored) {
             // no downloads yet, or the engine returned nothing
@@ -166,7 +225,23 @@ public class DownloadService extends Service {
                 done += s.downloaded;
                 total += s.total;
             }
-            finished("s" + s.id, s.status == 3, s.name, s.path);
+            if (s.status != 3) {
+                rows.add(new Row(ITEM_HLS + s.id, "hls", s.id, s.name, s.status, s.downloaded, s.total, s.speed));
+            }
+            finished("s" + s.id, s.status == 3, s.name, s.path, s.total > 0 ? s.total : s.downloaded);
+        }
+        for (DirectFetch.Snapshot s : DirectFetch.get().snapshots()) {
+            if (s.status == 1) {
+                active++;
+                speed += s.speed;
+                done += s.downloaded;
+                total += s.total;
+            }
+            if (s.status != 3) {
+                rows.add(new Row(ITEM_DIRECT + s.id, "direct", s.id, s.name, s.status,
+                        s.downloaded, s.total, s.speed));
+            }
+            finished("d" + s.id, s.status == 3, s.name, s.path, s.total > 0 ? s.total : s.downloaded);
         }
         for (TorrentEngine.Snapshot s : TorrentEngine.get().snapshots()) {
             if (s.status == 1) {
@@ -175,7 +250,10 @@ public class DownloadService extends Service {
                 done += s.downloaded;
                 total += s.total;
             }
-            finished("t" + s.id, s.status == 3, s.name, null);
+            if (s.status != 3) {
+                rows.add(new Row(ITEM_TORRENT + s.id, "torrent", s.id, s.name, s.status, s.downloaded, s.total, s.speed));
+            }
+            finished("t" + s.id, s.status == 3, s.name, null, s.total > 0 ? s.total : s.downloaded);
         }
         firstPass = false;
         bubble.update(settings.floatingWindow(), active, rate(speed));
@@ -184,13 +262,44 @@ public class DownloadService extends Service {
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
         if (!settings.progressNotification()) {
-            manager.notify(ONGOING_ID, build("Downloads running", null, 0, 0));
+            cancelItemNotifications();
+            manager.notify(ONGOING_ID, buildSummary("Downloads running",
+                    active == 0 ? "Progress hidden in Settings" : active + " active",
+                    0, 0, Collections.emptyList()));
             return;
         }
-        String title = active == 0 ? "No active downloads" : active + (active == 1 ? " download" : " downloads") + " · " + rate(speed);
-        String text = total > 0 ? bytes(done) + " of " + bytes(total) : null;
-        int pct = total > 0 ? (int) (done * 100 / total) : 0;
-        manager.notify(ONGOING_ID, build(title, text, pct, active));
+        String title = active == 0
+                ? (rows.isEmpty() ? "No active downloads" : rows.size() + " in the list")
+                : active + (active == 1 ? " download" : " downloads") + " · " + rate(speed);
+        String text = total > 0 ? bytes(done) + " of " + bytes(total) : (active > 0 ? rate(speed) : "Tap to open 1IDM");
+        int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+        manager.notify(ONGOING_ID, buildSummary(title, text, pct, active, rows));
+        postItemNotifications(manager, rows);
+    }
+
+    private void postItemNotifications(NotificationManager manager, List<Row> rows) {
+        Set<Integer> live = new HashSet<>();
+        int posted = 0;
+        for (Row row : rows) {
+            if (row.status == 3) continue;
+            if (posted >= MAX_ITEM_NOTIFICATIONS) break;
+            live.add(row.notifId);
+            manager.notify(row.notifId, buildItem(row));
+            posted++;
+        }
+        for (Integer id : new ArrayList<>(itemNotifs)) {
+            if (!live.contains(id)) manager.cancel(id);
+        }
+        itemNotifs.clear();
+        itemNotifs.addAll(live);
+    }
+
+    private void cancelItemNotifications() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            for (Integer id : itemNotifs) manager.cancel(id);
+        }
+        itemNotifs.clear();
     }
 
     /**
@@ -245,7 +354,7 @@ public class DownloadService extends Service {
     }
 
     /** One "finished" notification per download that finished while the app ran. */
-    private void finished(String key, boolean isDone, String name, String path) {
+    private void finished(String key, boolean isDone, String name, String path, long size) {
         if (!isDone) {
             announced.remove(key);
             return;
@@ -254,39 +363,110 @@ public class DownloadService extends Service {
         announced.add(key);
         if (firstPass) return; // already finished before
         if (path != null && settings.moveFinished()) {
-            // Settings › Finished downloads: move into the phone's Downloads folder.
             new Thread(() -> FileTools.moveToDownloads(this, new File(path)), "move-finished").start();
         }
         if (!settings.notifyFinished()) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
+        String sizeText = size > 0 ? bytes(size) : "";
         Notification n = new NotificationCompat.Builder(this, CHANNEL_DONE)
-                .setContentTitle("Download finished")
-                .setContentText(name)
+                .setContentTitle(name == null || name.isEmpty() ? "Download finished" : name)
+                .setContentText(sizeText.isEmpty() ? "Download finished" : "Finished · " + sizeText)
+                .setStyle(new NotificationCompat.BigTextStyle()
+                        .bigText((name == null ? "File" : name)
+                                + " finished"
+                                + (sizeText.isEmpty() ? "" : " (" + sizeText + ")")))
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentIntent(openApp())
                 .setAutoCancel(true)
                 .build();
-        manager.notify(key.hashCode(), n);
+        manager.notify(Math.abs(key.hashCode()) | 0x40000000, n);
     }
 
-    private Notification build(String title, String text, int pct, int active) {
+    private Notification buildSummary(String title, String text, int pct, int active, List<Row> rows) {
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(title)
+                .setContentText(text)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(openApp())
+                .setGroup(GROUP_PROGRESS)
+                .setGroupSummary(true)
+                .setStyle(summaryStyle(title, text, rows))
                 .addAction(0, "Pause all", action(ACTION_PAUSE_ALL))
-                .addAction(0, "Resume all", action(ACTION_RESUME_ALL));
-        if (text != null) b.setContentText(text);
-        if (active > 0) b.setProgress(100, pct, false);
+                .addAction(0, "Resume all", action(ACTION_RESUME_ALL))
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+        if (active > 0) b.setProgress(100, pct, pct <= 0);
+        else b.setProgress(0, 0, false);
+        if (!rows.isEmpty()) b.setSubText(rows.size() + (rows.size() == 1 ? " file" : " files"));
+        return b.build();
+    }
+
+    private NotificationCompat.Style summaryStyle(String title, String text, List<Row> rows) {
+        if (rows.isEmpty()) {
+            return new NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(text);
+        }
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < rows.size(); i++) {
+            if (i > 0) body.append('\n');
+            Row r = rows.get(i);
+            body.append(r.shortName())
+                    .append("  ")
+                    .append(r.statusLabel())
+                    .append("  ")
+                    .append(r.detail());
+        }
+        return new NotificationCompat.BigTextStyle()
+                .setBigContentTitle(title)
+                .bigText(body.toString());
+    }
+
+    private Notification buildItem(Row row) {
+        boolean running = row.status == 1;
+        boolean unknown = row.total <= 0;
+        int pct = row.percent();
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle(row.name)
+                .setContentText(row.statusLabel() + " · " + row.detail())
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(running || row.status == 0 || row.status == 2)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openApp())
+                .setGroup(GROUP_PROGRESS)
+                .setSortKey(String.format(Locale.US, "%02d-%s", row.status, row.name))
+                .setStyle(new NotificationCompat.BigTextStyle()
+                        .setBigContentTitle(row.name)
+                        .bigText(row.statusLabel() + "\n" + row.detail()));
+        if (row.status == 4) {
+            b.setProgress(0, 0, false);
+        } else if (running && unknown) {
+            b.setProgress(100, 0, true);
+        } else {
+            b.setProgress(100, pct, false);
+        }
+        if (row.status == 1) {
+            b.addAction(0, "Pause", itemAction(ACTION_PAUSE_ONE, row));
+        } else if (row.status == 0 || row.status == 2 || row.status == 4) {
+            b.addAction(0, "Resume", itemAction(ACTION_RESUME_ONE, row));
+        }
         return b.build();
     }
 
     private PendingIntent action(String name) {
         Intent i = new Intent(this, DownloadService.class).setAction(name);
-        return PendingIntent.getService(this, name.hashCode(), i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getService(this, name.hashCode(), i,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private PendingIntent itemAction(String action, Row row) {
+        Intent i = new Intent(this, DownloadService.class)
+                .setAction(action)
+                .putExtra(EXTRA_KIND, row.kind)
+                .putExtra(EXTRA_ID, row.engineId);
+        int code = row.notifId * 2 + (ACTION_PAUSE_ONE.equals(action) ? 1 : 0);
+        return PendingIntent.getService(this, code, i,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     private PendingIntent openApp() {
@@ -308,5 +488,58 @@ public class DownloadService extends Service {
 
     static String rate(double bytesPerSec) {
         return bytes((long) bytesPerSec) + "/s";
+    }
+
+    private static final class Row {
+        final int notifId;
+        final String kind;
+        final int engineId;
+        final String name;
+        final int status;
+        final long done;
+        final long total;
+        final double speed;
+
+        Row(int notifId, String kind, int engineId, String name, int status, long done, long total, double speed) {
+            this.notifId = notifId;
+            this.kind = kind;
+            this.engineId = engineId;
+            this.name = name == null || name.isEmpty() ? "Download" : name;
+            this.status = status;
+            this.done = Math.max(0, done);
+            this.total = Math.max(0, total);
+            this.speed = speed;
+        }
+
+        int percent() {
+            if (total <= 0) return 0;
+            return (int) Math.min(100, done * 100 / total);
+        }
+
+        String shortName() {
+            if (name.length() <= 28) return name;
+            return name.substring(0, 12) + "…" + name.substring(name.length() - 12);
+        }
+
+        String statusLabel() {
+            switch (status) {
+                case 0: return "Queued";
+                case 1: return "Downloading";
+                case 2: return "Paused";
+                case 3: return "Finished";
+                case 4: return "Failed";
+                default: return "Status " + status;
+            }
+        }
+
+        String detail() {
+            if (status == 4) return done > 0 ? bytes(done) + " saved" : "Will retry if enabled";
+            String size = total > 0 ? bytes(done) + " of " + bytes(total) : bytes(done);
+            String pct = total > 0 ? percent() + "%" : "…";
+            if (status == 1) return pct + " · " + size + " · " + rate(speed);
+            if (status == 2) return "Paused · " + pct + " · " + size;
+            if (status == 0) return "Waiting · " + pct + " · " + size;
+            return pct + " · " + size;
+        }
     }
 }

@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -22,17 +24,30 @@ public class App extends Application {
     static final int LOCK_AUTHENTICATORS =
             BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
 
+    private static App INSTANCE;
     private int startedActivities;
     private boolean locked = true;
     private boolean prompting;
+    private final Handler lockHandler = new Handler(Looper.getMainLooper());
+    private final Runnable lockWhenBackgrounded = () -> {
+        if (startedActivities == 0) locked = true;
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
+        INSTANCE = this;
         AppSettings settings = new AppSettings(this);
         applyTheme(settings);
         applySpeedLimit(settings);
         registerActivityLifecycleCallbacks(new LockCallbacks());
+    }
+
+    /** Call before starting another activity in this app so the lock does not blank Settings. */
+    static void noteInternalNavigation() {
+        if (INSTANCE == null) return;
+        INSTANCE.locked = false;
+        INSTANCE.lockHandler.removeCallbacks(INSTANCE.lockWhenBackgrounded);
     }
 
     static void applyTheme(AppSettings settings) {
@@ -66,10 +81,18 @@ public class App extends Application {
         @Override
         public void onActivityStarted(@NonNull Activity activity) {
             startedActivities++;
+            // Opening Settings pauses MainActivity first; delay the lock so in-app
+            // navigation is not treated as "went to the background".
+            lockHandler.removeCallbacks(lockWhenBackgrounded);
         }
 
         @Override
         public void onActivityResumed(@NonNull Activity activity) {
+            if (activity instanceof SettingsActivity) {
+                locked = false;
+                Cover.show(activity);
+                return;
+            }
             if (!locked || prompting || !(activity instanceof FragmentActivity)) return;
             if (!new AppSettings(activity).appLock() || !canLock(activity)) {
                 locked = false;
@@ -89,10 +112,11 @@ public class App extends Application {
                 @Override
                 public void onAuthenticationError(int code, @NonNull CharSequence message) {
                     prompting = false;
+                    Cover.show(activity);
                     // Rotating the screen cancels the prompt; the new screen asks again.
                     if (activity.isChangingConfigurations()) return;
-                    // Cancelled or failed for good: leave the app closed.
-                    activity.finishAffinity();
+                    // Keep the task; finishing the affinity looked like a Settings crash.
+                    activity.moveTaskToBack(true);
                 }
             });
             prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
@@ -104,8 +128,11 @@ public class App extends Application {
         @Override
         public void onActivityStopped(@NonNull Activity activity) {
             startedActivities = Math.max(0, startedActivities - 1);
-            // Every screen of the app is in the background: lock again.
-            if (startedActivities == 0 && !activity.isChangingConfigurations()) locked = true;
+            // Every screen of the app is in the background: lock again (after a beat
+            // so Settings / dialogs can start without re-locking).
+            if (startedActivities == 0 && !activity.isChangingConfigurations()) {
+                lockHandler.postDelayed(lockWhenBackgrounded, 800);
+            }
         }
 
         @Override public void onActivityPaused(@NonNull Activity activity) {}

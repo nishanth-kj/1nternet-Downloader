@@ -19,7 +19,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Supports direct HTTP/HTTPS URLs and magnet: links"
+        android:text="HTTP/HTTPS, magnet, or several links (one per line). Batch: file[1-20].zip"
         android:textColor="@color/classic_muted"
         android:textSize="12sp" />
 
@@ -28,15 +28,17 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:textColorHint="@color/classic_muted"
-        app:boxStrokeColor="@color/classic_blue"
-        app:hintTextColor="@color/classic_blue">
+        app:boxStrokeColor="@color/idm_accent"
+        app:hintTextColor="@color/idm_accent">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/etUrl"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Download URL or Magnet URI"
-            android:inputType="textUri"
+            android:gravity="top"
+            android:hint="URL, magnet, several links, or file[1-20].zip"
+            android:inputType="textMultiLine|textUri"
+            android:minLines="2"
             android:textColor="@color/classic_text" />
     </com.google.android.material.textfield.TextInputLayout>
 
@@ -57,8 +59,8 @@
         android:value="4"
         android:valueFrom="1"
         android:valueTo="8"
-        app:thumbColor="@color/classic_blue"
-        app:trackColorActive="@color/classic_blue"
+        app:thumbColor="@color/idm_accent"
+        app:trackColorActive="@color/idm_accent"
         app:trackColorInactive="@color/classic_border" />
 
 </LinearLayout>
