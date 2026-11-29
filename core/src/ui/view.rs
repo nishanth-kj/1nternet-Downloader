@@ -876,6 +876,12 @@ impl IcedApp {
             }
             MenuKind::Help => vec![
                 item("Statistics…", "", Some(Message::OpenStatistics)),
+                item("Check for updates", "", Some(Message::CheckUpdates)),
+                item(
+                    &self.update.as_ref().map(|r| format!("Download version {}…", r.version)).unwrap_or_else(|| "Download update…".into()),
+                    "",
+                    self.update.is_some().then_some(Message::OpenUpdatePage),
+                ),
                 item("Keyboard shortcuts & about…", "", Some(Message::OpenAbout)),
             ],
         }
