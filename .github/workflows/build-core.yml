@@ -129,6 +129,11 @@ jobs:
           $env:PATH = "$PWD\vcpkg_installed\x64-windows\bin;$env:PATH"
           cargo test --release --locked
 
+      - name: Unsigned zip (and Inno Setup if iscc exists)
+        working-directory: core
+        shell: pwsh
+        run: powershell -File packaging/windows/pack.ps1
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -138,6 +143,9 @@ jobs:
             core/target/release/torrent-rasterbar.dll
             core/target/release/libssl-3-x64.dll
             core/target/release/libcrypto-3-x64.dll
+            core/target/release/ffmpeg.exe
+            core/target/release/ffprobe.exe
+            core/target/release/1idm-windows-x64.zip
 
   build-linux:
     name: Build Linux (x64)
@@ -170,11 +178,17 @@ jobs:
         working-directory: core
         run: cargo test --release --locked
 
+      - name: Unsigned tar.gz
+        working-directory: core
+        run: bash packaging/linux/pack.sh
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
           name: 1nternet-Downloader-Linux-x64
-          path: core/target/release/1idm
+          path: |
+            core/target/release/1idm
+            core/target/release/1idm-linux-x64.tar.gz
 
   build-macos:
     name: Build macOS (arm64)
@@ -203,8 +217,14 @@ jobs:
         working-directory: core
         run: cargo test --release --locked
 
+      - name: Unsigned .app bundle
+        working-directory: core
+        run: bash packaging/macos/build-app.sh
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
           name: 1nternet-Downloader-macOS-arm64
-          path: core/target/release/1idm
+          path: |
+            core/target/release/1idm
+            core/target/release/1nternet Downloader.app

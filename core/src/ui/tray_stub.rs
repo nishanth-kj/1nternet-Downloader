@@ -1,5 +1,5 @@
-//! No tray icon on this OS yet (Linux needs a GTK main loop for `tray-icon`). Closing the
-//! window exits the app here.
+//! No tray icon on this OS. Linux uses StatusNotifierItem (`tray_linux.rs`); this stub
+//! is for other targets. Closing the window exits the app here.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {

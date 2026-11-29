@@ -2371,15 +2371,15 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void restartItem(DownloadItem item) {
         if (item == null) return;
-        if (HlsEngine.owns(item.id)) {
-            HlsEngine.get().pause(item.id);
-            HlsEngine.get().resume(item.id);
+        if (item.isTorrent || TorrentEngine.owns(item.id)) {
+            TorrentEngine.get().remove(item.id);
+            startDownloadFromUrl(item.url, item.threads);
         } else if (DirectFetch.owns(item.id)) {
             DirectFetch.get().pause(item.id);
             DirectFetch.get().resume(item.id);
-        } else if (item.isTorrent) {
-            TorrentEngine.get().remove(item.id);
-            startDownloadFromUrl(item.url, item.threads);
+        } else if (HlsEngine.owns(item.id)) {
+            HlsEngine.get().pause(item.id);
+            HlsEngine.get().resume(item.id);
         } else {
             nativeRestartDownload(item.id);
         }
@@ -2601,30 +2601,62 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     @Override
     public void onPause(DownloadItem item) {
-        if (HlsEngine.owns(item.id)) HlsEngine.get().pause(item.id);
+        if (item.isTorrent || TorrentEngine.owns(item.id)) TorrentEngine.get().pause(item.id);
         else if (DirectFetch.owns(item.id)) DirectFetch.get().pause(item.id);
-        else if (item.isTorrent) TorrentEngine.get().pause(item.id);
+        else if (HlsEngine.owns(item.id)) HlsEngine.get().pause(item.id);
         else nativePauseDownload(item.id);
         refreshDownloads();
     }
 
     @Override
     public void onResume(DownloadItem item) {
-        if (HlsEngine.owns(item.id)) HlsEngine.get().resume(item.id);
+        if (item.isTorrent || TorrentEngine.owns(item.id)) TorrentEngine.get().resume(item.id);
         else if (DirectFetch.owns(item.id)) DirectFetch.get().resume(item.id);
-        else if (item.isTorrent) TorrentEngine.get().resume(item.id);
+        else if (HlsEngine.owns(item.id)) HlsEngine.get().resume(item.id);
         else nativeResumeDownload(item.id);
         refreshDownloads();
     }
 
     @Override
     public void onCancel(DownloadItem item) {
-        if (HlsEngine.owns(item.id)) HlsEngine.get().remove(item.id, false);
-        else if (DirectFetch.owns(item.id)) DirectFetch.get().remove(item.id, false);
-        else if (item.isTorrent) TorrentEngine.get().remove(item.id);
-        else nativeRemoveDownload(item.id, false);
-        store.delete(item.url);
+        dropDownload(item, false);
+    }
+
+    /** Stops the engine job, drops the store row, and refreshes so the item cannot come back. */
+    private void dropDownload(DownloadItem item, boolean deleteFile) {
+        dropDownloadQuiet(item, deleteFile);
         refreshDownloads();
+    }
+
+    private void dropDownloadQuiet(DownloadItem item, boolean deleteFile) {
+        if (item == null) return;
+        if (item.isTorrent || TorrentEngine.owns(item.id)) {
+            TorrentEngine.get().remove(item.id);
+            if (item.url != null) TorrentEngine.get().removeSource(item.url);
+        } else if (DirectFetch.owns(item.id)) {
+            DirectFetch.get().remove(item.id, deleteFile);
+        } else if (HlsEngine.owns(item.id)) {
+            HlsEngine.get().remove(item.id, deleteFile);
+        } else {
+            nativeRemoveDownload(item.id, deleteFile);
+        }
+        if (item.url != null && !item.url.isEmpty()) {
+            DirectFetch.get().removeUrl(item.url, deleteFile);
+            HlsEngine.get().removeUrl(item.url, deleteFile);
+            try {
+                String jsonStr = nativeGetAllDownloads();
+                if (jsonStr != null && !jsonStr.isEmpty()) {
+                    JSONArray arr = new JSONArray(jsonStr);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject obj = arr.getJSONObject(i);
+                        if (item.url.equals(obj.optString("url"))) {
+                            nativeRemoveDownload(obj.getInt("id"), deleteFile);
+                        }
+                    }
+                }
+            } catch (Exception ignored) { /* native list is best-effort */ }
+            store.delete(item.url);
+        }
     }
 
     @Override
@@ -2648,7 +2680,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         popup.getMenu().add(0, 9, 5, "Move up");
         popup.getMenu().add(0, 10, 6, "Move down");
         if (item.status == 3 && !item.isTorrent) popup.getMenu().add(0, 11, 7, "Check for a newer version");
-        popup.getMenu().add(0, 7, 8, "Delete from list");
+        popup.getMenu().add(0, 7, 8, "Delete…");
         popup.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
                 case 1: onPause(item); return true;
@@ -2657,7 +2689,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 4: restartItem(item); return true;
                 case 5: viewItemSegments(item); return true;
                 case 6: copyItemUrl(item); return true;
-                case 7: onCancel(item); return true;
+                case 7: confirmDeleteOne(item); return true;
                 case 8: askComment(item); return true;
                 case 9: moveItem(item, -1); return true;
                 case 10: moveItem(item, 1); return true;
@@ -2701,6 +2733,17 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         }
     }
 
+    private void confirmDeleteOne(DownloadItem item) {
+        if (item == null) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Delete this download?")
+                .setMessage("Remove it from the list. The file can stay on the phone, or be deleted too.")
+                .setPositiveButton("Delete from list", (d, w) -> dropDownload(item, false))
+                .setNeutralButton("Delete file too", (d, w) -> dropDownload(item, true))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void confirmDeleteSelected() {
         List<DownloadItem> picked = adapter.checkedItems();
         if (picked.isEmpty()) {
@@ -2708,11 +2751,17 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Delete " + picked.size() + " download(s) from the list?")
-                .setMessage("The files stay on the phone.")
-                .setPositiveButton("Delete", (d, w) -> {
-                    for (DownloadItem item : picked) onCancel(item);
+                .setTitle("Delete " + picked.size() + " download(s)?")
+                .setMessage("Remove them from the list. The files can stay on the phone, or be deleted too.")
+                .setPositiveButton("Delete from list", (d, w) -> {
+                    for (DownloadItem item : picked) dropDownloadQuiet(item, false);
                     adapter.clearSelection();
+                    refreshDownloads();
+                })
+                .setNeutralButton("Delete files too", (d, w) -> {
+                    for (DownloadItem item : picked) dropDownloadQuiet(item, true);
+                    adapter.clearSelection();
+                    refreshDownloads();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

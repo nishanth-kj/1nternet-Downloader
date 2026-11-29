@@ -791,3 +791,56 @@ pub(crate) fn read_list<T>(id: i32, call: unsafe extern "C" fn(i32, *mut T, i32)
         cap = total;
     }
 }
+
+#[cfg(all(test, idr_libtorrent))]
+mod live_tests {
+    use super::TorrentServiceImpl;
+    use crate::constants::TorrentStatus;
+    use std::time::{Duration, Instant};
+
+    /// Official Ubuntu desktop image torrent (legal Linux distro). Completing it would
+    /// pull several GB; this test only waits for a name / Downloading, then removes
+    /// the data. Set IDR_NET_E2E=1 and run `cargo test --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn ubuntu_torrent_metadata_then_remove() {
+        if std::env::var("IDR_NET_E2E").ok().as_deref() != Some("1") {
+            eprintln!("skip: set IDR_NET_E2E=1 to hit the network");
+            return;
+        }
+        assert!(TorrentServiceImpl::available(), "this build has no libtorrent");
+        let url = "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-desktop-amd64.iso.torrent";
+        let path = TorrentServiceImpl::fetch_torrent_file(url)
+            .await
+            .expect("official Ubuntu .torrent should download");
+        let dest = std::env::temp_dir().join(format!("idr_torrent_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dest);
+        let id = TorrentServiceImpl::add(path.to_str().unwrap(), &dest, true).expect("add ubuntu torrent");
+        let deadline = Instant::now() + Duration::from_secs(90);
+        let mut last = None;
+        while Instant::now() < deadline {
+            if let Some(s) = TorrentServiceImpl::snapshot(id) {
+                last = Some(s.clone());
+                let named = s.name.to_ascii_lowercase().contains("ubuntu");
+                let active = s.status == TorrentStatus::Downloading || s.downloaded_bytes > 0;
+                if named || active {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let snap = last.expect("libtorrent never produced a snapshot");
+        TorrentServiceImpl::pause(id);
+        TorrentServiceImpl::remove(id, true);
+        let _ = std::fs::remove_dir_all(&dest);
+        assert!(
+            snap.name.to_ascii_lowercase().contains("ubuntu")
+                || snap.status == TorrentStatus::Downloading
+                || snap.downloaded_bytes > 0,
+            "ubuntu torrent never reached metadata/Downloading: name={:?} status={:?} bytes={}",
+            snap.name,
+            snap.status,
+            snap.downloaded_bytes
+        );
+    }
+}

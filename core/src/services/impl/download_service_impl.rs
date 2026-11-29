@@ -1286,6 +1286,72 @@ mod mirror_tests {
     }
 }
 
+#[cfg(test)]
+mod hls_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn serve_hls(seg0: &'static [u8], seg1: &'static [u8]) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.lines().next().unwrap_or("").split(' ').nth(1).unwrap_or("");
+                    let (body, ctype): (&[u8], &str) = match path {
+                        "/master.m3u8" => (
+                            b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nindex.m3u8\n",
+                            "application/vnd.apple.mpegurl",
+                        ),
+                        "/index.m3u8" => (
+                            b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nseg0.ts\n#EXTINF:1.0,\nseg1.ts\n#EXT-X-ENDLIST\n",
+                            "application/vnd.apple.mpegurl",
+                        ),
+                        "/seg0.ts" => (seg0, "video/mp2t"),
+                        "/seg1.ts" => (seg1, "video/mp2t"),
+                        _ => {
+                            let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                            return;
+                        }
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        ctype,
+                        body.len()
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    if !req.starts_with("HEAD ") {
+                        let _ = sock.write_all(body).await;
+                    }
+                });
+            }
+        });
+        base
+    }
+
+    #[tokio::test]
+    async fn downloads_local_hls_segments_in_order() {
+        let base = serve_hls(b"TSSEG0", b"TSSEG1").await;
+        let dir = std::env::temp_dir().join(format!("idr_hls_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let dest = dir.join("stream.ts");
+        let mut settings = Settings::default();
+        settings.automation.keep_streams_as_ts = true;
+        let task = DownloadServiceImpl::new(42, format!("{}/master.m3u8", base), dest.clone(), settings).unwrap();
+        let res = task.run().await;
+        let bytes = std::fs::read(&dest).unwrap_or_default();
+        let status = *task.status.read();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(res.is_ok(), "{:?}", res);
+        assert_eq!(status, DownloadStatus::Completed);
+        assert_eq!(bytes, b"TSSEG0TSSEG1");
+    }
+}
+
 /// FFmpeg to run: the path set in Options › Advanced, the copy next to 1idm.exe (shipped
 /// like the libtorrent DLLs), the one Get FFmpeg saved, the WinGet install, or PATH.
 /// yt-dlp arguments for Options › Advanced › Video sites (container or audio only, highest resolution).

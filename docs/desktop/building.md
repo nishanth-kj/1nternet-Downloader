@@ -52,6 +52,7 @@ Run from `core/`:
 cargo run                  # debug build, then start the app
 cargo build --release      # target/release/1idm(.exe)
 cargo test                 # unit tests (src/) and the suite in tests/
+cargo test --release       # same tests, release profile (CI). Local rustc 1.98 can OOM on iced; use debug tests then.
 cargo check                # type-check without linking (works while the app is running)
 ```
 
@@ -72,9 +73,25 @@ There are no setup scripts. The app does this itself (`src/services/impl/platfor
 - **`idr://` links** (from the browser extension) are registered at startup if missing:
   Windows under `HKCU\Software\Classes\idr`; Linux with a `.desktop` file and `xdg-mime`.
   On macOS the URL scheme comes from the app bundle's `Info.plist` (see
-  `core/packaging/macos/Info.plist`).
+  `core/packaging/macos/Info.plist`). While the app is already running, macOS
+  sends `kAEGetURL`; `macos_open_url.rs` feeds those links into the same queue
+  as the Unix-socket IPC.
 - **Start at login** (Options › General): Windows `Run` key, macOS LaunchAgent, Linux
   `~/.config/autostart`.
+
+## Packages (unsigned)
+
+From `core/` after `cargo build --release`:
+
+| OS | Command | Output |
+| --- | --- | --- |
+| Windows | `powershell -File packaging/windows/pack.ps1` | `target/release/1idm-windows-x64.zip`; `1idm-setup-windows-x64.exe` when Inno Setup (`iscc`) is installed |
+| macOS | `bash packaging/macos/build-app.sh` | `target/release/1nternet Downloader.app` |
+| Linux | `bash packaging/linux/pack.sh` | `target/release/1idm-linux-x64.tar.gz` |
+
+These are unsigned. A signed Windows installer needs a code-signing certificate.
+Apple notarization needs a Developer ID and a Mac. CI uploads the same unsigned
+archives next to the raw binary.
 
 ## Where the app keeps its data
 

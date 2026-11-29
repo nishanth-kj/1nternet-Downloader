@@ -57,8 +57,9 @@ public final class HlsEngine {
         return isHls(url) || DashManifest.isDash(url);
     }
 
+    /** HLS/DASH ids are 200001–299999. DirectFetch starts at 300000. */
     public static boolean owns(int id) {
-        return id > ID_BASE;
+        return id > ID_BASE && id < 300000;
     }
 
     public static final class Snapshot {
@@ -142,10 +143,22 @@ public final class HlsEngine {
         Job j = jobs.remove(id);
         if (j == null) return;
         j.stop = true;
-        if (deleteFile) {
+        if (deleteFile && j.s.path != null) {
             //noinspection ResultOfMethodCallIgnored
             new File(j.s.path).delete();
+            //noinspection ResultOfMethodCallIgnored
+            new File(j.s.path + ".part").delete();
         }
+    }
+
+    /** Drops every job for this address (id can be wrong after a mis-route). */
+    public synchronized void removeUrl(String url, boolean deleteFile) {
+        if (url == null || url.isEmpty()) return;
+        List<Integer> ids = new ArrayList<>();
+        for (Job j : jobs.values()) {
+            if (url.equals(j.s.url)) ids.add(j.s.id);
+        }
+        for (int id : ids) remove(id, deleteFile);
     }
 
     public synchronized List<Snapshot> snapshots() {

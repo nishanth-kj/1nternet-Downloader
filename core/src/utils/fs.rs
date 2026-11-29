@@ -112,13 +112,17 @@ mod sidecar_tests {
 
     #[test]
     fn distinct_sidecars_for_same_stem() {
-        let mp4 = Path::new(r"C:\dl\clip.mp4");
-        let zip = Path::new(r"C:\dl\clip.zip");
-        let a = temp_sidecar(mp4);
-        let b = temp_sidecar(zip);
+        // Join so this is a real two-component path on Windows and Unix. A raw
+        // `C:\dl\clip.mp4` string is one filename on Unix, so ends_with() fails in CI.
+        let dir = Path::new("dl");
+        let mp4 = dir.join("clip.mp4");
+        let zip = dir.join("clip.zip");
+        let a = temp_sidecar(&mp4);
+        let b = temp_sidecar(&zip);
         assert_ne!(a, b);
-        assert!(a.ends_with("clip.mp4.idm_tmp"));
-        assert!(b.ends_with("clip.zip.idm_tmp"));
-        assert_eq!(legacy_temp_sidecar(mp4), legacy_temp_sidecar(zip));
+        assert_eq!(a.file_name().and_then(|n| n.to_str()), Some("clip.mp4.idm_tmp"));
+        assert_eq!(b.file_name().and_then(|n| n.to_str()), Some("clip.zip.idm_tmp"));
+        assert_eq!(legacy_temp_sidecar(&mp4), legacy_temp_sidecar(&zip));
+        assert_eq!(legacy_temp_sidecar(&mp4).file_name().and_then(|n| n.to_str()), Some("clip.idm_tmp"));
     }
 }

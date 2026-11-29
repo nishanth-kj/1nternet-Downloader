@@ -31,18 +31,23 @@ These five engine bugs were fixed on `sprint_0.1.0`:
 Still open:
 
 - Full `cargo test --release` of the Iced GUI stack can OOM on this machine under
-  rustc 1.98 with `gpu-allocator` 0.25 (`AllocationError: Display`). Engine tests
-  are the release gate for the download core.
+  rustc 1.98 with `gpu-allocator` 0.25 (`AllocationError: Display`). GitHub Actions
+  still runs `cargo test --release --locked` as the engine/UI unit-test gate.
 - The Astro site now has docs, download, FAQ, privacy and license pages. There is
   still no changelog feed and no generated blog.
-- No Windows/macOS/Linux installers, and no signed/notarized macOS build.
+- Packages are unsigned: Windows zip (+ Inno Setup when `iscc` is installed),
+  macOS `.app`, Linux tar.gz. There is no code-signing certificate and no Apple
+  notarization from this Windows box.
 
 ## Cross-platform gaps
 
-- Linux has no tray icon yet (`tray-icon` needs a GTK main loop); closing the window exits.
-- macOS: `idr://` is declared in the app bundle's `Info.plist`, but the app doesn't yet
-  receive macOS "open URL" events, so links reach it only when it isn't already running.
-- No installers yet (Windows MSI/setup, macOS `.app`/`.dmg`, Linux AppImage/deb).
+- Linux tray uses StatusNotifierItem (`ksni` over D-Bus), not GTK. The icon is
+  missing when the desktop has no tray service; closing the window then exits.
+- macOS `idr://` is declared in `core/packaging/macos/Info.plist` and handled
+  while running via `kAEGetURL`. That path needs a Mac to confirm against a real
+  browser hand-off.
+- Installers exist as unsigned zip / `.app` / tar.gz recipes. A signed Windows
+  setup and a notarized macOS `.dmg` still need certificates and a Mac.
 
 ## Tooling to update
 
@@ -71,3 +76,5 @@ per-download speed limit, and an installer. (HLS and DASH stream downloads are d
 ## Android and browser
 
 - Android: test range validation and pause/resume on a physical device each release.
+- Android list delete routes by exclusive engine id ranges (torrent / HLS / DirectFetch
+  / native). HTTP downloads no longer stay in the list after Delete.

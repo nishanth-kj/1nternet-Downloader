@@ -8,7 +8,10 @@ pub mod theme;
 mod torrent_ui;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod tray;
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 #[path = "tray_stub.rs"]
 mod tray;
 pub(crate) mod view;

@@ -34,6 +34,11 @@ public final class TorrentEngine {
         return INSTANCE;
     }
 
+    /** Torrent ids are 100001–199999. HLS starts at 200000. */
+    public static boolean owns(int id) {
+        return id > ID_BASE && id < 200000;
+    }
+
     public static final class Snapshot {
         public int id;
         public String source;
@@ -165,10 +170,22 @@ public final class TorrentEngine {
     }
 
     public synchronized void remove(int id) {
-        Task task = tasks.remove(id);
+        Task task = tasks.get(id);
         if (task == null) return;
         TorrentHandle handle = handleFor(task);
+        tasks.remove(id);
+        pausedWhenFinished.remove(id);
         if (handle != null && handle.isValid()) session.remove(handle);
+    }
+
+    /** Drops every torrent for this magnet or .torrent path. */
+    public synchronized void removeSource(String source) {
+        if (source == null || source.isEmpty()) return;
+        List<Integer> ids = new ArrayList<>();
+        for (Task task : tasks.values()) {
+            if (source.equals(task.source)) ids.add(task.id);
+        }
+        for (int id : ids) remove(id);
     }
 
     public synchronized void pauseAll() {

@@ -65,10 +65,22 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 # Site-login and proxy passwords go to the OS keychain, never to settings files.
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-# System tray icon and decoding its PNG
-tray-icon = "0.25"
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+# Tray PNG (Windows/macOS tray-icon, Linux StatusNotifierItem)
 image = { version = "0.24", default-features = false, features = ["png"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# System tray icon (GTK-backed on Linux, so Linux uses ksni instead)
+tray-icon = "0.25"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem over D-Bus; no GTK main loop (iced/winit owns the display)
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# kAEGetURL when idr:// opens while the app is already running
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSString"] }
 
 [target.'cfg(not(windows))'.dependencies]
 # OS light/dark mode on macOS and Linux

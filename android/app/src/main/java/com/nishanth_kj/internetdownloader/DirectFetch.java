@@ -105,20 +105,32 @@ public final class DirectFetch {
     }
 
     public void remove(int id, boolean deleteFile) {
-        Job found = null;
+        dropJobs(id, null, deleteFile);
+    }
+
+    /** Drops every job for this address (id can be wrong after a mis-route). */
+    public void removeUrl(String url, boolean deleteFile) {
+        dropJobs(-1, url, deleteFile);
+    }
+
+    private void dropJobs(int id, String url, boolean deleteFile) {
+        List<Job> found = new ArrayList<>();
         synchronized (jobs) {
-            for (int i = 0; i < jobs.size(); i++) {
-                if (jobs.get(i).s.id == id) {
-                    found = jobs.remove(i);
-                    break;
-                }
+            for (int i = jobs.size() - 1; i >= 0; i--) {
+                Job j = jobs.get(i);
+                boolean match = (id >= 0 && j.s.id == id)
+                        || (url != null && !url.isEmpty() && url.equals(j.s.url));
+                if (match) found.add(jobs.remove(i));
             }
         }
-        if (found == null) return;
-        found.stop = true;
-        if (deleteFile) {
-            new File(found.s.path).delete();
-            new File(found.s.path + ".part").delete();
+        for (Job j : found) {
+            j.stop = true;
+            if (deleteFile && j.s.path != null) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(j.s.path).delete();
+                //noinspection ResultOfMethodCallIgnored
+                new File(j.s.path + ".part").delete();
+            }
         }
     }
 

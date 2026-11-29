@@ -5,6 +5,8 @@ pub mod model;
 pub mod services;
 pub mod ui;
 pub mod utils;
+#[cfg(target_os = "macos")]
+pub mod macos_open_url;
 
 pub use config::*;
 pub use constants::*;

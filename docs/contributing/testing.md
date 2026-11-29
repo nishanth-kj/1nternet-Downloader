@@ -7,7 +7,7 @@ verified, and what you didn't, in every change.
 
 | Product | Command |
 | --- | --- |
-| Desktop | `cd core && cargo test` |
+| Desktop | `cd core && cargo test` (CI also runs `cargo test --release --locked`) |
 | Extension | `node --check browser/<name>/{background,popup,content}.js`, plus the drift check in CI |
 | Website | `cd site && npm run lint && npm run build` |
 
@@ -24,6 +24,8 @@ Run this after any change under `core/src/services/` or `core/cpp/`:
    restart and remove by hand.
 5. For torrents, use a legal test torrent (for example an official Linux image), check
    that it reaches Downloading with data on disk, then remove it with its files.
+   `IDR_NET_E2E=1 cargo test --ignored ubuntu_torrent_metadata_then_remove` does
+   that with the Ubuntu 24.04 desktop `.torrent` (metadata, then pause and delete).
 
 `core/tests/e2e/README.md` still describes the old C++ app; follow the steps above
 instead.
@@ -69,4 +71,11 @@ instead.
 
 - [ ] Clean Windows and Android builds; website lint and build.
 - [ ] Artifacts on a versioned GitHub release with SHA-256 checksums and notes.
+- [ ] Unsigned zip / `.app` / tar.gz from `core/packaging/` (signed/notarized builds
+      still need certificates).
 - [ ] Skipped checks and known limits are listed in the release notes.
+
+Local `cargo test --release` of the full Iced GUI can run out of memory on rustc
+1.98 with `gpu-allocator` 0.25. GitHub-hosted runners still run that command.
+Work around a local OOM with `cargo test` (debug) or
+`CARGO_PROFILE_RELEASE_LTO=false cargo test --release --lib --test suite`.

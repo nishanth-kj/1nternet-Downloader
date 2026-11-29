@@ -96,6 +96,10 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
+    // macOS: idr:// while this copy is already running arrives as kAEGetURL, not argv.
+    #[cfg(target_os = "macos")]
+    idm_lib::macos_open_url::register(Arc::clone(&queue_manager));
+
     // 7. Handle initial forwarded URL if any
     if let Some(url) = forwarded_url {
         let qm_initial = Arc::clone(&queue_manager);
