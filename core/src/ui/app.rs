@@ -39,10 +39,6 @@ pub enum Filter {
     Torrents,
     /// Torrents: finished and sharing.
     Seeding,
-    /// Anything moving data right now.
-    Active,
-    /// Unfinished and not moving.
-    Inactive,
 }
 
 impl Filter {
@@ -58,8 +54,6 @@ impl Filter {
             Filter::Failed => d.status == DownloadStatus::Error,
             Filter::Torrents => d.is_torrent,
             Filter::Seeding => d.is_torrent && d.status == DownloadStatus::Completed,
-            Filter::Active => d.speed_bytes_per_sec > 0.0,
-            Filter::Inactive => d.speed_bytes_per_sec <= 0.0 && d.status != DownloadStatus::Completed,
         }
     }
 }
@@ -92,12 +86,14 @@ impl MenuKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailsTab {
     General,
-    Connections,
-    // Torrents only
+    /// Torrents only
     Trackers,
+    /// Peers for torrents, connections for files.
     Peers,
-    Files,
-    Pieces,
+    HttpSources,
+    /// Torrents only: the files inside.
+    Content,
+    Speed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -569,6 +565,10 @@ pub struct IcedApp {
     pub(super) tag_filter: Option<String>,
     /// Sidebar torrent category filter.
     pub(super) category_filter: Option<String>,
+    /// Speed tab: total and selected-item download speed, one sample a second.
+    pub(super) speed_total: std::collections::VecDeque<f64>,
+    pub(super) speed_selected: std::collections::VecDeque<f64>,
+    pub(super) speed_selected_id: Option<DownloadId>,
     /// Category dialog: new category name and folder.
     pub(super) cat_name: String,
     pub(super) cat_folder: String,
@@ -654,6 +654,9 @@ impl IcedApp {
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
             tag_filter: None,
             category_filter: None,
+            speed_total: std::collections::VecDeque::new(),
+            speed_selected: std::collections::VecDeque::new(),
+            speed_selected_id: None,
             cat_name: String::new(),
             cat_folder: String::new(),
             cat_move: true,
@@ -758,6 +761,26 @@ impl IcedApp {
             if self.prefs.open_folder_when_done {
                 open_path(&s.destination, true);
             }
+        }
+    }
+
+    /// One speed sample a second for the Speed tab (five minutes kept).
+    fn sample_speed(&mut self) {
+        use crate::ui::speed_graph::SPEED_SAMPLES;
+        let total: f64 = self.downloads.iter().map(|d| d.speed_bytes_per_sec).sum();
+        self.speed_total.push_back(total);
+        let sel = self.selected.first().copied();
+        if sel != self.speed_selected_id {
+            self.speed_selected.clear();
+            self.speed_selected_id = sel;
+        }
+        let s = sel.and_then(|id| self.downloads.iter().find(|d| d.id == id)).map(|d| d.speed_bytes_per_sec).unwrap_or(0.0);
+        self.speed_selected.push_back(s);
+        while self.speed_total.len() > SPEED_SAMPLES {
+            self.speed_total.pop_front();
+        }
+        while self.speed_selected.len() > SPEED_SAMPLES {
+            self.speed_selected.pop_front();
         }
     }
 
@@ -909,6 +932,9 @@ impl IcedApp {
                 }
                 // Follow Windows light/dark changes (checked every ~5 s).
                 self.ticks = self.ticks.wrapping_add(1);
+                if self.ticks % 4 == 0 {
+                    self.sample_speed();
+                }
                 if self.prefs.theme == ThemeMode::System && self.ticks % 20 == 0 {
                     self.apply_theme();
                 }
