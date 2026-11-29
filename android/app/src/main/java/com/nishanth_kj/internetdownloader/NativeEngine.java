@@ -18,6 +18,9 @@ public final class NativeEngine {
 
     public static native void resumeAll();
 
+    /** Starts an HTTP download without an activity (RSS feeds). Returns its id. */
+    public static native int startDownload(String url, String destination, int threads);
+
     /** Total download speed for all normal downloads, bytes per second (0 = no limit). */
     public static native void setSpeedLimit(long bytesPerSecond);
 }

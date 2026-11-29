@@ -96,3 +96,22 @@ appear in the list (ids above 200000) and in the notification.
   `finished_at` column (database version 2); files are kept.
 - **Quick Settings tile** "Downloads": pauses everything when something is running,
   otherwise resumes all.
+
+## Streams, scheduler, RSS, tabs, floating window
+
+- **DASH** (`.mpd`): `DashManifest` (plain Java, tested on the desktop) picks the best video
+  and audio track; `HlsEngine.runDash` downloads both and joins them with `MediaMuxer`. If
+  joining fails, `<name>.video.mp4` and `<name>.audio.m4a` are kept. DRM and live streams are refused.
+- **Scheduler** (Settings › Scheduler): `SchedulerReceiver` resumes everything at the start time
+  and pauses at the stop time, daily (inexact alarms, re-armed after a restart).
+- **RSS feeds** (Settings › RSS feeds): `RssReceiver` checks about every 30 minutes and downloads
+  new items whose title has all the feed's words; items present when a feed is added are
+  only remembered. Uses `NativeEngine.startDownload` (no activity needed).
+- **Checksum**: tapping a finished file offers Verify checksum (MD5 / SHA-1 / SHA-256 by length,
+  or show the SHA-256).
+- **Move finished files** (Settings › Finished downloads, Android 10+): into
+  `Download/1nternet Downloader` through MediaStore; Open still works (the new location is
+  remembered). Also available per file from the tap menu.
+- **Browser tabs**: the number button next to Go lists tabs, opens a new one or closes the current one.
+- **Floating window** (Settings › Floating window): a draggable bubble over other apps with the
+  active count and speed (needs "Display over other apps").
