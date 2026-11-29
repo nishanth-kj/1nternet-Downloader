@@ -151,3 +151,9 @@ appear in the list (ids above 200000) and in the notification.
   `NativeEngine.setNetworkOptions`, set with the speed limit in `App.applySpeedLimit`).
 - Downloads started from the in-app browser send the page they came from (Referer) and the
   site's cookies (`NativeEngine.setRequestHeaders`, kept in memory only).
+
+## Restart links that can't resume
+
+The engine reports `resumable` (the server accepted ranges) for each download. When such a
+download fails and Settings › **Restart links that can't resume** is on (default), the service
+starts it over from 0 once (`NativeEngine.restart`) instead of only retrying.

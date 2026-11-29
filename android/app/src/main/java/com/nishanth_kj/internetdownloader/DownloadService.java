@@ -330,6 +330,14 @@ public class DownloadService extends Service {
                 } else if (r[0] >= 3) {
                     failed(id, o.optString("filename"));
                 }
+            } else if (status == 4 && !o.optBoolean("resumable", true) && settings.autoRestartNonResumable()
+                    && restartedOnce.add(id)) {
+                // The server can't continue this one: start it over (once).
+                try {
+                    NativeEngine.restart(id);
+                } catch (UnsatisfiedLinkError e) {
+                    failed(id, o.optString("filename"));
+                }
             } else if (status == 4) {
                 failed(id, o.optString("filename"));
             } else if (status == 3) {
@@ -387,6 +395,8 @@ public class DownloadService extends Service {
 
     /** One "finished" notification per download that finished while the app ran. */
     private final Set<Integer> failedAnnounced = new HashSet<>();
+    /** Downloads already restarted from 0 because their server can't resume. */
+    private final Set<Integer> restartedOnce = new HashSet<>();
 
     /** Settings › Notify when a download fails: once per failure, after the retries. */
     private void failed(int id, String name) {

@@ -31,6 +31,9 @@ public final class NativeEngine {
     /** Proxy ("" = none), user agent ("" = default), connect timeout (s) and "Name: value" header lines. */
     public static native void setNetworkOptions(String proxy, String userAgent, int connectTimeoutSeconds, String headers);
 
+    /** Starts a download over from the beginning. */
+    public static native void restart(int id);
+
     /** Speed limit for one link, bytes/s per connection (0 = none); applies to new connections. */
     public static native void setUrlSpeedLimit(String url, long bytesPerConnection);
 

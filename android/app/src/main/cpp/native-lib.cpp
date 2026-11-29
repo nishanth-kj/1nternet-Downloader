@@ -343,6 +343,8 @@ namespace idr_android
         std::atomic<Status> status{Status::Queued};
         std::atomic<int> numThreads{4};
         std::atomic<bool> stopRequested{false};
+        /** False when the server doesn't accept ranges: a failure can't continue, only restart. */
+        std::atomic<bool> resumable{true};
 
         std::thread workerThread;
 
@@ -433,6 +435,8 @@ namespace idr_android
             }
 
             auto probe = net::Probe(url);
+            if (probe.ok)
+                resumable = probe.acceptRanges;
             if (probe.ok && probe.contentLength > 0)
             {
                 totalBytes = static_cast<uint64_t>(probe.contentLength);
@@ -674,7 +678,8 @@ namespace idr_android
                        << "\"speed\":" << t->speed.load() << ","
                        << "\"status\":" << static_cast<int>(t->status.load()) << ","
                        << "\"threads\":" << t->numThreads.load() << ","
-                       << "\"isTorrent\":" << (t->isTorrent ? "true" : "false")
+                       << "\"isTorrent\":" << (t->isTorrent ? "true" : "false") << ","
+                       << "\"resumable\":" << (t->resumable.load() ? "true" : "false")
                        << "}";
                     return ss.str();
                 }
@@ -950,6 +955,12 @@ extern "C"
         idr_android::net::g_net.userAgent = JavaString(env, userAgent);
         idr_android::net::g_net.headers = JavaString(env, headers);
         idr_android::net::g_net.connectTimeout = connectTimeout > 0 ? connectTimeout : 15;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_restart(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().RestartDownload(id);
     }
 
     JNIEXPORT void JNICALL

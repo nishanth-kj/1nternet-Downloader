@@ -50,6 +50,7 @@ public final class AppSettings {
     public static final String CONNECT_TIMEOUT = "connect_timeout";
     public static final String EXTRA_HEADERS = "extra_headers";
     public static final String WIFI_LOCK = "wifi_lock";
+    public static final String AUTO_RESTART = "auto_restart_nonresumable";
     public static final String URL_LIMITS = "url_limits";
     public static final String CLIP_SKIP_TYPES = "clip_skip_types";
     public static final String AUTO_RETRY = "auto_retry";
@@ -276,6 +277,11 @@ public final class AppSettings {
         } catch (Exception ignored) {
         }
         prefs.edit().putString(URL_LIMITS, all.toString()).apply();
+    }
+
+    /** Restart from 0 a failed download whose server doesn't support resuming. */
+    public boolean autoRestartNonResumable() {
+        return prefs.getBoolean(AUTO_RESTART, true);
     }
 
     public boolean wifiLock() {

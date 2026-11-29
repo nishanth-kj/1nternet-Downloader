@@ -159,6 +159,8 @@ public class SettingsActivity extends AppCompatActivity {
         addSwitch(AppSettings.WIFI_LOCK, "Keep Wi-Fi on while downloading",
                 "Stops Wi-Fi from sleeping during downloads", settings.wifiLock());
         addText(AppSettings.CLIP_SKIP_TYPES, "Don't offer copied links for", "File types, e.g. html php", settings.clipSkipTypes());
+        addSwitch(AppSettings.AUTO_RESTART, "Restart links that can't resume",
+                "From the beginning, once, when such a download fails", settings.autoRestartNonResumable());
         addSwitch(AppSettings.AUTO_RETRY, "Retry failed downloads",
                 "Up to 3 times, 15 seconds apart", settings.autoRetry());
         addSwitch(AppSettings.KEEP_AWAKE, "Keep the phone awake while downloading",
