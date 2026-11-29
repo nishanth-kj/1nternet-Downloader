@@ -28,6 +28,13 @@ public final class AppSettings {
     public static final String T_KEEP_SEEDING = "t_keep_seeding";
     public static final String BLOCK_ADS = "block_ads";
     public static final String DESKTOP_SITE = "desktop_site";
+    public static final String THEME = "theme";
+    public static final String APP_LOCK = "app_lock";
+    public static final String SPEED_KBPS = "speed_kbps";
+
+    public static final int THEME_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
 
     private final SharedPreferences prefs;
 
@@ -114,6 +121,22 @@ public final class AppSettings {
     /** Remove finished downloads from the list after this many days (0 = never). */
     public int removeAfterDays() {
         return Math.max(0, prefs.getInt(REMOVE_AFTER_DAYS, 0));
+    }
+
+    /** THEME_SYSTEM, THEME_LIGHT or THEME_DARK. */
+    public int theme() {
+        int t = prefs.getInt(THEME, THEME_SYSTEM);
+        return t >= THEME_SYSTEM && t <= THEME_DARK ? t : THEME_SYSTEM;
+    }
+
+    /** Ask for a fingerprint, face or the device PIN to open the app. */
+    public boolean appLock() {
+        return prefs.getBoolean(APP_LOCK, false);
+    }
+
+    /** Total speed for normal downloads, KB/s (0 = no limit). */
+    public int speedLimitKbps() {
+        return Math.max(0, prefs.getInt(SPEED_KBPS, 0));
     }
 
     public SharedPreferences raw() {
