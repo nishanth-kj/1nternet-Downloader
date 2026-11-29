@@ -13,6 +13,13 @@ import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 /**
  * Process-wide setup: theme, download speed limit and the app lock.
@@ -98,9 +105,15 @@ public class App extends Application {
                 locked = false;
                 return;
             }
+            Cover.hide(activity, () -> promptUnlock((FragmentActivity) activity));
+            promptUnlock((FragmentActivity) activity);
+        }
+
+        /** Shows the system unlock prompt; the lock screen stays (with its Unlock button) until it succeeds. */
+        private void promptUnlock(FragmentActivity activity) {
+            if (prompting || !locked) return;
             prompting = true;
-            Cover.hide(activity);
-            BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) activity,
+            BiometricPrompt prompt = new BiometricPrompt(activity,
                     ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {
                 @Override
                 public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
@@ -111,18 +124,19 @@ public class App extends Application {
 
                 @Override
                 public void onAuthenticationError(int code, @NonNull CharSequence message) {
+                    // Cancelled or failed: stay on the lock screen; its Unlock button asks again.
                     prompting = false;
-                    Cover.show(activity);
-                    // Rotating the screen cancels the prompt; the new screen asks again.
-                    if (activity.isChangingConfigurations()) return;
-                    // Keep the task; finishing the affinity looked like a Settings crash.
-                    activity.moveTaskToBack(true);
                 }
             });
-            prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Unlock 1nternet Downloader")
-                    .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
-                    .build());
+            try {
+                prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Unlock 1nternet Downloader")
+                        .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
+                        .build());
+            } catch (RuntimeException e) {
+                // The prompt couldn't open (e.g. the screen wasn't ready); the button retries.
+                prompting = false;
+            }
         }
 
         @Override
@@ -141,13 +155,40 @@ public class App extends Application {
     }
 
     /** Hides the content behind the lock prompt. */
+    /** The lock screen laid over the app while it is locked: logo, a line of text and Unlock. */
     private static final class Cover {
-        static void hide(Activity a) {
-            a.getWindow().getDecorView().setAlpha(0f);
+        private static final String TAG = "idr-lock-cover";
+
+        static void hide(Activity a, Runnable onUnlock) {
+            ViewGroup root = (ViewGroup) a.getWindow().getDecorView();
+            if (root.findViewWithTag(TAG) != null) return;
+            float dp = a.getResources().getDisplayMetrics().density;
+            LinearLayout box = new LinearLayout(a);
+            box.setTag(TAG);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER);
+            box.setClickable(true); // nothing behind it can be touched
+            box.setBackgroundColor(0xFF121212);
+            ImageView logo = new ImageView(a);
+            logo.setImageResource(R.mipmap.ic_launcher);
+            box.addView(logo, new LinearLayout.LayoutParams((int) (96 * dp), (int) (96 * dp)));
+            TextView text = new TextView(a);
+            text.setText("1nternet Downloader is locked");
+            text.setTextColor(0xFFE0E0E0);
+            text.setTextSize(16);
+            text.setPadding(0, (int) (20 * dp), 0, (int) (20 * dp));
+            box.addView(text);
+            Button unlock = new Button(a);
+            unlock.setText("Unlock");
+            unlock.setOnClickListener(v -> onUnlock.run());
+            box.addView(unlock);
+            root.addView(box, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
         static void show(Activity a) {
-            a.getWindow().getDecorView().setAlpha(1f);
+            ViewGroup root = (ViewGroup) a.getWindow().getDecorView();
+            View cover = root.findViewWithTag(TAG);
+            if (cover != null) root.removeView(cover);
         }
     }
 }
