@@ -58,6 +58,26 @@ pub struct Settings {
     pub automation: AutomationSettings,
     #[serde(default)]
     pub rss: RssSettings,
+    #[serde(default)]
+    pub web_ui: WebUiSettings,
+}
+
+/// Remote control in a web browser (Options › Web interface). The password is kept in
+/// the OS keychain (`SECRET_WEB_UI`, keyed by the user name).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WebUiSettings {
+    pub enabled: bool,
+    pub port: u16,
+    /// Listen on every network interface instead of only this computer.
+    pub allow_lan: bool,
+    pub username: String,
+}
+
+impl Default for WebUiSettings {
+    fn default() -> Self {
+        Self { enabled: false, port: 8780, allow_lan: false, username: "admin".into() }
+    }
 }
 
 /// RSS / Atom feeds checked for new downloads (Options › RSS).
@@ -382,6 +402,7 @@ impl Default for Settings {
             scheduler: SchedulerSettings::default(),
             automation: AutomationSettings::default(),
             rss: RssSettings::default(),
+            web_ui: WebUiSettings::default(),
         }
     }
 }

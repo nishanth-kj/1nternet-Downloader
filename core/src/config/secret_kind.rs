@@ -6,3 +6,5 @@ pub const SECRET_SITE_LOGIN: &str = "site-login";
 pub const SECRET_PROXY: &str = "proxy";
 /// The proxy password for torrent traffic (Options › Torrent).
 pub const SECRET_TORRENT_PROXY: &str = "torrent-proxy";
+/// The web interface password (Options › Web interface).
+pub const SECRET_WEB_UI: &str = "web-ui";
