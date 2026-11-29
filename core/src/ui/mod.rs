@@ -11,6 +11,6 @@ mod tray;
 #[cfg(not(any(windows, target_os = "macos")))]
 #[path = "tray_stub.rs"]
 mod tray;
-mod view;
+pub(crate) mod view;
 
 pub use app::IcedApp;

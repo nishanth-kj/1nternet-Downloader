@@ -154,6 +154,9 @@ pub struct Settings {
     /// Site grabber projects checked again on a schedule.
     #[serde(default)]
     pub grabber_projects: Vec<GrabberProject>,
+    /// Video sites: subtitle languages to download and embed, e.g. "en,hi" (empty = none).
+    #[serde(default)]
+    pub video_subtitles: String,
 }
 
 /// "*.example.com" -> user agent / proxy ("direct" = no proxy).
@@ -164,6 +167,8 @@ pub struct SiteRule {
     pub user_agent: String,
     /// "http://host:port", "socks5://host:port", "direct", or empty for the normal proxy.
     pub proxy: String,
+    /// Cookies sent to this site (e.g. copied from the browser after signing in).
+    pub cookies: String,
 }
 
 impl SiteRule {
@@ -297,6 +302,14 @@ pub struct ExtractionSettings {
     pub if_exists: crate::constants::ExtractExists,
     /// Run 7-Zip at low priority so the computer stays responsive.
     pub low_priority: bool,
+    /// Archives found inside archives that are left packed (wildcards, e.g. *.exe.zip).
+    pub deep_skip_patterns: Vec<String>,
+    /// Folder name for extraction: {package}, {archive}, {date} (empty = the package name).
+    pub sub_path: String,
+    /// No extra folder when the archive holds a single file or folder.
+    pub flatten_single: bool,
+    /// Archives deleted after extraction go to the Recycle Bin / Trash.
+    pub to_recycle_bin: bool,
 }
 
 impl Default for ExtractionSettings {
@@ -313,6 +326,10 @@ impl Default for ExtractionSettings {
             delete_info_files: false,
             if_exists: Default::default(),
             low_priority: true,
+            deep_skip_patterns: Vec::new(),
+            sub_path: String::new(),
+            flatten_single: true,
+            to_recycle_bin: true,
         }
     }
 }
@@ -684,6 +701,7 @@ impl Default for Settings {
             silent_when_hidden: false,
             site_rules: Vec::new(),
             grabber_projects: Vec::new(),
+            video_subtitles: String::new(),
         }
     }
 }

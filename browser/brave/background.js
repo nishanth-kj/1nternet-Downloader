@@ -253,7 +253,12 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     skipSites: ""
   });
   const keys = await recentClickKeys();
-  if (keys.alt) return; // the user asked the browser to keep this one
+  if (keys.alt) {
+    // The user asked the browser to keep this one. The second time for the same site,
+    // stop capturing that site (it goes to "skip sites", editable in the options).
+    rememberKeptInBrowser(downloadItem.referrer || downloadItem.url, settings.skipSites);
+    return;
+  }
 
   const isTorrent = downloadItem.url && (downloadItem.url.startsWith("magnet:") || downloadItem.url.endsWith(".torrent") || (downloadItem.filename && downloadItem.filename.endsWith(".torrent")));
 
@@ -414,3 +419,28 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   return false;
 });
+
+// Counts Alt-click "keep in browser" choices per site; at two the site joins skipSites.
+function rememberKeptInBrowser(address, skipSites) {
+  let host = "";
+  try {
+    host = new URL(address).hostname.toLowerCase();
+  } catch (_) {
+    return;
+  }
+  if (!host || (skipSites && siteMatches(host, skipSites))) return;
+  chrome.storage.local.get({ keptInBrowser: {} }, (s) => {
+    if (chrome.runtime.lastError) return;
+    const kept = s.keptInBrowser || {};
+    kept[host] = (kept[host] || 0) + 1;
+    if (kept[host] >= 2) {
+      delete kept[host];
+      const sites = (skipSites || "").split(/\s+/).filter(Boolean);
+      sites.push(host);
+      chrome.storage.local.set({ keptInBrowser: kept, skipSites: sites.join(" ") }, () => void chrome.runtime.lastError);
+      showNotification("Site skipped", host + " downloads now stay in the browser. Change it in the extension options.");
+    } else {
+      chrome.storage.local.set({ keptInBrowser: kept }, () => void chrome.runtime.lastError);
+    }
+  });
+}
