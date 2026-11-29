@@ -373,6 +373,22 @@ int32_t idr_torrent_connect_peer(int32_t id, const char* ip, int32_t port) {
     }
 }
 
+int32_t idr_torrent_set_banned(const char* addresses) {
+    try {
+        std::vector<std::string> list;
+        std::istringstream in(addresses ? addresses : "");
+        std::string line;
+        while (std::getline(in, line)) {
+            const auto b = line.find_first_not_of(" \t\r");
+            const auto e = line.find_last_not_of(" \t\r");
+            if (b != std::string::npos) list.push_back(line.substr(b, e - b + 1));
+        }
+        return idr::torrent::TorrentManager::SetBanned(list);
+    } catch (...) {
+        return 0;
+    }
+}
+
 void idr_torrent_move_storage(int32_t id, const char* new_dir) {
     try {
         if (auto t = Find(id); t && new_dir) t->MoveStorage(new_dir);

@@ -696,17 +696,26 @@ impl IcedApp {
         ]
         .spacing(6)
         .align_y(Alignment::Center);
+        let banned = self.queue_manager.torrent_settings().banned_peers;
+        let mut banned_row = row![text(format!("Banned ({}):", banned.len())).size(11).color(p.muted)].spacing(6).align_y(Alignment::Center);
+        for ip in banned.iter().take(6) {
+            banned_row = banned_row.push(
+                button(text(format!("{}  ✕", ip)).size(10.5)).padding([1, 6]).on_press(Message::UnbanPeer(ip.clone())).style(secondary_button(p)),
+            );
+        }
+        let add = column![add, banned_row].spacing(6);
         if d.peers.is_empty() {
             return column![add, text("Not connected to any peers yet.").size(12).color(p.muted)].spacing(8).into();
         }
         let h = |s: &'static str, w: Length| text(s).size(11).color(p.muted).width(w);
-        let mut col = column![row![
+        let mut col = column![add, row![
             h("Address", Length::Fixed(170.0)),
             h("Client", Length::Fill),
             h("Progress", Length::Fixed(70.0)),
             h("Down", Length::Fixed(80.0)),
             h("Up", Length::Fixed(80.0)),
             h("Downloaded", Length::Fixed(80.0)),
+            h("", Length::Fixed(44.0)),
         ]
         .spacing(6)]
         .spacing(3);
@@ -724,8 +733,14 @@ impl IcedApp {
                     text(format::rate(pe.down_speed)).size(11.5).width(Length::Fixed(80.0)),
                     text(format::rate(pe.up_speed)).size(11.5).width(Length::Fixed(80.0)),
                     text(format::bytes(pe.downloaded)).size(11.5).width(Length::Fixed(80.0)),
+                    button(text("Ban").size(10.5))
+                        .padding([1, 8])
+                        .width(Length::Fixed(44.0))
+                        .on_press(Message::BanPeer(pe.address.clone()))
+                        .style(secondary_button(p)),
                 ]
-                .spacing(6),
+                .spacing(6)
+                .align_y(Alignment::Center),
             );
         }
         col.into()

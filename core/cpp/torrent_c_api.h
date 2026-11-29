@@ -130,6 +130,9 @@ void idr_torrent_set_first_last(int32_t id, int32_t on);
 int32_t idr_torrent_flags(int32_t id);
 // Returns 1 if the address was valid and a connection was started.
 int32_t idr_torrent_connect_peer(int32_t id, const char* ip, int32_t port);
+// Banned peer addresses, one per line. They are blocked on top of the IP filter file and
+// existing connections from them are dropped. Returns how many addresses were valid.
+int32_t idr_torrent_set_banned(const char* addresses);
 void idr_torrent_move_storage(int32_t id, const char* new_dir);
 
 // trackers / web_seeds: newline-separated lists (may be empty). Returns 1 on success;
