@@ -13,7 +13,7 @@ core/
 ├─ src/constants/        Persisted enums (DownloadStatus, error codes, categories)
 ├─ src/exception/        IdmException and per-area error types
 ├─ src/model/
-│  └─ database/          SQLite tables via Diesel: downloads, segments, torrents
+│  └─ database/          SQLite tables via Diesel: downloads, segments, tags, torrents
 ├─ src/services/          One trait per file: <name>_service.rs → <Name>ServiceTrait
 │  │                     (download, scheduler, speed_meter, rate_limiter, network, queue,
 │  │                      torrent, ipc, fast_ops, platform, secret) plus runtime helpers
@@ -72,17 +72,20 @@ new end, 404 shown as Complete, segmented resume not saved) are listed in the
 
 ## Storage
 
-SQLite at `%APPDATA%\InternetDownloader\downloads.db`. The SQL for each table sits
-next to its struct in `src/model/database/`.
+SQLite at `%APPDATA%\InternetDownloader\downloads.db`, with foreign keys on. Each table is
+one file in `src/model/database/`: `diesel::table!`, its struct, then an `impl` with all
+of its queries (`DownloadItem::find`, `TagItem::replace_for_download`, …).
+`init_schema` calls each `create_table`, which also upgrades databases from earlier
+versions (`downloads_id` → `download_id`; old `tags` rows are copied into the new table).
 
 - `downloads`: one row per download. Torrents use the same table, marked with
   `mime_type = application/x-bittorrent`. Their `url` is the magnet link or local
   `.torrent` path, and `destination` is the folder.
-- `tags`: (download id, tag) pairs. `QueueServiceImpl` loads them once at startup,
+- `tags`: `tag_id`, `download_id` (deleted with the download), `tag`; unique per download. `QueueServiceImpl` loads them once at startup,
   keeps them in memory for the UI, writes changes through, and deletes a download's tags
   when the download is removed.
-- `segments`: helpers exist (`QueueServiceImpl::save_segments`), but the engine doesn't
-  call them yet.
+- `segments`: `segment_id`, `download_id`, `segment_index`, offsets. Helpers exist
+  (`QueueServiceImpl::save_segments`), but the engine doesn't call them yet.
 - `DownloadStatus` values are stored as integers. Add new values at the end; never
   renumber them.
 

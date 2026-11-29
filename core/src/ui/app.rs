@@ -824,7 +824,7 @@ impl IcedApp {
             Message::TagsInput(v) => self.tags_input = v,
             Message::SaveTags => {
                 if let Some(Dialog::EditTags(ids)) = self.dialog.take() {
-                    let new_tags = crate::model::database::tags::parse_tags(&self.tags_input);
+                    let new_tags = crate::model::TagItem::parse(&self.tags_input);
                     for id in &ids {
                         self.queue_manager.set_tags(*id, new_tags.clone());
                     }
