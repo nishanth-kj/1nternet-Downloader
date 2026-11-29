@@ -10,7 +10,7 @@ if (-not (Test-Path (Join-Path $PSScriptRoot "..\..\Cargo.toml"))) {
 $Release = Join-Path $Root "target\release"
 $Exe = Join-Path $Release "1idm.exe"
 if (-not (Test-Path $Exe)) {
-    throw "missing $Exe — build with: cargo build --release"
+    throw "missing $Exe - build with: cargo build --release"
 }
 $Stage = Join-Path $env:TEMP ("1idm-pack-" + [guid]::NewGuid().ToString("n"))
 New-Item -ItemType Directory -Path $Stage | Out-Null

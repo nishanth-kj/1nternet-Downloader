@@ -86,33 +86,33 @@ impl ksni::Tray for LinuxTray {
         vec![
             StandardItem {
                 label: "Show 1nternet Downloader".into(),
-                activate: Box::new(|t| t.push(TrayAction::Show)),
+                activate: Box::new(|t: &mut Self| t.push(TrayAction::Show)),
                 ..Default::default()
             }
             .into(),
             MenuItem::Separator,
             StandardItem {
                 label: "Add URL…".into(),
-                activate: Box::new(|t| t.push(TrayAction::AddUrl)),
+                activate: Box::new(|t: &mut Self| t.push(TrayAction::AddUrl)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
                 label: "Resume all".into(),
-                activate: Box::new(|t| t.push(TrayAction::ResumeAll)),
+                activate: Box::new(|t: &mut Self| t.push(TrayAction::ResumeAll)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
                 label: "Pause all".into(),
-                activate: Box::new(|t| t.push(TrayAction::PauseAll)),
+                activate: Box::new(|t: &mut Self| t.push(TrayAction::PauseAll)),
                 ..Default::default()
             }
             .into(),
             MenuItem::Separator,
             StandardItem {
                 label: "Exit".into(),
-                activate: Box::new(|t| t.push(TrayAction::Exit)),
+                activate: Box::new(|t: &mut Self| t.push(TrayAction::Exit)),
                 ..Default::default()
             }
             .into(),

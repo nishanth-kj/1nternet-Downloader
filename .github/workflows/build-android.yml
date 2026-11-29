@@ -20,6 +20,9 @@ env:
   # The vcpkg installed tree is cached below; no binary-cache backend needed.
   VCPKG_BINARY_SOURCES: "clear"
 
+permissions:
+  contents: read
+
 jobs:
   build-android:
     name: Build Android APK
