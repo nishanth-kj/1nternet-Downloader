@@ -41,6 +41,7 @@ impl IcedApp {
             Dialog::SearchPlugins => self.dialog_search_plugins(),
             Dialog::Category(ids) => self.dialog_category(ids),
             Dialog::Prompt(kind, _) => self.dialog_prompt(*kind),
+            Dialog::ConfirmExit => self.dialog_confirm_exit(),
         }
     }
 
@@ -1360,6 +1361,7 @@ impl IcedApp {
         let (title, label) = match kind {
             crate::ui::app::PromptKind::Rename => ("Rename", "New file name"),
             crate::ui::app::PromptKind::EditAddress => ("Edit address", "New address (the same file from another link)"),
+            crate::ui::app::PromptKind::Comment => ("Comment", "A note for this download (search finds it)"),
         };
         let body = column![
             text(label).size(12).color(p.muted),
@@ -1367,6 +1369,17 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame(title.into(), 520.0, body.into(), self.footer("OK", Some(Message::PromptOk), false))
+    }
+
+    fn dialog_confirm_exit(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let n = self.downloads.iter().filter(|d| d.status == crate::model::DownloadStatus::Downloading).count();
+        let body = column![
+            text(format!("{} file(s) are still downloading. They continue the next time you start the app if the server allows it.", n)).size(12.5),
+            text("Options › Advanced can turn this question off.").size(11).color(p.muted),
+        ]
+        .spacing(8);
+        self.dialog_frame("Exit 1nternet Downloader?".into(), 460.0, body.into(), self.footer("Exit", Some(Message::ExitNow), false))
     }
 
     fn options_advanced_page(&self) -> Element<'_, Message> {
@@ -1402,8 +1415,68 @@ impl IcedApp {
             skips = skips.push(row![small(sk.clone()).width(Length::Fill), button(text("Remove").size(11)).padding([2, 8]).on_press(Message::SkipRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
         }
         let ff = crate::services::ffmpeg_program(&s.ffmpeg_path);
-        use crate::ui::app::SettingToggle as T;
+        use crate::ui::app::{NumberSetting as N, SettingToggle as T};
+        let numb = |label: &'static str, value: u32, hint: &'static str, which: N| {
+            row![
+                text(label).size(12).width(Length::Fixed(230.0)),
+                text_input("0", &value.to_string()).on_input(move |v| Message::SetNumber(which, v)).padding([4, 8]).size(12).width(Length::Fixed(80.0)).style(input_style(p)),
+                text(hint).size(10.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        };
+        let battery = crate::services::PlatformServiceTrait::battery(&crate::services::PlatformServiceImpl);
         column![
+            text("Notifications").size(12.5),
+            toggle("When a download is added", s.notify_added, T::NotifyAdded),
+            toggle("When a download finishes", s.notify_finished, T::NotifyFinished),
+            toggle("When a download fails", s.notify_failed, T::NotifyFailed),
+            horizontal_rule(1),
+            text("Power and safety").size(12.5),
+            numb("Don't start downloads on battery below", s.min_battery_percent, "% (0 = no limit)", N::MinBattery),
+            text(match battery { Some((pct, on)) => format!("Battery now: {}%{}", pct, if on { ", not charging" } else { ", plugged in" }), None => "No battery found".into() }).size(10.5).color(p.muted),
+            toggle("Ask before quitting while files are downloading", s.confirm_exit_downloading, T::ConfirmExit),
+            row![
+                numb("Back up the download list every", s.backup_minutes, "minutes (0 = never; 5 kept)", N::BackupMinutes),
+                button(text("Back up now").size(11)).padding([3, 10]).on_press(Message::BackupNow).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Connection").size(12.5),
+            numb("Wait for a server to answer", s.connect_timeout_secs, "seconds", N::ConnectTimeout),
+            numb("Give up when no data arrives for", s.read_timeout_secs, "seconds", N::ReadTimeout),
+            row![
+                text("Internet protocol").size(12).width(Length::Fixed(230.0)),
+                pick_list(&crate::constants::IpVersion::ALL[..], Some(s.ip_version), Message::SetIpVersion).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Video sites").size(12.5),
+            row![
+                text("Save as").size(12).width(Length::Fixed(230.0)),
+                pick_list(&crate::constants::VideoFormat::ALL[..], Some(s.video_format), Message::SetVideoFormat).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            numb("Highest resolution", s.video_max_height, "pixels high, e.g. 1080 (0 = best)", N::VideoMaxHeight),
+            horizontal_rule(1),
+            toggle("Link grabber: one package per site", s.link_grabber.split_by_host, T::SplitByHost),
+            toggle("Link grabber: save archive passwords found in pasted text (\"Password: …\")", !s.link_grabber.skip_password_search, T::SearchPasswords),
+            row![
+                text("Extraction: if a file exists").size(12).width(Length::Fixed(230.0)),
+                pick_list(&crate::constants::ExtractExists::ALL[..], Some(s.extraction.if_exists), Message::SetExtractExists).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            toggle("Extract at low priority (keeps the computer responsive)", s.extraction.low_priority, T::ExtractLowPriority),
+            text("Folders can use %server%, %date%, %year%, %month%, %day% and %content_type%.").size(10.5).color(p.muted),
+            horizontal_rule(1),
+            text("Logs").size(12.5),
+            numb("Delete log files older than", s.log_keep_days, "days", N::LogDays),
+            toggle("Detailed logs (for problem reports; applies after a restart)", s.debug_log, T::DebugLog),
+            horizontal_rule(1),
             text("Downloads").size(12.5),
             num("Most downloads from one site at once", s.max_downloads_per_host.to_string(), "0 = no limit", Message::SetPerHost),
             num("Don't start when free disk space is below", s.min_free_space_mb.to_string(), "MB", Message::SetMinFree),

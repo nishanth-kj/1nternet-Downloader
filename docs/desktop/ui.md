@@ -261,3 +261,27 @@ libtorrent DLLs, see [building.md](building.md)), the one **Get FFmpeg** saved i
 `%APPDATA%\InternetDownloader\tools\`, the WinGet install, then PATH. Get FFmpeg
 downloads an official build (gyan.dev on Windows, evermeet.cx on macOS, the johnvansickle.com
 static build on Linux) and puts it next to `1idm.exe` when that folder is writable.
+
+## Queue order, comments, reset, backups, notifications
+
+- File menu: **Move up / down / to top / to bottom** change the queue order (saved in
+  `order.json`); the list's Added column sorts by it, and the queue starts downloads in that
+  order within each priority. **Comment…** stores a note per download (`comments` table) that
+  the search box also matches. **Reset (start over)** deletes the file and partial data.
+- Downloads menu: **Remove finished downloads whose files are gone**.
+- Options › Advanced:
+  - desktop notifications when a download is added, finishes or fails (Windows toast through
+    PowerShell, macOS Notification Center, `notify-send`); off in silent mode;
+  - don't start downloads on battery below N %;
+  - ask before quitting while files download;
+  - back up the list every N minutes into `backups\` (SQLite `VACUUM INTO`, 5 copies kept), or
+    Back up now;
+  - connect timeout and the longest pause between pieces of data (there is no whole-request
+    limit, so big files aren't cut off); IPv4 / IPv6 only;
+  - video sites: MP4 / MKV / WebM or audio only (M4A / MP3 / Opus), and the highest resolution;
+  - Link Grabber: one package per site; archive passwords found in pasted text ("Password: …")
+    are saved to the extraction passwords;
+  - extraction: overwrite / keep the old file / keep both, and low priority;
+  - folder macros: `%server%`, `%date%`, `%year%`, `%month%`, `%day%`, `%content_type%`;
+  - logs older than N days are deleted at start; detailed (debug) logs on request.
+- The web interface also sends a Content-Security-Policy header.

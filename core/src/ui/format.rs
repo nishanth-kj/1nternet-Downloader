@@ -182,3 +182,28 @@ mod pattern_tests {
         assert_eq!(expand_pattern("https://x/[x-1].zip"), vec!["https://x/[x-1].zip"]);
     }
 }
+
+/// Archive passwords written next to links: "Password: x", "pw = x", "Passwort: x".
+pub fn find_passwords(text: &str) -> Vec<String> {
+    let re = regex::Regex::new(r"(?im)^\s*(?:password|passwort|passwd|pass|pw|pwd|kennwort)\s*[:=]\s*(\S+)").expect("valid");
+    let mut out: Vec<String> = Vec::new();
+    for c in re.captures_iter(text) {
+        let p = c[1].trim_matches(|ch: char| ch == '"' || ch == '\'').to_string();
+        if !p.is_empty() && !p.starts_with("http") && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod password_tests {
+    use super::find_passwords;
+
+    #[test]
+    fn finds_passwords_in_pasted_text() {
+        let t = "https://x.example/a.part1.rar\nPassword: s3cret\n pw = \"two\"\nhttps://x.example/b.rar\npassword: s3cret";
+        assert_eq!(find_passwords(t), vec!["s3cret", "two"]);
+        assert!(find_passwords("no password here").is_empty());
+    }
+}
