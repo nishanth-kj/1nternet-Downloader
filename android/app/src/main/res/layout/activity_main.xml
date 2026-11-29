@@ -81,42 +81,58 @@
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAll"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:checked="true"
                     android:text="All" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipActive"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Active" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCompleted"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Completed" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipTorrents"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Torrents" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipVideos"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Videos" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCompressed"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Compressed" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPrograms"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Programs" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipDocuments"
                     style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:text="Documents" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
