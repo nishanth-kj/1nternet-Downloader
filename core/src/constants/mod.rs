@@ -1,4 +1,5 @@
 pub mod category;
+pub mod crawl_action;
 pub mod download_status;
 pub mod error_status;
 pub mod extract_exists;
@@ -18,6 +19,7 @@ pub mod video_format;
 pub mod when_done;
 
 pub use category::*;
+pub use crawl_action::*;
 pub use download_status::*;
 pub use error_status::*;
 pub use extract_exists::*;

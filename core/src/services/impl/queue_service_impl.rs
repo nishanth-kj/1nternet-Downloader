@@ -73,7 +73,38 @@ pub struct QueueServiceImpl {
     order: Arc<RwLock<HashMap<DownloadId, i64>>>,
     /// The user's comment per download (searchable).
     comments: RwLock<HashMap<DownloadId, String>>,
+    /// Itself, for listeners that need to start the queue again.
+    me: std::sync::OnceLock<std::sync::Weak<Self>>,
+    /// Archives none of the saved passwords opened (the UI asks for one).
+    password_requests: Arc<RwLock<Vec<(DownloadId, PathBuf)>>>,
 }
+
+/// Runs the reconnect command (Options › Link grabber); true when it succeeded.
+pub fn run_reconnect_command(cmd: &str) -> bool {
+    // "upnp": ask the router itself for a new connection.
+    if cmd.trim().eq_ignore_ascii_case("upnp") {
+        return match crate::services::r#impl::network_service_impl::upnp_reconnect() {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("UPnP reconnect: {}", e);
+                false
+            }
+        };
+    }
+    let mut c = if cfg!(windows) {
+        let mut c = std::process::Command::new("cmd");
+        c.arg("/C").arg(cmd);
+        c
+    } else {
+        let mut c = std::process::Command::new("sh");
+        c.arg("-c").arg(cmd);
+        c
+    };
+    c.status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Last automatic reconnect (unix seconds): at most one every 5 minutes.
+static LAST_AUTO_RECONNECT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 impl QueueServiceImpl {
     pub fn new(conn: Arc<Mutex<SqliteConnection>>, settings: Settings) -> Arc<Self> {
@@ -99,6 +130,8 @@ impl QueueServiceImpl {
                 std::fs::read_to_string(order_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             )),
             comments: RwLock::new(comment_map),
+            me: std::sync::OnceLock::new(),
+            password_requests: Arc::new(RwLock::new(Vec::new())),
             categories: Arc::new(RwLock::new(cat_map)),
             stop_sign: Arc::new(RwLock::new(None)),
             skipped: Arc::new(RwLock::new(std::collections::HashSet::new())),
@@ -119,6 +152,7 @@ impl QueueServiceImpl {
             event_tx,
         });
 
+        let _ = qm.me.set(Arc::downgrade(&qm));
         RateLimiterServiceImpl::global().set_limit(qm.settings.read().effective_limit_bytes());
         TorrentServiceImpl::apply_settings(&qm.torrent_settings.read());
         TorrentServiceImpl::set_resume_dir(&crate::config::Config::app_data_dir().join("torrents").join("resume"));
@@ -129,6 +163,43 @@ impl QueueServiceImpl {
             for id in ids {
                 qm.resume_download(id);
             }
+        }
+        {
+            // Site grabber projects: scan again when due and add files that aren't in the list.
+            let weak = Arc::downgrade(&qm);
+            let _ = std::thread::Builder::new().name("grabber-projects".into()).spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(600));
+                let Some(qm) = weak.upgrade() else { break };
+                let now = chrono::Utc::now().timestamp();
+                let due: Vec<(usize, crate::config::GrabberProject)> = qm
+                    .settings
+                    .read()
+                    .grabber_projects
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .filter(|(_, p)| p.every_hours > 0 && now - p.last_run >= p.every_hours as i64 * 3600)
+                    .collect();
+                for (i, p) in due {
+                    let qm2 = Arc::clone(&qm);
+                    crate::services::get_runtime().block_on(async move {
+                        let exts = crate::services::GrabberServiceImpl::parse_extensions(&p.extensions);
+                        if let Ok(found) = crate::services::GrabberServiceImpl.crawl(&p.url, p.depth, 300, &exts, |_| {}).await {
+                            let known: std::collections::HashSet<String> = qm2.tasks.read().values().map(|m| m.task.url.clone()).collect();
+                            for link in found.into_iter().filter(|l| !known.contains(l)) {
+                                let _ = qm2.add_download(&link, None, true).await;
+                            }
+                        }
+                    });
+                    let mut s = qm.settings.write();
+                    if let Some(proj) = s.grabber_projects.get_mut(i) {
+                        proj.last_run = now;
+                    }
+                    let snapshot = s.clone();
+                    drop(s);
+                    let _ = crate::config::Config::load().update(move |cfg| *cfg = snapshot);
+                }
+            });
         }
         {
             // Options › Advanced: copy the download list every N minutes, keep the last 5.
@@ -600,6 +671,8 @@ impl QueueServiceImpl {
         let settings = Arc::clone(&self.settings);
         let stop_sign = Arc::clone(&self.stop_sign);
         let ready = Arc::clone(&self.ready);
+        let me = self.me.get().cloned();
+        let password_requests = Arc::clone(&self.password_requests);
         let task = Arc::clone(task);
         crate::services::spawn(async move {
             let mut last_saved = std::time::Instant::now();
@@ -661,12 +734,43 @@ impl QueueServiceImpl {
                         let r = tokio::task::spawn_blocking(move || crate::services::ExtractServiceImpl.extract(&path, &ex)).await;
                         match r {
                             Ok(Ok(dir)) => info!("Download #{}: extracted into {}", snap.id, dir.display()),
-                            Ok(Err(e)) => tracing::warn!("Download #{}: not extracted: {}", snap.id, e),
+                            Ok(Err(e)) => {
+                                tracing::warn!("Download #{}: not extracted: {}", snap.id, e);
+                                if e.contains("password") && settings.read().ask_archive_password {
+                                    password_requests.write().push((snap.id, std::path::PathBuf::from(&snap.destination)));
+                                }
+                            }
                             Err(_) => {}
                         }
                     }
                     run_on_finish(&automation, &snap.destination, &snap.filename, &snap.url);
                     crate::services::StatsServiceTrait::record_completed(crate::services::StatsServiceImpl::global());
+                }
+                // Options › Advanced: a server that says "too many requests" gets a new IP.
+                if snap.status == DownloadStatus::Error {
+                    let busy = snap.error_message.as_deref().is_some_and(|m| m.contains("429") || m.contains("503") || m.to_lowercase().contains("too many"));
+                    let (auto, cmd) = {
+                        let s = settings.read();
+                        (s.auto_reconnect, s.reconnect_command.trim().to_string())
+                    };
+                    let now = chrono::Utc::now().timestamp();
+                    let last = LAST_AUTO_RECONNECT.load(std::sync::atomic::Ordering::Relaxed);
+                    if busy && auto && !cmd.is_empty() && now - last > 300 {
+                        LAST_AUTO_RECONNECT.store(now, std::sync::atomic::Ordering::Relaxed);
+                        let (task2, me2, id) = (Arc::clone(&task), me.clone(), snap.id);
+                        crate::services::spawn(async move {
+                            info!("Download #{}: server busy; reconnecting", id);
+                            let ok = tokio::task::spawn_blocking(move || run_reconnect_command(&cmd)).await.unwrap_or(false);
+                            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                            if ok {
+                                if let Some(qm) = me2.and_then(|w| w.upgrade()) {
+                                    task2.mark_queued();
+                                    qm.ready.write().insert(id);
+                                    qm.fill_free_slots();
+                                }
+                            }
+                        });
+                    }
                 }
                 let _ = event_tx.send(snap.clone());
                 let is_terminal = matches!(snap.status, DownloadStatus::Completed | DownloadStatus::Error | DownloadStatus::Paused);
@@ -943,6 +1047,31 @@ impl QueueServiceImpl {
         }
     }
 
+    /// Next archive that needs a password from the user.
+    pub fn take_password_request(&self) -> Option<(DownloadId, PathBuf)> {
+        let mut v = self.password_requests.write();
+        (!v.is_empty()).then(|| v.remove(0))
+    }
+
+    /// Compares a finished file with what the server has now (size and date).
+    pub async fn check_newer(&self, id: DownloadId) -> std::result::Result<String, String> {
+        let task = self.tasks.read().get(&id).map(|m| Arc::clone(&m.task)).ok_or("only files can be checked")?;
+        let caps = task.client.probe(&task.url).await.map_err(|e| e.to_string())?;
+        let meta = std::fs::metadata(task.destination()).map_err(|_| "the file isn't there any more".to_string())?;
+        let size_changed = caps.content_length.is_some_and(|n| n != meta.len());
+        let newer = caps
+            .last_modified
+            .as_deref()
+            .and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok())
+            .zip(meta.modified().ok())
+            .is_some_and(|(server, local)| server.timestamp() > chrono::DateTime::<chrono::Utc>::from(local).timestamp() + 60);
+        Ok(if size_changed || newer {
+            "The server has a different version; Reset (start over) downloads it again".into()
+        } else {
+            "The file is the same as on the server".into()
+        })
+    }
+
     /// Starts a stopped download over: deletes its file and partial data.
     pub fn reset(&self, id: DownloadId) -> std::result::Result<(), String> {
         let task = self.tasks.read().get(&id).map(|m| Arc::clone(&m.task)).ok_or("only files can be reset")?;
@@ -1163,7 +1292,24 @@ impl QueueServiceImpl {
                 }
             }
         }
-        let limit = self.settings.read().max_concurrent_downloads.max(1) as usize;
+        let mut limit = self.settings.read().max_concurrent_downloads.max(1) as usize;
+        // Options › Advanced: start a few more while everything together is slow.
+        let (below, extra) = {
+            let s = self.settings.read();
+            (s.extra_when_below_kbps as f64 * 1024.0, s.extra_downloads as usize)
+        };
+        if below > 0.0 && extra > 0 && self.active_count() >= limit {
+            let total: f64 = self
+                .tasks
+                .read()
+                .values()
+                .filter(|m| m.task.status() == DownloadStatus::Downloading)
+                .map(|m| m.task.get_snapshot().speed_bytes_per_sec)
+                .sum();
+            if total < below {
+                limit += extra;
+            }
+        }
         let mut free = limit.saturating_sub(self.active_count());
         if free == 0 {
             return;

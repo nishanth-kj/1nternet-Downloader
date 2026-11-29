@@ -44,6 +44,29 @@ impl NetworkServiceImpl {
         Self::with_settings(&settings)
     }
 
+    /// A client for one address: Options › Advanced site rules can give that site its own
+    /// user agent and proxy.
+    pub fn for_url(url: &str) -> Result<Self> {
+        let mut settings = crate::config::Config::load().get();
+        let host = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        if let Some(rule) = settings.site_rules.iter().find(|r| r.matches(&host)).cloned() {
+            if !rule.user_agent.trim().is_empty() {
+                settings.user_agent = rule.user_agent.trim().to_string();
+            }
+            let proxy = rule.proxy.trim();
+            if proxy.eq_ignore_ascii_case("direct") {
+                settings.proxy.mode = crate::constants::ProxyMode::None;
+            } else if let Ok(u) = Url::parse(proxy) {
+                settings.proxy.mode = if u.scheme().starts_with("socks") { crate::constants::ProxyMode::Socks5 } else { crate::constants::ProxyMode::Http };
+                settings.proxy.host = u.host_str().unwrap_or_default().to_string();
+                settings.proxy.port = u.port().unwrap_or(if u.scheme().starts_with("socks") { 1080 } else { 8080 });
+                settings.proxy.username = u.username().to_string();
+                settings.proxy.bypass = String::new();
+            }
+        }
+        Self::with_settings(&settings)
+    }
+
     pub fn with_settings(settings: &crate::config::Settings) -> Result<Self> {
         use crate::constants::ProxyMode;
         let to_err = |e: reqwest::Error| IdmException::Network(NetworkException::ConnectionFailed(e.to_string()));
@@ -608,4 +631,71 @@ mod referer_tests {
         assert_eq!(caps.content_length, Some(5));
         assert!(net.request_details().referer.unwrap().starts_with("http://127.0.0.1"));
     }
+}
+
+/// Finds the router's internet connection service over UPnP: (control URL, service type).
+pub fn upnp_find() -> std::result::Result<(String, String), String> {
+    use std::net::UdpSocket;
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(Duration::from_secs(3))).map_err(|e| e.to_string())?;
+    for st in ["urn:schemas-upnp-org:service:WANIPConnection:1", "urn:schemas-upnp-org:service:WANPPPConnection:1"] {
+        let msg = format!("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: {}\r\n\r\n", st);
+        sock.send_to(msg.as_bytes(), "239.255.255.250:1900").map_err(|e| e.to_string())?;
+        let mut buf = [0u8; 2048];
+        while let Ok((n, _)) = sock.recv_from(&mut buf) {
+            let reply = String::from_utf8_lossy(&buf[..n]).to_string();
+            let Some(loc) = reply.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("location")).map(|(_, v)| v.trim().to_string())) else { continue };
+            let Ok(desc) = http_plain("GET", &loc, None, None) else { continue };
+            // <serviceType>st</serviceType> ... <controlURL>/x</controlURL>
+            if let Some(i) = desc.find(st) {
+                let rest = &desc[i..];
+                if let Some(c) = rest.find("<controlURL>").and_then(|a| rest[a + 12..].find("</controlURL>").map(|b| rest[a + 12..a + 12 + b].to_string())) {
+                    let base = Url::parse(&loc).map_err(|e| e.to_string())?;
+                    let control = base.join(c.trim()).map_err(|e| e.to_string())?.to_string();
+                    return Ok((control, st.to_string()));
+                }
+            }
+        }
+    }
+    Err("no UPnP router answered (turn on UPnP in the router)".into())
+}
+
+/// New IP through UPnP: ForceTermination, then RequestConnection.
+pub fn upnp_reconnect() -> std::result::Result<(), String> {
+    let (control, st) = upnp_find()?;
+    for action in ["ForceTermination", "RequestConnection"] {
+        let body = format!(
+            "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{a} xmlns:u=\"{st}\"/></s:Body></s:Envelope>",
+            a = action,
+            st = st
+        );
+        let _ = http_plain("POST", &control, Some(&format!("\"{}#{}\"", st, action)), Some(&body));
+        std::thread::sleep(Duration::from_secs(if action == "ForceTermination" { 3 } else { 1 }));
+    }
+    Ok(())
+}
+
+/// Tiny HTTP/1.0 client for the router (plain http on the local network only).
+fn http_plain(method: &str, url: &str, soap_action: Option<&str>, body: Option<&str>) -> std::result::Result<String, String> {
+    use std::io::{Read, Write};
+    let u = Url::parse(url).map_err(|e| e.to_string())?;
+    if u.scheme() != "http" {
+        return Err("router address isn't http".into());
+    }
+    let host = u.host_str().ok_or("no host")?;
+    let port = u.port().unwrap_or(80);
+    let mut s = std::net::TcpStream::connect((host, port)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    let path = &url[u.origin().ascii_serialization().len()..];
+    let body = body.unwrap_or("");
+    let mut req = format!("{} {} HTTP/1.0\r\nHost: {}:{}\r\nContent-Length: {}\r\n", method, if path.is_empty() { "/" } else { path }, host, port, body.len());
+    if let Some(a) = soap_action {
+        req.push_str(&format!("Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: {}\r\n", a));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    let _ = s.take(1 << 20).read_to_string(&mut out);
+    Ok(out)
 }
