@@ -84,6 +84,8 @@ pub struct TorrentSettings {
     pub ip_filter_file: String,
     /// .torrent files dropped here are added automatically; empty = off.
     pub watch_folder: String,
+    /// Peer addresses the user banned (IPv4 or IPv6, no port).
+    pub banned_peers: Vec<String>,
 }
 
 impl Default for TorrentSettings {
@@ -120,6 +122,7 @@ impl Default for TorrentSettings {
             proxy_peers: true,
             ip_filter_file: String::new(),
             watch_folder: String::new(),
+            banned_peers: Vec::new(),
         }
     }
 }

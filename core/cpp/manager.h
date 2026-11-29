@@ -216,6 +216,8 @@ public:
 
     // Stores the options and applies them to the live session (if there is one).
     static void ApplySettings(const TorrentSessionSettings& settings);
+    /// Replaces the banned addresses; returns how many parsed.
+    static int SetBanned(const std::vector<std::string>& addresses);
 
     // Asks every torrent with unsaved changes for resume data and writes the files.
     // Blocks up to timeoutMs. Returns the number of files written.

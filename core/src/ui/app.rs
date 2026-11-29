@@ -231,6 +231,8 @@ pub enum Message {
     OpenFile,
     OpenFolder,
     CopyUrls,
+    BanPeer(String),
+    UnbanPeer(String),
     OpenEditTags,
     TagsInput(String),
     SaveTags,
@@ -1762,6 +1764,21 @@ impl IcedApp {
                     self.torrent_move_to.clear();
                     self.set_note(format!("Moving files to {}", dir));
                 }
+            }
+            Message::BanPeer(addr) => {
+                if self.queue_manager.ban_peer(&addr) {
+                    self.set_note(format!("Banned {} (Options › Torrent lists banned peers)", addr));
+                    if let Some((id, _)) = &self.torrent_view {
+                        let id = *id;
+                        self.refresh_torrent_view(id);
+                    }
+                } else {
+                    self.set_note(format!("Couldn't read the address {}", addr));
+                }
+            }
+            Message::UnbanPeer(ip) => {
+                self.queue_manager.unban_peer(&ip);
+                self.set_note(format!("Unbanned {}", ip));
             }
             Message::TorrentPeerInput(v) => self.torrent_peer = v,
             Message::TorrentConnectPeer => {
