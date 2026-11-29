@@ -37,6 +37,7 @@ impl IcedApp {
             Dialog::Statistics => self.dialog_statistics(),
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
             Dialog::Grabber => self.dialog_grabber(),
+            Dialog::AddSearchPlugin => self.dialog_add_search_plugin(),
             Dialog::Category(ids) => self.dialog_category(ids),
         }
     }
@@ -1282,7 +1283,7 @@ impl IcedApp {
         let mut list = column![].spacing(2);
         for pkg in &packages {
             let n = g.rows.iter().filter(|(l, _)| &l.package == pkg).count();
-            list = list.push(row![icon("\u{E8B7}", 12.0, p.accent), text(format!("{}  ({} file(s))", pkg, n)).size(12)].spacing(6).align_y(Alignment::Center));
+            list = list.push(row![icon("\u{E8B7}", 12.0, p.muted), text(format!("{}  ({} file(s))", pkg, n)).size(12)].spacing(6).align_y(Alignment::Center));
             for (i, (l, on)) in g.rows.iter().enumerate().filter(|(_, (l, _))| &l.package == pkg) {
                 let (state, color) = match l.state {
                     LinkState::Online => ("online", p.accent),
@@ -1473,95 +1474,173 @@ impl IcedApp {
         self.dialog_frame_icon("\u{E774}", "Site grabber".into(), 760.0, body.into(), footer.into())
     }
 
-    /// The Search tab of the main window.
+    /// The Search tab of the main window: search box, category and plugin pickers, the
+    /// plugin list (+ adds one) and the results.
     pub(super) fn search_panel(&self) -> Element<'_, Message> {
+        use crate::constants::SearchCategory;
         let p = self.palette;
         let s = &self.tsearch;
-        let sources = self.queue_manager.torrent_settings().search_sources;
+        let disabled = self.queue_manager.torrent_settings().disabled_search_plugins;
+        let plugins = crate::services::SearchServiceImpl.installed(&disabled);
+        let mut choices: Vec<String> = vec!["Only enabled".into(), "All plugins".into()];
+        choices.extend(plugins.iter().map(|p| p.name.clone()));
+        let choice = if choices.contains(&s.plugin_choice) { s.plugin_choice.clone() } else { "Only enabled".into() };
         let bar = row![
-            text_input("Search torrents", &s.query)
-                .on_input(Message::SearchQuery)
-                .on_submit(Message::RunSearch)
-                .padding([6, 8])
-                .size(12)
-                .style(input_style(p)),
-            button(text(if s.busy { "Searching…" } else { "Search" }).size(12))
-                .padding([6, 14])
-                .on_press_maybe((!s.busy).then_some(Message::RunSearch))
-                .style(primary_button(p)),
-            button(text(format!("Sources ({})", sources.len())).size(12))
-                .padding([6, 12])
-                .on_press(Message::SearchToggleSources)
-                .style(secondary_button(p)),
+            text_input("Search torrents", &s.query).on_input(Message::SearchQuery).on_submit(Message::RunSearch).padding([6, 8]).size(12).style(input_style(p)),
+            pick_list(&SearchCategory::ALL[..], Some(s.category), Message::SearchCategoryPicked).text_size(12).padding([5, 8]),
+            pick_list(choices, Some(choice), Message::SearchPluginPicked).text_size(12).padding([5, 8]),
+            button(text(if s.busy { "Searching…" } else { "Search" }).size(12)).padding([6, 14]).on_press_maybe((!s.busy).then_some(Message::RunSearch)).style(primary_button(p)),
+            button(text(format!("Plugins ({})", plugins.len())).size(12)).padding([6, 12]).on_press(Message::SearchTogglePlugins).style(secondary_button(p)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         let mut body = column![bar].spacing(10);
 
-        if s.show_sources {
-            let mut list = column![text("Search sources: Torznab addresses, e.g. from a self-hosted indexer manager. None are built in.").size(11).color(p.muted)].spacing(4);
-            for (i, src) in sources.iter().enumerate() {
+        if s.show_plugins {
+            let mut list = column![row![
+                text("Search plugins").size(12),
+                horizontal_space(),
+                button(text("Check for updates").size(11)).padding([3, 10]).on_press(Message::PluginsCheckUpdates).style(secondary_button(p)),
+                button(text("+").size(14)).padding([0, 10]).on_press(Message::OpenAddPlugin).style(primary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center)]
+            .spacing(4);
+            if plugins.is_empty() {
+                list = list.push(text("No plugins yet. Click + to add one (a .json plugin file or its address).").size(11.5).color(p.muted));
+            }
+            for pl in &plugins {
+                let id = pl.id.clone();
+                let id2 = pl.id.clone();
+                // Plugin settings (e.g. a server address and key) as editable boxes.
+                let mut settings = row![Space::with_width(Length::Fixed(28.0))].spacing(6).align_y(Alignment::Center);
+                for (name, value) in &pl.settings {
+                    let (pid, pname) = (pl.id.clone(), name.clone());
+                    let secret = name.contains("key") || name.contains("token") || name.contains("password");
+                    settings = settings.push(text(name.replace('_', " ")).size(11).color(p.muted)).push(
+                        text_input(name, value)
+                            .on_input(move |v| Message::PluginSetting(pid.clone(), pname.clone(), v))
+                            .secure(secret)
+                            .padding([3, 6])
+                            .size(11.5)
+                            .width(Length::Fixed(200.0))
+                            .style(input_style(p)),
+                    );
+                }
                 list = list.push(
                     row![
-                        checkbox("", src.enabled).on_toggle(move |b| Message::SearchSrcEnabled(i, b)).size(14),
-                        column![text(src.name.clone()).size(12), text(src.url.clone()).size(10.5).color(p.muted).wrapping(Wrapping::Glyph)].width(Length::Fill),
-                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::SearchSrcRemove(i)).style(secondary_button(p)),
+                        checkbox("", pl.enabled).on_toggle(move |b| Message::PluginEnabled(id.clone(), b)).size(14),
+                        column![
+                            text(if pl.version.is_empty() { pl.name.clone() } else { format!("{}  {}", pl.name, pl.version) }).size(12),
+                            text(pl.url.clone()).size(10.5).color(p.muted),
+                        ]
+                        .width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::PluginRemove(id2)).style(secondary_button(p)),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
                 );
+                if !pl.settings.is_empty() {
+                    list = list.push(settings);
+                }
             }
-            let inp = |ph: &'static str, v: &str, f: fn(String) -> Message| text_input(ph, v).on_input(f).padding([4, 8]).size(12).style(input_style(p));
-            list = list.push(
-                row![
-                    inp("Name", &s.new_name, Message::SearchSrcName).width(Length::Fixed(120.0)),
-                    inp("http://localhost:9117/…/torznab", &s.new_url, Message::SearchSrcUrl),
-                    text_input("API key (optional)", &s.new_key).on_input(Message::SearchSrcKey).secure(true).padding([4, 8]).size(12).width(Length::Fixed(150.0)).style(input_style(p)),
-                    button(text("Add").size(12)).padding([4, 12]).on_press(Message::SearchSrcAdd).style(secondary_button(p)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-            body = body.push(container(list).padding(8).style(panel(p, p.sidebar))).push(horizontal_rule(1));
+            body = body.push(container(list).padding(8).style(panel(p, p.sidebar)));
         }
         for e in &s.errors {
             body = body.push(text(e.clone()).size(11.5).color(p.danger));
         }
+        // Filters, like a torrent client's search: name text, minimum seeds, size range.
+        let small = |ph: &'static str, v: &str, f: fn(String) -> Message, w: f32| {
+            text_input(ph, v).on_input(f).padding([4, 6]).size(11.5).width(Length::Fixed(w)).style(input_style(p))
+        };
+        body = body.push(
+            row![
+                small("Filter search results…", &s.filter, Message::SearchFilter, 220.0),
+                text("Seeds ≥").size(11.5).color(p.muted),
+                small("0", &s.min_seeds, Message::SearchMinSeeds, 50.0),
+                text("Size").size(11.5).color(p.muted),
+                small("min MB", &s.min_mb, Message::SearchMinMb, 70.0),
+                text("to").size(11.5).color(p.muted),
+                small("max MB", &s.max_mb, Message::SearchMaxMb, 70.0),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+        let needle = s.filter.trim().to_lowercase();
+        let min_seeds: u32 = s.min_seeds.trim().parse().unwrap_or(0);
+        let mb = |v: &str| v.trim().parse::<f64>().ok().map(|m| (m * 1_048_576.0) as u64);
+        let (min_size, max_size) = (mb(&s.min_mb), mb(&s.max_mb));
+        let shown: Vec<(usize, &crate::services::SearchResult)> = s
+            .results
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| needle.is_empty() || r.title.to_lowercase().contains(&needle))
+            .filter(|(_, r)| r.seeders >= min_seeds)
+            .filter(|(_, r)| min_size.is_none_or(|m| r.size >= m) && max_size.is_none_or(|m| r.size == 0 || r.size <= m))
+            .collect();
         let h = |t: &'static str, w: Length| text(t).size(11).color(p.muted).width(w);
         let mut rows = column![row![
             h("Name", Length::Fill),
             h("Size", Length::Fixed(80.0)),
-            h("Seeds", Length::Fixed(50.0)),
-            h("Peers", Length::Fixed(50.0)),
-            h("Source", Length::Fixed(90.0)),
-            h("", Length::Fixed(80.0)),
+            h("Seeders", Length::Fixed(56.0)),
+            h("Leechers", Length::Fixed(56.0)),
+            h("Engine", Length::Fixed(100.0)),
+            h("Published", Length::Fixed(90.0)),
+            h("", Length::Fixed(190.0)),
         ]
         .spacing(6)]
         .spacing(3);
-        if s.searched && s.results.is_empty() && !s.busy {
-            rows = rows.push(text("No results.").size(12).color(p.muted));
+        if s.searched && !s.busy {
+            rows = rows.push(text(format!("Results (showing {} out of {})", shown.len(), s.results.len())).size(11).color(p.muted));
         }
-        for (i, r) in s.results.iter().enumerate().take(300) {
+        for (i, r) in shown.into_iter().take(500) {
             rows = rows.push(
                 row![
                     text(r.title.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill),
                     text(if r.size == 0 { "–".into() } else { format::bytes(r.size) }).size(11.5).width(Length::Fixed(80.0)),
-                    text(r.seeders.to_string()).size(11.5).width(Length::Fixed(50.0)),
-                    text(r.leechers.to_string()).size(11.5).width(Length::Fixed(50.0)),
-                    text(r.source.clone()).size(11).color(p.muted).width(Length::Fixed(90.0)),
-                    button(text("Download").size(11)).padding([2, 8]).width(Length::Fixed(80.0)).on_press(Message::SearchDownload(i)).style(secondary_button(p)),
+                    text(r.seeders.to_string()).size(11.5).width(Length::Fixed(56.0)),
+                    text(r.leechers.to_string()).size(11.5).width(Length::Fixed(56.0)),
+                    text(r.source.clone()).size(11).color(p.muted).width(Length::Fixed(100.0)),
+                    text(r.published.clone()).size(11).color(p.muted).width(Length::Fixed(90.0)),
+                    row![
+                        button(text("Download").size(11)).padding([2, 8]).on_press(Message::SearchDownload(i)).style(secondary_button(p)),
+                        button(text("Page").size(11)).padding([2, 8]).on_press_maybe(r.page.starts_with("http").then_some(Message::SearchOpenPage(i))).style(secondary_button(p)),
+                        button(text("Copy").size(11)).padding([2, 8]).on_press(Message::SearchCopyLink(i)).style(secondary_button(p)),
+                    ]
+                    .spacing(4)
+                    .width(Length::Fixed(190.0)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
             );
         }
         body = body.push(scrollable(rows).height(Length::Fill));
-        let footer = row![
-            text("Only download what you have the right to.").size(10.5).color(p.muted),
-            horizontal_space(),
-        ]
-        .align_y(Alignment::Center);
+        let footer = row![text("Only download what you have the right to.").size(10.5).color(p.muted)].align_y(Alignment::Center);
         container(column![body.height(Length::Fill), horizontal_rule(1), footer].spacing(8)).padding([10, 14]).height(Length::Fill).into()
+    }
+
+    /// "+" next to the plugin list: install a plugin from an address or a file.
+    fn dialog_add_search_plugin(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.tsearch;
+        let mut body = column![
+            text("A search plugin is a small .json file that tells the app how to search one site; it runs inside the app. Plugin files (Internet Archive, torrents-csv, Jackett) are in the project's docs/desktop/search-plugins folder.").size(11.5).color(p.muted),
+            text("From an address").size(12),
+            row![
+                text_input("https://example.org/plugins/site.json", &s.plugin_url).on_input(Message::PluginUrl).on_submit(Message::PluginInstallUrl).padding([6, 8]).size(12).style(input_style(p)),
+                button(text("Install").size(12)).padding([6, 14]).on_press(Message::PluginInstallUrl).style(primary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("From a file on this computer").size(12),
+            button(text("Choose a .json file…").size(12)).padding([6, 14]).on_press(Message::PluginInstallFile).style(secondary_button(p)),
+        ]
+        .spacing(10);
+        if let Some(n) = &s.plugin_note {
+            body = body.push(text(n.clone()).size(11.5).color(if n.starts_with("Not added") { p.danger } else { p.muted }));
+        }
+        let footer = row![horizontal_space(), button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p))];
+        self.dialog_frame_icon("\u{E710}", "Add search plugin".into(), 560.0, body.into(), footer.into())
     }
 
     fn dialog_edit_tags(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {

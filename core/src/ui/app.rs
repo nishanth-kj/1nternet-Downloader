@@ -128,6 +128,8 @@ pub enum Dialog {
     EditTags(Vec<DownloadId>),
     /// Torrent category for the selected downloads.
     Category(Vec<DownloadId>),
+    /// Add a search plugin (from an address or a file).
+    AddSearchPlugin,
     Grabber,
 }
 
@@ -186,10 +188,19 @@ pub struct SearchState {
     pub busy: bool,
     /// A search has run (so "no results" can be shown).
     pub searched: bool,
-    pub show_sources: bool,
-    pub new_name: String,
-    pub new_url: String,
-    pub new_key: String,
+    /// The plugin list under the search bar.
+    pub show_plugins: bool,
+    pub category: crate::constants::SearchCategory,
+    /// "All plugins" or one plugin's name.
+    pub plugin_choice: String,
+    /// Add plugin dialog: address being typed, and a message about the last attempt.
+    pub plugin_url: String,
+    pub plugin_note: Option<String>,
+    /// Result filters: text in the name, minimum seeds, size range in MB.
+    pub filter: String,
+    pub min_seeds: String,
+    pub min_mb: String,
+    pub max_mb: String,
 }
 
 /// Per-row facts the engine snapshot doesn't carry, tracked while the app runs.
@@ -368,13 +379,25 @@ pub enum Message {
     SearchDone(Vec<crate::services::SearchResult>, Vec<String>),
     SearchDownload(usize),
     SearchAdded(Result<String, String>),
-    SearchToggleSources,
-    SearchSrcName(String),
-    SearchSrcUrl(String),
-    SearchSrcKey(String),
-    SearchSrcAdd,
-    SearchSrcRemove(usize),
-    SearchSrcEnabled(usize, bool),
+    SearchTogglePlugins,
+    SearchFilter(String),
+    SearchMinSeeds(String),
+    SearchMinMb(String),
+    SearchMaxMb(String),
+    SearchOpenPage(usize),
+    SearchCopyLink(usize),
+    PluginsCheckUpdates,
+    PluginsUpdated(Vec<String>, Vec<String>),
+    SearchCategoryPicked(crate::constants::SearchCategory),
+    SearchPluginPicked(String),
+    OpenAddPlugin,
+    PluginSetting(String, String, String),
+    PluginUrl(String),
+    PluginInstallUrl,
+    PluginInstallFile,
+    PluginInstalled(Result<String, String>),
+    PluginRemove(String),
+    PluginEnabled(String, bool),
     BanPeer(String),
     UnbanPeer(String),
     OpenEditTags,
@@ -1099,8 +1122,8 @@ impl IcedApp {
                 if t == MainTab::LinkGrabber && self.link_grabber.folder.is_empty() {
                     self.link_grabber.folder = self.settings.download_dir.clone();
                 }
-                if t == MainTab::Search && self.queue_manager.torrent_settings().search_sources.is_empty() {
-                    self.tsearch.show_sources = true;
+                if t == MainTab::Search && crate::services::SearchServiceImpl.installed(&[]).is_empty() {
+                    self.tsearch.show_plugins = true;
                 }
                 self.main_tab = t;
             }
@@ -1366,28 +1389,41 @@ impl IcedApp {
             }
             Message::OpenSearch => {
                 self.close_overlays();
-                self.tsearch.show_sources = self.queue_manager.torrent_settings().search_sources.is_empty();
+                let none = crate::services::SearchServiceImpl.installed(&[]).is_empty();
+                self.tsearch.show_plugins = none;
                 self.main_tab = MainTab::Search;
             }
-            Message::SearchQuery(q) => self.tsearch.query = q,
             Message::RunSearch => {
                 let q = self.tsearch.query.trim().to_string();
-                let sources = self.queue_manager.torrent_settings().search_sources;
                 if q.is_empty() || self.tsearch.busy {
                     return Task::none();
                 }
-                if !sources.iter().any(|s| s.enabled) {
-                    self.tsearch.errors = vec!["Add a search source first (Sources).".into()];
-                    self.tsearch.show_sources = true;
+                let disabled = self.queue_manager.torrent_settings().disabled_search_plugins;
+                let choice = self.tsearch.plugin_choice.clone();
+                let plugins: Vec<crate::services::SearchPlugin> = crate::services::SearchServiceImpl
+                    .installed(&disabled)
+                    .into_iter()
+                    // "Only enabled" (default), "All plugins" (disabled ones too) or one plugin.
+                    .filter(|p| match choice.as_str() {
+                        "" | "Only enabled" => p.enabled,
+                        "All plugins" => true,
+                        name => p.name == name,
+                    })
+                    .collect();
+                if plugins.is_empty() {
+                    self.tsearch.errors = vec!["No search plugins yet: click + to add one.".into()];
+                    self.tsearch.show_plugins = true;
                     return Task::none();
                 }
                 self.tsearch.busy = true;
                 self.tsearch.errors.clear();
+                let cat = self.tsearch.category;
                 return Task::perform(
-                    async move { crate::services::SearchServiceImpl.search(&sources, &q).await },
+                    async move { crate::services::SearchServiceImpl.search(&plugins, &q, cat).await },
                     |(r, e)| Message::SearchDone(r, e),
                 );
             }
+            Message::SearchQuery(q) => self.tsearch.query = q,
             Message::SearchDone(results, errors) => {
                 self.tsearch.busy = false;
                 self.tsearch.searched = true;
@@ -1414,52 +1450,81 @@ impl IcedApp {
                 self.set_note("Torrent added");
             }
             Message::SearchAdded(Err(e)) => self.set_note(format!("Couldn't add it: {}", e)),
-            Message::SearchToggleSources => self.tsearch.show_sources = !self.tsearch.show_sources,
-            Message::SearchSrcName(v) => self.tsearch.new_name = v,
-            Message::SearchSrcUrl(v) => self.tsearch.new_url = v,
-            Message::SearchSrcKey(v) => self.tsearch.new_key = v,
-            Message::SearchSrcAdd => {
-                let url = self.tsearch.new_url.trim().to_string();
-                if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
-                    self.tsearch.errors = vec!["The source address must start with http:// or https://".into()];
-                    return Task::none();
-                }
-                let name = match self.tsearch.new_name.trim() {
-                    "" => url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "Source".into()),
-                    n => n.to_string(),
-                };
-                if !self.tsearch.new_key.trim().is_empty() {
-                    if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_SEARCH_SOURCE, &url, self.tsearch.new_key.trim()) {
-                        self.tsearch.errors = vec![format!("Couldn't store the API key: {}", e)];
-                        return Task::none();
-                    }
-                }
-                let mut s = self.queue_manager.torrent_settings();
-                s.search_sources.retain(|x| x.url != url);
-                s.search_sources.push(crate::config::SearchSource { name, url, enabled: true });
-                if let Err(e) = self.queue_manager.update_torrent_settings(s) {
-                    self.tsearch.errors = vec![e];
-                    return Task::none();
-                }
-                self.tsearch.new_name.clear();
-                self.tsearch.new_url.clear();
-                self.tsearch.new_key.clear();
-                self.tsearch.errors.clear();
-            }
-            Message::SearchSrcRemove(i) => {
-                let mut s = self.queue_manager.torrent_settings();
-                if i < s.search_sources.len() {
-                    let removed = s.search_sources.remove(i);
-                    SecretServiceImpl.remove(crate::config::SECRET_SEARCH_SOURCE, &removed.url);
-                    let _ = self.queue_manager.update_torrent_settings(s);
+            Message::SearchTogglePlugins => self.tsearch.show_plugins = !self.tsearch.show_plugins,
+            Message::SearchFilter(v) => self.tsearch.filter = v,
+            Message::SearchMinSeeds(v) => self.tsearch.min_seeds = v,
+            Message::SearchMinMb(v) => self.tsearch.min_mb = v,
+            Message::SearchMaxMb(v) => self.tsearch.max_mb = v,
+            Message::SearchOpenPage(i) => {
+                if let Some(r) = self.tsearch.results.get(i).filter(|r| r.page.starts_with("http")) {
+                    PlatformServiceImpl.open_path(std::path::Path::new(&r.page), false);
                 }
             }
-            Message::SearchSrcEnabled(i, on) => {
-                let mut s = self.queue_manager.torrent_settings();
-                if let Some(src) = s.search_sources.get_mut(i) {
-                    src.enabled = on;
-                    let _ = self.queue_manager.update_torrent_settings(s);
+            Message::SearchCopyLink(i) => {
+                if let Some(link) = self.tsearch.results.get(i).map(|r| r.link.clone()) {
+                    self.set_note("Download link copied");
+                    return iced::clipboard::write(link);
                 }
+            }
+            Message::PluginsCheckUpdates => {
+                self.set_note("Checking search plugins for updates…");
+                return Task::perform(async { crate::services::SearchServiceImpl.check_updates().await }, |(u, e)| Message::PluginsUpdated(u, e));
+            }
+            Message::PluginsUpdated(updated, errors) => {
+                self.set_note(if updated.is_empty() { "All search plugins are up to date".to_string() } else { format!("Updated: {}", updated.join(", ")) });
+                self.tsearch.errors = errors;
+            }
+            Message::SearchCategoryPicked(c) => self.tsearch.category = c,
+            Message::SearchPluginPicked(p) => self.tsearch.plugin_choice = p,
+            Message::OpenAddPlugin => {
+                self.close_overlays();
+                self.tsearch.plugin_note = None;
+                self.dialog = Some(Dialog::AddSearchPlugin);
+            }
+            Message::PluginUrl(v) => self.tsearch.plugin_url = v,
+            Message::PluginSetting(id, name, value) => {
+                if let Err(e) = crate::services::SearchServiceImpl.set_setting(&id, &name, &value) {
+                    self.set_note(format!("Couldn't save the plugin setting: {}", e));
+                }
+            }
+            Message::PluginInstallUrl => {
+                let url = self.tsearch.plugin_url.trim().to_string();
+                self.tsearch.plugin_note = Some("Downloading…".into());
+                return Task::perform(async move { crate::services::SearchServiceImpl.install_from_url(&url).await }, Message::PluginInstalled);
+            }
+            Message::PluginInstallFile => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("Search plugin", &["json"]).pick_file().await.ok_or_else(String::new)?;
+                        let text = tokio::fs::read_to_string(f.path()).await.map_err(|e| e.to_string())?;
+                        crate::services::SearchServiceImpl.install(&f.file_name(), &text)
+                    },
+                    Message::PluginInstalled,
+                );
+            }
+            Message::PluginInstalled(Ok(name)) => {
+                self.tsearch.plugin_url.clear();
+                self.tsearch.show_plugins = true;
+                self.dialog = None;
+                self.set_note(format!("Search plugin added: {}", name));
+            }
+            Message::PluginInstalled(Err(e)) => {
+                // An empty error means the file picker was closed.
+                self.tsearch.plugin_note = (!e.is_empty()).then(|| format!("Not added: {}", e));
+            }
+            Message::PluginRemove(id) => {
+                crate::services::SearchServiceImpl.remove(&id);
+                let mut s = self.queue_manager.torrent_settings();
+                s.disabled_search_plugins.retain(|d| d != &id);
+                let _ = self.queue_manager.update_torrent_settings(s);
+            }
+            Message::PluginEnabled(id, on) => {
+                let mut s = self.queue_manager.torrent_settings();
+                s.disabled_search_plugins.retain(|d| d != &id);
+                if !on {
+                    s.disabled_search_plugins.push(id);
+                }
+                let _ = self.queue_manager.update_torrent_settings(s);
             }
             Message::SelectTag(t) => {
                 self.filter = Filter::All;
