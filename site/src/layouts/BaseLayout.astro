@@ -1,0 +1,53 @@
+---
+import "@/styles/global.css";
+import SeoHead, { type Props as SeoProps } from "@/components/SeoHead.astro";
+
+interface Props extends SeoProps {}
+
+const seoProps = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" class="h-full antialiased">
+  <head>
+    <SeoHead {...seoProps} />
+    <script is:inline>
+      (() => {
+        const stored = typeof localStorage !== "undefined" ? localStorage.getItem("theme") : null;
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const isDark = stored === "dark" || ((!stored || stored === "system") && prefersDark);
+        document.documentElement.classList.toggle("dark", isDark);
+      })();
+    </script>
+  </head>
+  <body class="min-h-full flex flex-col">
+    <slot />
+    <script is:inline>
+      (() => {
+        const applyTheme = (theme) => {
+          const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          const isDark = theme === "dark" || (theme === "system" && prefersDark);
+          document.documentElement.classList.toggle("dark", isDark);
+        };
+
+        document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const isCurrentlyDark = document.documentElement.classList.contains("dark");
+            const next = isCurrentlyDark ? "light" : "dark";
+            localStorage.setItem("theme", next);
+            applyTheme(next);
+          });
+        });
+
+        if (window.matchMedia) {
+          window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+            const stored = localStorage.getItem("theme");
+            if (!stored || stored === "system") {
+              applyTheme("system");
+            }
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
