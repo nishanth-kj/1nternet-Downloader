@@ -90,6 +90,14 @@ value under `HKCU\…\Run`, not in `ui.json`.
 - **Export / import** (File menu): the download list (imported ones wait, already-listed
   addresses are skipped) and all settings in one JSON file (passwords stay in the keychain).
 
+## Update check
+
+At start (Options › General, on by default) and from Help › Check for updates, the app
+asks GitHub for the project's latest release (`UpdateServiceImpl`). Tags that aren't
+version numbers, drafts and prereleases are ignored, and "no release yet" (404) counts as
+up to date. When a newer version exists, the status bar says so and Help › Download
+version X opens the release page. Nothing is downloaded or installed automatically.
+
 ## Tags
 
 Select one or more rows (files or torrents), then File › Tags… or right-click › Tags….

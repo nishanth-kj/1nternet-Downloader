@@ -364,6 +364,10 @@ impl IcedApp {
                     .on_toggle(Message::OptStartMinimized)
                     .size(14)
                     .text_size(12),
+                checkbox("Check for a newer version when the app starts", o.check_updates)
+                    .on_toggle(Message::OptCheckUpdates)
+                    .size(14)
+                    .text_size(12),
                 checkbox("Start 1nternet Downloader when I sign in", o.start_with_windows)
                     .on_toggle(Message::OptStartWithWindows)
                     .size(13)
