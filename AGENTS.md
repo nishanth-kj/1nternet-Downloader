@@ -12,7 +12,7 @@ Instructions for AI coding agents in this repository. This is the only agent fil
 | `core/` | Windows desktop app | Rust, Iced, Tokio, reqwest, SQLite; libtorrent through a C++ bridge |
 | `android/` | Android app | Java UI, C++ engine over JNI (libcurl), libtorrent4j |
 | `browser/` | Browser extension (six copies) | Manifest V3, plain JS, no build step |
-| `site/` | Website | Next.js, React, Tailwind |
+| `site/` | Website | Astro, TypeScript, Tailwind |
 
 Each folder has its own `AGENTS.md` with its rules.
 
