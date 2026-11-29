@@ -243,6 +243,14 @@ impl NetworkServiceImpl {
 
         let final_url = range_probe.url().to_string();
         let status = range_probe.status();
+        // A missing or failing address is an error, not a file of unknown size
+        // (416 is what an empty file answers to bytes=0-0).
+        if (status.is_client_error() || status.is_server_error()) && status != reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            return Err(IdmException::Network(NetworkException::HttpStatus {
+                code: status.as_u16(),
+                message: status.canonical_reason().unwrap_or("").to_string(),
+            }));
+        }
         let headers_ref = range_probe.headers();
 
         let accepts_ranges = status == reqwest::StatusCode::PARTIAL_CONTENT;

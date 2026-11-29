@@ -39,6 +39,10 @@ pub struct DownloadServiceImpl {
     /// Last known segment layout so polled snapshots keep the connection map.
     live_segments: Arc<RwLock<Vec<DownloadSegment>>>,
     snapshot_tx: broadcast::Sender<DownloadSnapshot>,
+    /// Other addresses serving the same file.
+    mirrors: RwLock<Vec<String>>,
+    /// The address that answered the probe (`url` or a mirror).
+    active_url: RwLock<String>,
 }
 
 impl DownloadServiceImpl {
@@ -72,7 +76,24 @@ impl DownloadServiceImpl {
             live_speed_bits: Arc::new(AtomicU64::new(0)),
             live_segments: Arc::new(RwLock::new(Vec::new())),
             snapshot_tx,
+            mirrors: RwLock::new(Vec::new()),
+            active_url: RwLock::new(String::new()),
         })
+    }
+
+    /// Other addresses for the same file; used when the main one fails and to spread
+    /// connections when they report the same size.
+    pub fn set_mirrors(&self, mirrors: Vec<String>) {
+        *self.mirrors.write() = mirrors;
+    }
+
+    pub fn mirrors(&self) -> Vec<String> {
+        self.mirrors.read().clone()
+    }
+
+    fn active_url(&self) -> String {
+        let a = self.active_url.read().clone();
+        if a.is_empty() { self.url.clone() } else { a }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<DownloadSnapshot> {
@@ -198,7 +219,20 @@ impl DownloadServiceImpl {
             return Ok(());
         }
 
-        let caps = match self.client.probe(&self.url).await {
+        *self.active_url.write() = self.url.clone();
+        let mut probed = self.client.probe(&self.url).await;
+        if let Err(e) = &probed {
+            // The main address failed: try the mirrors in order.
+            for m in self.mirrors() {
+                if let Ok(c) = self.client.probe(&m).await {
+                    warn!("Download #{}: main address failed ({}), using mirror {}", self.id, e, m);
+                    *self.active_url.write() = m;
+                    probed = Ok(c);
+                    break;
+                }
+            }
+        }
+        let caps = match probed {
             Ok(c) => c,
             Err(e) => {
                 let err_msg = format!("Probe failed: {}", e);
@@ -442,7 +476,7 @@ impl DownloadServiceImpl {
         let temp_path = self.destination().with_extension("idm_tmp");
         let mut worker_count = (self.settings.max_segments as usize).clamp(MIN_CONNECTIONS, MAX_CONNECTIONS);
         // Per-server limit from Options › Connection.
-        if let Some(host) = url::Url::parse(&self.url).ok().and_then(|u| u.host_str().map(str::to_string)) {
+        if let Some(host) = url::Url::parse(&self.active_url()).ok().and_then(|u| u.host_str().map(str::to_string)) {
             if let Some(limit) = self.settings.server_limits.iter().find(|l| l.matches(&host)) {
                 worker_count = worker_count.min((limit.max_connections as usize).max(1));
             }
@@ -467,6 +501,22 @@ impl DownloadServiceImpl {
         )));
 
         let mut speed_meter = SpeedMeterServiceImpl::new(0);
+        // Connections are spread over the address that answered and every mirror that
+        // reports the same size and supports ranges.
+        let mut sources = vec![self.active_url()];
+        for m in self.mirrors() {
+            if sources.contains(&m) {
+                continue;
+            }
+            match self.client.probe(&m).await {
+                Ok(c) if c.is_segmented_download_supported() && c.content_length == Some(total_bytes) => sources.push(m),
+                Ok(_) => warn!("Download #{}: mirror {} has a different size or no ranges; not used", self.id, m),
+                Err(e) => warn!("Download #{}: mirror {} unavailable: {}", self.id, m, e),
+            }
+        }
+        if sources.len() > 1 {
+            info!("Download #{}: {} sources", self.id, sources.len());
+        }
         let mut worker_handles = Vec::new();
         // Set when the server keeps refusing ranges; ends the download with that error.
         let fatal: Arc<parking_lot::Mutex<Option<IdmException>>> = Arc::new(parking_lot::Mutex::new(None));
@@ -476,7 +526,8 @@ impl DownloadServiceImpl {
             let fatal_clone = Arc::clone(&fatal);
             let scheduler_clone = Arc::clone(&scheduler);
             let client_clone = self.client.clone();
-            let url_clone = self.url.clone();
+            let main_url = sources[0].clone();
+            let mut url_clone = sources[worker_id % sources.len()].clone();
             let file_clone = Arc::clone(&file_shared);
             let stop_flag = Arc::clone(&self.stop_requested);
             let downloaded_clone = Arc::clone(&self.downloaded_bytes);
@@ -506,6 +557,10 @@ impl DownloadServiceImpl {
                         Err(e) => {
                             warn!("Worker #{} range request failed: {}", worker_id, e);
                             scheduler_clone.lock().release(work.segment_id);
+                            if url_clone != main_url {
+                                // A mirror failed: continue on the address that worked.
+                                url_clone = main_url.clone();
+                            }
                             failures += 1;
                             if failures >= max_failures {
                                 fatal_clone.lock().get_or_insert(e);
@@ -636,13 +691,13 @@ impl DownloadServiceImpl {
             .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
 
         let mut resume_offset = file.metadata().await.map(|m| m.len()).unwrap_or(0);
-        let (expected_len, mut stream) = match self.client.stream_full(&self.url, resume_offset).await {
+        let (expected_len, mut stream) = match self.client.stream_full(&self.active_url(), resume_offset).await {
             Err(IdmException::Network(NetworkException::RangeNotSupported(_))) if resume_offset > 0 => {
                 // The server can't resume: start over instead of appending wrong bytes.
                 warn!("Download #{}: server can't resume, restarting from the beginning", self.id);
                 file.set_len(0).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
                 resume_offset = 0;
-                self.client.stream_full(&self.url, 0).await?
+                self.client.stream_full(&self.active_url(), 0).await?
             }
             other => other?,
         };
@@ -750,4 +805,106 @@ fn free_path(path: PathBuf) -> PathBuf {
         .map(|n| dir.join(format!("{} ({}){}", stem, n, ext)))
         .find(|p| !p.exists())
         .expect("unbounded range")
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Tiny HTTP/1.1 server: `/a/f` and `/b/f` serve `data` with ranges, anything else
+    /// is 404. Counts GET requests per path.
+    async fn serve(data: Arc<Vec<u8>>) -> (String, Arc<parking_lot::Mutex<HashMap<String, usize>>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let hits = Arc::new(parking_lot::Mutex::new(HashMap::new()));
+        let hits2 = Arc::clone(&hits);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let data = Arc::clone(&data);
+                let hits = Arc::clone(&hits2);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let mut first = req.lines().next().unwrap_or("").split(' ');
+                    let (method, path) = (first.next().unwrap_or(""), first.next().unwrap_or("").to_string());
+                    if path != "/a/f" && path != "/b/f" {
+                        let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                        return;
+                    }
+                    let len = data.len() as u64;
+                    let range = req
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("range: bytes=").map(str::to_string))
+                        .and_then(|r| {
+                            let (s, e) = r.trim().split_once('-')?;
+                            let s: u64 = s.parse().ok()?;
+                            let e: u64 = if e.is_empty() { len - 1 } else { e.parse::<u64>().ok()?.min(len - 1) };
+                            Some((s, e))
+                        });
+                    if method == "GET" {
+                        *hits.lock().entry(path.clone()).or_insert(0) += 1;
+                    }
+                    let (status, body, extra) = match range {
+                        Some((s, e)) => ("206 Partial Content", &data[s as usize..=e as usize], format!("Content-Range: bytes {}-{}/{}\r\n", s, e, len)),
+                        None => ("200 OK", &data[..], String::new()),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{}Connection: close\r\n\r\n",
+                        status,
+                        body.len(),
+                        extra
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    if method != "HEAD" {
+                        let _ = sock.write_all(body).await;
+                    }
+                });
+            }
+        });
+        (base, hits)
+    }
+
+    async fn download(url: String, mirrors: Vec<String>, name: &str) -> (Result<()>, Vec<u8>, DownloadStatus) {
+        let dir = std::env::temp_dir().join(format!("idr_mirror_{}_{}", name, std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let dest = dir.join("f.bin");
+        let settings = Settings { max_segments: 4, ..Settings::default() };
+        let task = DownloadServiceImpl::new(1, url, dest.clone(), settings).unwrap();
+        task.set_mirrors(mirrors);
+        let res = task.run().await;
+        let bytes = std::fs::read(&dest).unwrap_or_default();
+        let status = *task.status.read();
+        let _ = std::fs::remove_dir_all(&dir);
+        (res, bytes, status)
+    }
+
+    fn data() -> Arc<Vec<u8>> {
+        Arc::new((0..6_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect())
+    }
+
+    #[tokio::test]
+    async fn spreads_connections_over_mirrors() {
+        let data = data();
+        let (base, hits) = serve(Arc::clone(&data)).await;
+        let (res, bytes, status) = download(format!("{}/a/f", base), vec![format!("{}/b/f", base)], "spread").await;
+        assert!(res.is_ok(), "{:?}", res);
+        assert_eq!(status, DownloadStatus::Completed);
+        assert!(bytes == *data, "file differs from the source");
+        let h = hits.lock();
+        assert!(h.get("/a/f").copied().unwrap_or(0) > 0 && h.get("/b/f").copied().unwrap_or(0) > 0, "{:?}", *h);
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_a_mirror() {
+        let data = data();
+        let (base, _) = serve(Arc::clone(&data)).await;
+        let (res, bytes, status) = download(format!("{}/dead/f", base), vec![format!("{}/b/f", base)], "fallback").await;
+        assert!(res.is_ok(), "{:?}", res);
+        assert_eq!(status, DownloadStatus::Completed);
+        assert!(bytes == *data, "file differs from the source");
+    }
 }
