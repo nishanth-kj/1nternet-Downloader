@@ -84,6 +84,7 @@ versions (`downloads_id` → `download_id`; old `tags` rows are copied into the 
 - `tags`: `tag_id`, `download_id` (deleted with the download), `tag`; unique per download. `QueueServiceImpl` loads them once at startup,
   keeps them in memory for the UI, writes changes through, and deletes a download's tags
   when the download is removed.
+- `mirrors`: `mirror_id`, `download_id` (deleted with the download), `url`.
 - `segments`: `segment_id`, `download_id`, `segment_index`, offsets. Helpers exist
   (`QueueServiceImpl::save_segments`), but the engine doesn't call them yet.
 - `DownloadStatus` values are stored as integers. Add new values at the end; never
@@ -98,6 +99,16 @@ afterwards.
 
 Simultaneous downloads and the speed limit are saved but the engine doesn't enforce
 them yet.
+
+## Mirrors
+
+The Add dialog takes other addresses of the same file (`mirrors` table, `MirrorItem`).
+`DownloadServiceImpl::run` probes the main address and, if that fails, each mirror in
+order. A multi-connection download then probes every mirror and uses those that report
+the same size and accept ranges: connections are spread over them round-robin, and a
+connection whose mirror fails switches to the address that answered first. Each part is
+still checked (206 and the exact `Content-Range`) before it is written; a checksum in the
+Add dialog catches mirrors that serve a different file of the same size.
 
 ## Video streams (HLS)
 

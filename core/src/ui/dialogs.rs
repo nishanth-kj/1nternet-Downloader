@@ -209,6 +209,16 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
+                self.label("Mirrors"),
+                text_input("optional: other addresses of the same file, separated by spaces", &a.mirrors)
+                    .on_input(Message::AddMirrors)
+                    .padding([6, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
                 self.label("Checksum"),
                 text_input("optional: MD5, SHA-1 or SHA-256 to verify the file", &a.checksum)
                     .on_input(Message::AddChecksum)
