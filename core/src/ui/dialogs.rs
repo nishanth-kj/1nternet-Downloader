@@ -1119,7 +1119,7 @@ impl IcedApp {
         let p = self.palette;
         let mut known = row![].spacing(6);
         for (name, _) in self.queue_manager.tag_counts().into_iter().take(8) {
-            let mut next = crate::model::database::tags::parse_tags(&self.tags_input);
+            let mut next = crate::model::TagItem::parse(&self.tags_input);
             let on = next.iter().any(|t| t.eq_ignore_ascii_case(&name));
             if on {
                 next.retain(|t| !t.eq_ignore_ascii_case(&name));

@@ -1,5 +1,7 @@
-pub use crate::constants::DownloadStatus;
-use crate::exception::{DatabaseException, Result};
+use crate::constants::DownloadStatus;
+use crate::exception::Result;
+use crate::model::database::db_err;
+use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use serde::{Deserialize, Serialize};
@@ -7,8 +9,8 @@ use serde::{Deserialize, Serialize};
 pub type DownloadId = i64;
 
 diesel::table! {
-    downloads (downloads_id) {
-        downloads_id -> BigInt,
+    downloads (download_id) {
+        download_id -> BigInt,
         url -> Text,
         destination -> Text,
         filename -> Text,
@@ -22,13 +24,14 @@ diesel::table! {
     }
 }
 
-/// One row of the `downloads` table; Diesel reads and writes it directly.
+/// One row of the `downloads` table. Torrents use it too (`mime_type` is
+/// `application/x-bittorrent`, `url` the magnet or .torrent path, `destination` the folder).
 #[derive(Debug, Clone, Serialize, Deserialize, Queryable, Selectable, Insertable)]
 #[diesel(table_name = downloads, check_for_backend(Sqlite))]
 pub struct DownloadItem {
     /// Assigned by SQLite on insert.
-    #[diesel(column_name = downloads_id, skip_insertion)]
-    pub id: DownloadId,
+    #[diesel(skip_insertion)]
+    pub download_id: DownloadId,
     pub url: String,
     pub destination: String,
     pub filename: String,
@@ -42,10 +45,28 @@ pub struct DownloadItem {
 }
 
 impl DownloadItem {
+    /// Diesel can't create tables, so this one statement is SQL.
+    const CREATE_TABLE_SQL: &'static str = "
+        CREATE TABLE IF NOT EXISTS downloads (
+            download_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+            status INTEGER NOT NULL DEFAULT 0,
+            mime_type TEXT,
+            checksum TEXT,
+            created_at INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS downloads_created_at_idx ON downloads (created_at);
+    ";
+
     pub fn new(url: String, destination: String, filename: String) -> Self {
         let now = chrono::Utc::now().timestamp();
         Self {
-            id: 0,
+            download_id: 0,
             url,
             destination,
             filename,
@@ -58,112 +79,131 @@ impl DownloadItem {
             updated_at: now,
         }
     }
-}
 
-/// Creates the table if it doesn't exist (run once at startup by `init_schema`).
-pub const CREATE_TABLE_SQL: &str = "
-    CREATE TABLE IF NOT EXISTS downloads (
-        downloads_id INTEGER PRIMARY KEY AUTOINCREMENT,
-        url TEXT NOT NULL,
-        destination TEXT NOT NULL,
-        filename TEXT NOT NULL,
-        total_bytes INTEGER DEFAULT 0,
-        downloaded_bytes INTEGER DEFAULT 0,
-        status INTEGER DEFAULT 0,
-        mime_type TEXT,
-        checksum TEXT,
-        created_at INTEGER,
-        updated_at INTEGER
-    );
-";
+    /// Creates the table, and renames the old `downloads_id` key of databases made by
+    /// earlier versions (SQLite updates the foreign keys that point at it).
+    pub fn create_table(conn: &mut SqliteConnection) -> Result<()> {
+        conn.batch_execute(Self::CREATE_TABLE_SQL).map_err(|e| db_err("Failed to create downloads table", e))?;
+        match conn.batch_execute("ALTER TABLE downloads RENAME COLUMN downloads_id TO download_id;") {
+            Err(e) if !e.to_string().contains("no such column") => Err(db_err("Failed to upgrade downloads table", e)),
+            _ => Ok(()),
+        }
+    }
 
-fn db_err(context: &str, e: diesel::result::Error) -> crate::exception::IdmException {
-    DatabaseException::Sqlite(format!("{}: {}", context, e)).into()
-}
+    /// Inserts the row and returns its new `download_id`.
+    pub fn insert(&self, conn: &mut SqliteConnection) -> Result<DownloadId> {
+        diesel::insert_into(downloads::table)
+            .values(self)
+            .returning(downloads::download_id)
+            .get_result(conn)
+            .map_err(|e| db_err("Failed to insert download", e))
+    }
 
-pub fn insert_download(conn: &mut SqliteConnection, item: &DownloadItem) -> Result<DownloadId> {
-    diesel::insert_into(downloads::table)
-        .values(item)
-        .returning(downloads::downloads_id)
-        .get_result(conn)
-        .map_err(|e| db_err("Failed to insert download", e))
-}
+    pub fn find(conn: &mut SqliteConnection, download_id: DownloadId) -> Result<Option<Self>> {
+        downloads::table
+            .find(download_id)
+            .select(Self::as_select())
+            .first(conn)
+            .optional()
+            .map_err(|e| db_err("Failed to query download", e))
+    }
 
-pub fn update_download_progress(
-    conn: &mut SqliteConnection,
-    id: DownloadId,
-    downloaded_bytes: u64,
-    total_bytes: u64,
-    status: DownloadStatus,
-) -> Result<()> {
-    diesel::update(downloads::table.find(id))
-        .set((
-            downloads::downloaded_bytes.eq(downloaded_bytes as i64),
-            downloads::total_bytes.eq(total_bytes as i64),
-            downloads::status.eq(status),
-            downloads::updated_at.eq(chrono::Utc::now().timestamp()),
-        ))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to update progress", e))
-}
+    /// Newest first.
+    pub fn all(conn: &mut SqliteConnection) -> Result<Vec<Self>> {
+        downloads::table
+            .order(downloads::created_at.desc())
+            .select(Self::as_select())
+            .load(conn)
+            .map_err(|e| db_err("Failed to list downloads", e))
+    }
 
-pub fn update_download_status(conn: &mut SqliteConnection, id: DownloadId, status: DownloadStatus) -> Result<()> {
-    diesel::update(downloads::table.find(id))
-        .set((downloads::status.eq(status), downloads::updated_at.eq(chrono::Utc::now().timestamp())))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to update status", e))
-}
+    /// Downloads whose file name or address contains `text`, newest first.
+    pub fn search(conn: &mut SqliteConnection, text: &str) -> Result<Vec<Self>> {
+        let pattern = format!("%{}%", text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        downloads::table
+            .filter(downloads::filename.like(&pattern).escape('\\').or(downloads::url.like(&pattern).escape('\\')))
+            .order(downloads::created_at.desc())
+            .select(Self::as_select())
+            .load(conn)
+            .map_err(|e| db_err("Failed to search downloads", e))
+    }
 
-/// Stores the checksum the user expects for this download (checked when it finishes).
-pub fn update_download_checksum(conn: &mut SqliteConnection, id: DownloadId, checksum: &str) -> Result<()> {
-    diesel::update(downloads::table.find(id))
-        .set(downloads::checksum.eq(Some(checksum)))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to save checksum", e))
-}
+    pub fn with_status(conn: &mut SqliteConnection, status: DownloadStatus) -> Result<Vec<Self>> {
+        downloads::table
+            .filter(downloads::status.eq(status))
+            .order(downloads::created_at.desc())
+            .select(Self::as_select())
+            .load(conn)
+            .map_err(|e| db_err("Failed to filter downloads", e))
+    }
 
-/// Records a new location for a download's file (after "move finished files").
-pub fn update_download_destination(
-    conn: &mut SqliteConnection,
-    id: DownloadId,
-    destination: &str,
-    filename: &str,
-) -> Result<()> {
-    diesel::update(downloads::table.find(id))
-        .set((
-            downloads::destination.eq(destination),
-            downloads::filename.eq(filename),
-            downloads::updated_at.eq(chrono::Utc::now().timestamp()),
-        ))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to update destination", e))
-}
+    pub fn count_with_status(conn: &mut SqliteConnection, status: DownloadStatus) -> Result<i64> {
+        downloads::table
+            .filter(downloads::status.eq(status))
+            .count()
+            .get_result(conn)
+            .map_err(|e| db_err("Failed to count downloads", e))
+    }
 
-pub fn select_download_by_id(conn: &mut SqliteConnection, id: DownloadId) -> Result<Option<DownloadItem>> {
-    downloads::table
-        .find(id)
-        .select(DownloadItem::as_select())
-        .first(conn)
-        .optional()
-        .map_err(|e| db_err("Failed to query download", e))
-}
+    pub fn update_progress(
+        conn: &mut SqliteConnection,
+        download_id: DownloadId,
+        downloaded_bytes: u64,
+        total_bytes: u64,
+        status: DownloadStatus,
+    ) -> Result<()> {
+        diesel::update(downloads::table.find(download_id))
+            .set((
+                downloads::downloaded_bytes.eq(downloaded_bytes as i64),
+                downloads::total_bytes.eq(total_bytes as i64),
+                downloads::status.eq(status),
+                downloads::updated_at.eq(chrono::Utc::now().timestamp()),
+            ))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to update progress", e))
+    }
 
-/// Newest first.
-pub fn select_all_downloads(conn: &mut SqliteConnection) -> Result<Vec<DownloadItem>> {
-    downloads::table
-        .order(downloads::created_at.desc())
-        .select(DownloadItem::as_select())
-        .load(conn)
-        .map_err(|e| db_err("Failed to list downloads", e))
-}
+    pub fn update_status(conn: &mut SqliteConnection, download_id: DownloadId, status: DownloadStatus) -> Result<()> {
+        diesel::update(downloads::table.find(download_id))
+            .set((downloads::status.eq(status), downloads::updated_at.eq(chrono::Utc::now().timestamp())))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to update status", e))
+    }
 
-pub fn delete_download_by_id(conn: &mut SqliteConnection, id: DownloadId) -> Result<()> {
-    diesel::delete(downloads::table.find(id))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| db_err("Failed to delete download", e))
+    /// Stores the checksum the user expects for this download (checked when it finishes).
+    pub fn update_checksum(conn: &mut SqliteConnection, download_id: DownloadId, checksum: &str) -> Result<()> {
+        diesel::update(downloads::table.find(download_id))
+            .set(downloads::checksum.eq(Some(checksum)))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to save checksum", e))
+    }
+
+    /// Records a new location for a download's file (after "move finished files").
+    pub fn update_destination(
+        conn: &mut SqliteConnection,
+        download_id: DownloadId,
+        destination: &str,
+        filename: &str,
+    ) -> Result<()> {
+        diesel::update(downloads::table.find(download_id))
+            .set((
+                downloads::destination.eq(destination),
+                downloads::filename.eq(filename),
+                downloads::updated_at.eq(chrono::Utc::now().timestamp()),
+            ))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to update destination", e))
+    }
+
+    /// Deletes the row; its segments and tags go with it (foreign keys cascade).
+    pub fn delete(conn: &mut SqliteConnection, download_id: DownloadId) -> Result<()> {
+        diesel::delete(downloads::table.find(download_id))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to delete download", e))
+    }
 }

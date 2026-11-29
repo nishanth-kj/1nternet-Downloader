@@ -37,10 +37,10 @@ async fn test_queue_manager_with_native_database_queries() {
     // 2. Verify download is persisted via model query
     {
         let mut conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&mut conn_guard, download_id)
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id)
             .expect("Query download must succeed")
             .expect("Item must exist in database");
-        assert_eq!(item.id, download_id);
+        assert_eq!(item.download_id, download_id);
         assert_eq!(item.status, DownloadStatus::Queued);
         assert_eq!(item.filename, "test_file.zip");
     }
@@ -49,7 +49,7 @@ async fn test_queue_manager_with_native_database_queries() {
     qm.pause_download(download_id);
     {
         let mut conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&mut conn_guard, download_id)
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id)
             .unwrap()
             .unwrap();
         assert_eq!(item.status, DownloadStatus::Paused);
@@ -59,7 +59,7 @@ async fn test_queue_manager_with_native_database_queries() {
     qm.delete_download(download_id, false);
     {
         let mut conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&mut conn_guard, download_id).unwrap();
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id).unwrap();
         assert!(item.is_none());
     }
 

@@ -1,7 +1,6 @@
 use crate::config::Settings;
 use crate::exception::{DatabaseException, Result};
-use crate::model::database::segments::SegmentItem;
-use crate::model::database::{downloads, segments, tags};
+use crate::model::{SegmentItem, TagItem};
 use crate::model::{DownloadId, DownloadItem, DownloadStatus};
 use crate::services::DownloadSnapshot;
 use crate::services::QueueServiceTrait;
@@ -47,7 +46,7 @@ impl QueueServiceImpl {
         let (event_tx, _) = broadcast::channel(64);
         let mut tag_map: HashMap<DownloadId, Vec<String>> = HashMap::new();
         if let Ok(mut c) = conn.lock() {
-            for t in tags::select_all_tags(&mut c).unwrap_or_default() {
+            for t in TagItem::all(&mut c).unwrap_or_default() {
                 tag_map.entry(t.download_id).or_default().push(t.tag);
             }
         }
@@ -177,7 +176,7 @@ impl QueueServiceImpl {
                 Ok(guard) => guard,
                 Err(_) => return,
             };
-            downloads::select_all_downloads(&mut conn_guard)
+            DownloadItem::all(&mut conn_guard)
         };
 
         if let Ok(items) = items_res {
@@ -191,12 +190,12 @@ impl QueueServiceImpl {
                     continue;
                 }
                 let dest = PathBuf::from(&item.destination);
-                if let Ok(task) = DownloadServiceImpl::new(item.id, item.url, dest, settings.clone()) {
+                if let Ok(task) = DownloadServiceImpl::new(item.download_id, item.url, dest, settings.clone()) {
                     task.restore_state(item.status, item.downloaded_bytes.max(0) as u64, item.total_bytes.max(0) as u64);
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
                     self.attach_listener(&task, item.status == DownloadStatus::Completed);
-                    tasks.insert(item.id, ManagedTask { task, handle: None });
+                    tasks.insert(item.download_id, ManagedTask { task, handle: None });
                 }
             }
         }
@@ -259,7 +258,7 @@ impl QueueServiceImpl {
 
         let now = chrono::Utc::now().timestamp();
         let item = DownloadItem {
-            id: 0,
+            download_id: 0,
             url: url.to_string(),
             destination: full_path.to_string_lossy().to_string(),
             filename: filename.clone(),
@@ -277,7 +276,7 @@ impl QueueServiceImpl {
                 .conn
                 .lock()
                 .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-            downloads::insert_download(&mut conn, &item)?
+            item.insert(&mut conn)?
         };
 
         let task = Arc::new(DownloadServiceImpl::new(
@@ -320,7 +319,7 @@ impl QueueServiceImpl {
 
         let now = chrono::Utc::now().timestamp();
         let item = DownloadItem {
-            id: 0,
+            download_id: 0,
             url: source.clone(),
             destination: dest_dir.to_string_lossy().to_string(),
             filename: fallback_name.clone(),
@@ -348,7 +347,7 @@ impl QueueServiceImpl {
                 .conn
                 .lock()
                 .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-            match downloads::insert_download(&mut conn, &item) {
+            match item.insert(&mut conn) {
                 Ok(id) => id,
                 Err(e) => {
                     TorrentServiceImpl::remove(lt_id, false);
@@ -373,7 +372,7 @@ impl QueueServiceImpl {
             Err(e) => (-1, Some(e.to_string())),
         };
         self.torrents.write().insert(
-            item.id,
+            item.download_id,
             TorrentEntry {
                 lt_id,
                 source: item.url.clone(),
@@ -460,7 +459,7 @@ impl QueueServiceImpl {
         if !changed.is_empty() {
             if let Ok(mut conn) = self.conn.lock() {
                 for (id, done, total, status) in changed {
-                    let _ = downloads::update_download_progress(&mut conn, id, done, total, status);
+                    let _ = DownloadItem::update_progress(&mut conn, id, done, total, status);
                 }
             }
         }
@@ -494,7 +493,7 @@ impl QueueServiceImpl {
                     if let Some(moved) = move_finished(&task, &automation.move_finished_to).await {
                         if let Ok(mut c) = conn.lock() {
                             let name = moved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            let _ = downloads::update_download_destination(&mut c, snap.id, &moved.to_string_lossy(), &name);
+                            let _ = DownloadItem::update_destination(&mut c, snap.id, &moved.to_string_lossy(), &name);
                         }
                         snap = task.get_snapshot();
                     }
@@ -502,7 +501,7 @@ impl QueueServiceImpl {
                     let expected = conn
                         .lock()
                         .ok()
-                        .and_then(|mut c| downloads::select_download_by_id(&mut c, snap.id).ok().flatten())
+                        .and_then(|mut c| DownloadItem::find(&mut c, snap.id).ok().flatten())
                         .and_then(|i| i.checksum);
                     if let Some((algo, want)) = expected.as_deref().and_then(crate::utils::parse_checksum) {
                         let path = std::path::PathBuf::from(&snap.destination);
@@ -536,7 +535,7 @@ impl QueueServiceImpl {
                 if is_terminal || last_saved.elapsed().as_millis() >= 500 {
                     last_saved = std::time::Instant::now();
                     if let Ok(mut c) = conn.lock() {
-                        let _ = downloads::update_download_progress(&mut c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
+                        let _ = DownloadItem::update_progress(&mut c, snap.id, snap.downloaded_bytes, snap.total_bytes, snap.status);
                     }
                 }
             }
@@ -653,7 +652,7 @@ impl QueueServiceImpl {
     /// Replaces the tags of a download.
     pub fn set_tags(&self, id: DownloadId, new_tags: Vec<String>) {
         if let Ok(mut c) = self.conn.lock() {
-            if let Err(e) = tags::replace_tags(&mut c, id, &new_tags) {
+            if let Err(e) = TagItem::replace_for_download(&mut c, id, &new_tags) {
                 tracing::warn!("Download #{}: {}", id, e);
                 return;
             }
@@ -669,7 +668,7 @@ impl QueueServiceImpl {
     /// Remembers the checksum to verify when this download finishes.
     pub fn set_expected_checksum(&self, id: DownloadId, checksum: &str) {
         if let Ok(mut c) = self.conn.lock() {
-            let _ = downloads::update_download_checksum(&mut c, id, checksum.trim());
+            let _ = DownloadItem::update_checksum(&mut c, id, checksum.trim());
         }
     }
 
@@ -682,11 +681,11 @@ impl QueueServiceImpl {
         }
         let cutoff = chrono::Utc::now().timestamp() - i64::from(days) * 86_400;
         let old: Vec<DownloadId> = match self.conn.lock() {
-            Ok(mut c) => downloads::select_all_downloads(&mut c)
+            Ok(mut c) => DownloadItem::all(&mut c)
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|i| i.status == DownloadStatus::Completed && i.updated_at > 0 && i.updated_at < cutoff)
-                .map(|i| i.id)
+                .map(|i| i.download_id)
                 .collect(),
             Err(_) => return,
         };
@@ -753,7 +752,7 @@ impl QueueServiceImpl {
         };
         task.resume();
         if let Ok(mut conn) = self.conn.lock() {
-            let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Downloading);
+            let _ = DownloadItem::update_status(&mut conn, id, DownloadStatus::Downloading);
         }
         let task_clone = Arc::clone(&task);
         let handle = crate::services::spawn(async move {
@@ -944,7 +943,7 @@ impl QueueServiceImpl {
                 None => String::new(),
             };
             if let Ok(mut c) = self.conn.lock() {
-                let _ = downloads::update_download_destination(&mut c, id, &dir.join(&name).to_string_lossy(), &name);
+                let _ = DownloadItem::update_destination(&mut c, id, &dir.join(&name).to_string_lossy(), &name);
             }
         }
     }
@@ -1023,7 +1022,7 @@ impl QueueServiceImpl {
             .conn
             .lock()
             .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-        segments::save_segments(&mut conn, download_id, segments_data)
+        SegmentItem::save_all(&mut conn, download_id, segments_data)
     }
 
     pub fn get_segments(&self, download_id: DownloadId) -> Result<Vec<SegmentItem>> {
@@ -1031,7 +1030,7 @@ impl QueueServiceImpl {
             .conn
             .lock()
             .map_err(|_| DatabaseException::LockError("Poisoned DB mutex".into()))?;
-        segments::select_segments_by_download_id(&mut conn, download_id)
+        SegmentItem::for_download(&mut conn, download_id)
     }
 }
 
@@ -1048,7 +1047,7 @@ impl QueueServiceTrait for QueueServiceImpl {
         if let Some(m) = self.tasks.read().get(&id) {
             m.task.pause();
             if let Ok(mut conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Paused);
+                let _ = DownloadItem::update_status(&mut conn, id, DownloadStatus::Paused);
             }
         }
     }
@@ -1067,7 +1066,7 @@ impl QueueServiceTrait for QueueServiceImpl {
             task.mark_queued();
             self.ready.write().insert(id);
             if let Ok(mut conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&mut conn, id, DownloadStatus::Queued);
+                let _ = DownloadItem::update_status(&mut conn, id, DownloadStatus::Queued);
             }
             self.fill_free_slots();
         }
@@ -1079,8 +1078,8 @@ impl QueueServiceTrait for QueueServiceImpl {
                 TorrentServiceImpl::remove(t.lt_id, delete_file);
             }
             if let Ok(mut conn) = self.conn.lock() {
-                let _ = downloads::delete_download_by_id(&mut conn, id);
-                let _ = tags::delete_tags_by_download_id(&mut conn, id);
+                let _ = DownloadItem::delete(&mut conn, id);
+                let _ = TagItem::delete_for_download(&mut conn, id);
             }
             self.tags.write().remove(&id);
             return;
@@ -1093,8 +1092,8 @@ impl QueueServiceTrait for QueueServiceImpl {
             }
         }
         if let Ok(mut conn) = self.conn.lock() {
-            let _ = downloads::delete_download_by_id(&mut conn, id);
-            let _ = tags::delete_tags_by_download_id(&mut conn, id);
+            let _ = DownloadItem::delete(&mut conn, id);
+            let _ = TagItem::delete_for_download(&mut conn, id);
         }
         self.tags.write().remove(&id);
     }
@@ -1109,7 +1108,7 @@ impl QueueServiceTrait for QueueServiceImpl {
         for m in tasks.values() {
             m.task.pause();
             if let Ok(mut conn) = self.conn.lock() {
-                let _ = downloads::update_download_status(&mut conn, m.task.id, DownloadStatus::Paused);
+                let _ = DownloadItem::update_status(&mut conn, m.task.id, DownloadStatus::Paused);
             }
         }
     }
