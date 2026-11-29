@@ -88,3 +88,23 @@ adds (for example from a self-hosted indexer manager); none are built in. They a
   redirects are followed (up to 5), and the answer must look like a torrent file
   (bencoded, with an `info` key, under 10 MB). It is saved to
   `%APPDATA%\InternetDownloader\torrents\search\` and added from there.
+
+### Search plugins (current format)
+
+Search no longer uses Torznab addresses with an API key. The Search tab works like a torrent
+client's: a search box, **All categories ▾**, **Only enabled / All plugins / one plugin ▾**,
+filters (name text, minimum seeds, size range) and a results table (Name, Size, Seeders,
+Leechers, Engine, Published) with Download, Page and Copy per result.
+
+Each site is a **plugin**: a small JSON file read and run by `SearchServiceImpl` in Rust (no
+Python or other program). The **+** button in the plugin list opens *Add search plugin*: from
+an address or a file. Plugins can be switched off, removed and updated (**Check for
+updates** fetches each plugin's `update` address and replaces it when `version` is newer).
+
+Plugin fields: `name`, `url`, `search` (with `{query}`, `{category}`, `{page}` and
+`{setting:<name>}`), optional `categories` (inserted as written), `type` (`json` or `html`),
+`results` + `fields` (JSON paths; `"MagnetUri|Link"` takes the first one with a value) or
+`row` (a pattern with named groups), optional `link` template (`{hash}`, `{name}`),
+`version`, `update` and `settings` (values the user fills in under the plugin, such as a
+Jackett address and API key). Ready plugin files: `docs/desktop/search-plugins/`
+(Internet Archive, torrents-csv, Jackett). None are installed by default.
