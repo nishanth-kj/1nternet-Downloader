@@ -43,10 +43,21 @@ fn main() -> anyhow::Result<()> {
     // 3. Setup Logging
     let log_dir = Config::app_data_dir().join("logs");
     let _ = std::fs::create_dir_all(&log_dir);
+    let early = Config::load().get();
+    // Options › Advanced › Logs: drop old log files, and log everything only when asked.
+    let keep = std::time::Duration::from_secs(86_400 * early.log_keep_days.max(1) as u64);
+    for e in std::fs::read_dir(&log_dir).into_iter().flatten().flatten() {
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > keep);
+        if old && e.path().is_file() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let level = if early.debug_log { tracing_subscriber::filter::LevelFilter::DEBUG } else { tracing_subscriber::filter::LevelFilter::INFO };
     let file_appender = tracing_appender::rolling::never(&log_dir, "idr.log");
     let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
 
     let subscriber = tracing_subscriber::registry()
+        .with(level)
         .with(tracing_subscriber::fmt::layer().with_writer(std::io::stdout))
         .with(tracing_subscriber::fmt::layer().with_writer(non_blocking).with_ansi(false));
 

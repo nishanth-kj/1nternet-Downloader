@@ -540,7 +540,8 @@ impl DownloadServiceImpl {
         let stem = dest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let template = if stem.is_empty() || stem == "video" { "%(title).150B [%(id)s].%(ext)s".to_string() } else { format!("{}.%(ext)s", stem.replace('%', "%%")) };
         let mut cmd = tokio::process::Command::new(&exe);
-        cmd.args(["--newline", "--no-playlist", "--no-warnings", "--no-colors", "-f", "bv*+ba/b", "--merge-output-format", "mp4"])
+        cmd.args(["--newline", "--no-playlist", "--no-warnings", "--no-colors"])
+            .args(yt_dlp_format_args(self.settings.video_format, self.settings.video_max_height))
             .arg("--progress-template")
             .arg(format!(
                 "download:{} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s",
@@ -1097,6 +1098,22 @@ mod mirror_tests {
 
 /// FFmpeg to run: the path set in Options › Advanced, the copy next to 1idm.exe (shipped
 /// like the libtorrent DLLs), the one Get FFmpeg saved, the WinGet install, or PATH.
+/// yt-dlp arguments for Options › Advanced › Video sites (container or audio only, highest resolution).
+pub fn yt_dlp_format_args(format: crate::constants::VideoFormat, max_height: u32) -> Vec<String> {
+    use crate::constants::VideoFormat as F;
+    let cap = if max_height > 0 { format!("[height<={}]", max_height) } else { String::new() };
+    let audio = |codec: &str| vec!["-f".to_string(), "ba/b".to_string(), "-x".to_string(), "--audio-format".to_string(), codec.to_string()];
+    match format {
+        F::AudioM4a => audio("m4a"),
+        F::AudioMp3 => audio("mp3"),
+        F::AudioOpus => audio("opus"),
+        F::Mp4 | F::Mkv | F::Webm => {
+            let ext = match format { F::Mkv => "mkv", F::Webm => "webm", _ => "mp4" };
+            vec!["-f".to_string(), format!("bv*{cap}+ba/b{cap}"), "--merge-output-format".to_string(), ext.to_string()]
+        }
+    }
+}
+
 pub fn ffmpeg_program(setting: &str) -> String {
     if !setting.trim().is_empty() {
         return setting.trim().to_string();
