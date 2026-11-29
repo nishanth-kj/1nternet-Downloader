@@ -1,0 +1,29 @@
+User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Codex-SearchBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+Host: https://nishanth-kj.github.io/1nternet-Downloader/
+Sitemap: https://nishanth-kj.github.io/1nternet-Downloader/sitemap-index.xml

@@ -1,0 +1,32 @@
+---
+interface Props {
+  name: string;
+  progress: string;
+  status: string;
+  value: string;
+  muted?: boolean;
+}
+
+const { name, progress, status, value, muted = false } = Astro.props;
+---
+
+<div>
+  <div class="flex items-center justify-between gap-4 text-sm">
+    <span class="truncate font-medium">{name}</span>
+    <span class="shrink-0 text-xs text-muted-foreground">{progress}</span>
+  </div>
+  <div
+    class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
+    role="progressbar"
+    aria-label={`${name} download progress`}
+    aria-valuenow={Number(value)}
+    aria-valuemin={0}
+    aria-valuemax={100}
+  >
+    <div
+      class:list={["h-full rounded-full", muted ? "bg-muted-foreground/60" : "bg-primary"]}
+      style={`width: ${value}%;`}
+    />
+  </div>
+  <p class="mt-1.5 text-xs text-muted-foreground">{status}</p>
+</div>

@@ -1,0 +1,31 @@
+---
+import Logo from "./Logo.astro";
+import { SITE_CONFIG } from "@/lib/site";
+---
+
+<footer class="border-t">
+  <div class="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
+    <p class="flex items-center gap-2">
+      <Logo size={20} alt="1IDM icon" />
+      <span>1IDM · 1nternet Downloader</span>
+    </p>
+    <div class="flex gap-5">
+      <a
+        href={SITE_CONFIG.repositoryUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="hover:text-foreground"
+      >
+        GitHub
+      </a>
+      <a
+        href={SITE_CONFIG.licenseUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="hover:text-foreground"
+      >
+        License
+      </a>
+    </div>
+  </div>
+</footer>
