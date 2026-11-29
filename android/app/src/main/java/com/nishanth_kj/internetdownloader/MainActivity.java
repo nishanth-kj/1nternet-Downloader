@@ -2173,6 +2173,16 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         return m.find() ? m.group(1).replaceAll("[)\\].,;!?\"']+$", "") : null;
     }
 
+    /** True when `file` is directly inside `folder` (no "..", no separators sneaking out). */
+    static boolean inFolder(File file, File folder) {
+        try {
+            File parent = file.getCanonicalFile().getParentFile();
+            return folder != null && parent != null && parent.equals(folder.getCanonicalFile());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /** "name.ext" -> "name (1).ext" until the file doesn't exist. */
     static File freeName(File f) {
         if (!f.exists()) return f;
@@ -2182,6 +2192,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         String ext = dot > 0 ? name.substring(dot) : "";
         for (int n = 1; n < 10000; n++) {
             File c = new File(f.getParentFile(), stem + " (" + n + ")" + ext);
+            if (!inFolder(c, f.getParentFile())) return f;
             if (!c.exists()) return c;
         }
         return f;
@@ -2779,8 +2790,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .setView(input)
                 .setPositiveButton("Rename", (d, w) -> {
                     String name = input.getText().toString().trim();
-                    if (name.isEmpty() || name.contains("/") || name.equals(f.getName())) return;
+                    if (name.isEmpty() || name.contains("/") || name.contains("\\") || name.startsWith(".") || name.equals(f.getName())) return;
                     File target = new File(f.getParentFile(), name);
+                    if (!inFolder(target, f.getParentFile())) return;
                     if (target.exists() || !f.renameTo(target)) {
                         Toast.makeText(this, "Couldn't rename (a file with that name may exist)", Toast.LENGTH_LONG).show();
                         return;

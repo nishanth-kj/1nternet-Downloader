@@ -96,10 +96,30 @@ public class RssReceiver extends BroadcastReceiver {
         return true;
     }
 
-    /** {id, title, link} for RSS items and Atom entries. Link prefers a magnet, then an enclosure. */
-    static List<String[]> parse(String xml) throws Exception {
+    /** A parser for untrusted XML: DOCTYPEs (and so external entities) are refused. */
+    static DocumentBuilderFactory safeFactory(String xml) throws Exception {
+        if (xml.toUpperCase(Locale.US).contains("<!DOCTYPE")) {
+            throw new Exception("documents with a DOCTYPE aren't accepted");
+        }
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setExpandEntityReferences(false);
+        f.setXIncludeAware(false);
+        for (String feature : new String[] {
+                "http://apache.org/xml/features/disallow-doctype-decl",
+                "http://xml.org/sax/features/external-general-entities",
+                "http://xml.org/sax/features/external-parameter-entities"}) {
+            try {
+                f.setFeature(feature, !feature.contains("external"));
+            } catch (Exception ignored) {
+                // Android's parser doesn't know every feature; the DOCTYPE check above still holds.
+            }
+        }
+        return f;
+    }
+
+    /** {id, title, link} for RSS items and Atom entries. Link prefers a magnet, then an enclosure. */
+    static List<String[]> parse(String xml) throws Exception {
+        DocumentBuilderFactory f = safeFactory(xml);
         Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         List<String[]> out = new ArrayList<>();
         for (String tag : new String[] {"item", "entry"}) {

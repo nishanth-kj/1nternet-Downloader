@@ -35,9 +35,8 @@ public final class DashManifest {
     }
 
     public static DashManifest parse(String manifestUrl, String xml) throws Exception {
-        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        DocumentBuilderFactory f = RssReceiver.safeFactory(xml);
         f.setNamespaceAware(false);
-        f.setExpandEntityReferences(false);
         Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         Element mpd = doc.getDocumentElement();
         if (!"MPD".equals(local(mpd))) throw new Exception("not a DASH manifest");
