@@ -90,7 +90,8 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             holder.btnPauseResume.setText("Start");
         }
 
-        holder.itemView.setBackgroundColor(item.id == selectedId ? Color.parseColor("#DCE8F7") : Color.WHITE);
+        holder.itemView.setBackgroundColor(holder.itemView.getContext().getColor(
+                item.id == selectedId ? R.color.classic_selected : R.color.classic_row));
 
         holder.itemView.setOnClickListener(v -> {
             selectedId = item.id;

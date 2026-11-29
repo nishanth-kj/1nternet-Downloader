@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark theme: same names as values/colors.xml, so layouts need no changes. -->
+<resources>
+    <color name="classic_blue">#3D7BC4</color>
+    <color name="classic_blue_dark">#121417</color>
+    <color name="classic_chrome">#23262B</color>
+    <color name="classic_panel">#181A1E</color>
+    <color name="classic_border">#4A4F57</color>
+    <color name="classic_text">#E6E8EB</color>
+    <color name="classic_muted">#A3A9B2</color>
+    <color name="classic_white">#FFFFFF</color>
+    <color name="classic_row">#1F2226</color>
+    <color name="classic_selected">#2A3B52</color>
+    <color name="classic_danger">#E06C6C</color>
+</resources>
