@@ -40,6 +40,7 @@ impl IcedApp {
             Dialog::AddSearchPlugin => self.dialog_add_search_plugin(),
             Dialog::SearchPlugins => self.dialog_search_plugins(),
             Dialog::Category(ids) => self.dialog_category(ids),
+            Dialog::Prompt(kind, _) => self.dialog_prompt(*kind),
         }
     }
 
@@ -217,6 +218,16 @@ impl IcedApp {
                 self.label("Mirrors"),
                 text_input("optional: other addresses of the same file, separated by spaces", &a.mirrors)
                     .on_input(Message::AddMirrors)
+                    .padding([6, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                self.label("From page"),
+                text_input("optional: the web page the link came from (some sites need it)", &a.referer)
+                    .on_input(Message::AddReferer)
                     .padding([6, 8])
                     .size(12)
                     .style(input_style(p)),
@@ -458,6 +469,7 @@ impl IcedApp {
             OptionsTab::Rss => self.options_rss_page(),
             OptionsTab::WebUi => self.options_web_page(),
             OptionsTab::LinkRules => self.options_link_rules_page(),
+            OptionsTab::Advanced => self.options_advanced_page(),
             OptionsTab::Files => self.options_files_page(),
             OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
@@ -493,6 +505,7 @@ impl IcedApp {
                 tab("RSS", OptionsTab::Rss),
                 tab("Web interface", OptionsTab::WebUi),
                 tab("Link grabber", OptionsTab::LinkRules),
+                tab("Advanced", OptionsTab::Advanced),
                 tab("Files", OptionsTab::Files),
                 tab("Notifications", OptionsTab::Notifications),
                 tab("Torrent", OptionsTab::Torrent),
@@ -1318,6 +1331,17 @@ impl IcedApp {
             .align_y(Alignment::Center),
         );
         let picked = g.rows.iter().filter(|r| r.1).count();
+        if let Some(at) = g.auto_confirm_at {
+            let left = at.saturating_duration_since(std::time::Instant::now()).as_secs() + 1;
+            body = body.push(
+                row![
+                    text(format!("Starting the ticked links in {} s", left)).size(11.5).color(p.muted),
+                    button(text("Cancel").size(11)).padding([2, 10]).on_press(Message::LgCancelAutoConfirm).style(secondary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
         let footer = row![
             button(text("Select all").size(11)).padding([4, 10]).on_press(Message::LgAll(true)).style(secondary_button(p)),
             button(text("None").size(11)).padding([4, 10]).on_press(Message::LgAll(false)).style(secondary_button(p)),
@@ -1328,6 +1352,110 @@ impl IcedApp {
         .spacing(8)
         .align_y(Alignment::Center);
         container(column![body.height(Length::Fill), horizontal_rule(1), footer].spacing(8)).padding([10, 14]).height(Length::Fill).into()
+    }
+
+    /// Rename / Edit address: one text box.
+    fn dialog_prompt(&self, kind: crate::ui::app::PromptKind) -> Element<'_, Message> {
+        let p = self.palette;
+        let (title, label) = match kind {
+            crate::ui::app::PromptKind::Rename => ("Rename", "New file name"),
+            crate::ui::app::PromptKind::EditAddress => ("Edit address", "New address (the same file from another link)"),
+        };
+        let body = column![
+            text(label).size(12).color(p.muted),
+            text_input("", &self.prompt_input).on_input(Message::PromptInput).on_submit(Message::PromptOk).padding([6, 8]).size(12.5).style(input_style(p)),
+        ]
+        .spacing(8);
+        self.dialog_frame(title.into(), 520.0, body.into(), self.footer("OK", Some(Message::PromptOk), false))
+    }
+
+    fn options_advanced_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.settings;
+        let small = |t: String| text(t).size(12);
+        let num = |label: &'static str, value: String, hint: &'static str, on: fn(String) -> Message| {
+            row![
+                text(label).size(12).width(Length::Fixed(230.0)),
+                text_input("0", &value).on_input(on).padding([4, 8]).size(12).width(Length::Fixed(80.0)).style(input_style(p)),
+                text(hint).size(10.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        };
+        let toggle = |label: &'static str, on: bool, which: crate::ui::app::SettingToggle| {
+            checkbox(label, on).on_toggle(move |v| Message::ToggleSetting(which, v)).size(14).text_size(12)
+        };
+        let rule_list = |rules: &[crate::config::ReplaceRule], remove: fn(usize) -> Message| {
+            let mut c = column![].spacing(4);
+            for (i, r) in rules.iter().enumerate() {
+                c = c.push(
+                    row![small(r.pattern.clone()).width(Length::Fixed(220.0)), small(format!("→ {}", r.replacement)).width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(remove(i)).style(secondary_button(p))]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
+            c
+        };
+        let mut skips = column![].spacing(4);
+        for (i, sk) in s.extraction.skip_patterns.iter().enumerate() {
+            skips = skips.push(row![small(sk.clone()).width(Length::Fill), button(text("Remove").size(11)).padding([2, 8]).on_press(Message::SkipRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+        }
+        let ff = crate::services::ffmpeg_program(&s.ffmpeg_path);
+        use crate::ui::app::SettingToggle as T;
+        column![
+            text("Downloads").size(12.5),
+            num("Most downloads from one site at once", s.max_downloads_per_host.to_string(), "0 = no limit", Message::SetPerHost),
+            num("Don't start when free disk space is below", s.min_free_space_mb.to_string(), "MB", Message::SetMinFree),
+            toggle("Give finished files the date the server reports", s.keep_server_date, T::KeepServerDate),
+            toggle("Resume unfinished downloads when the app starts", s.auto_start_on_launch, T::AutoStartOnLaunch),
+            toggle("Remove downloads from the list when they finish (files stay)", s.remove_when_finished, T::RemoveWhenFinished),
+            toggle("Silent mode: no windows or sounds when downloads start or finish", s.silent_mode, T::SilentMode),
+            horizontal_rule(1),
+            text("Link grabber").size(12.5),
+            num("Start checked links by themselves after", s.link_grabber.auto_confirm_seconds.to_string(), "seconds (0 = off)", Message::SetAutoConfirm),
+            text("Address rewrite: change links before they are checked (regular expressions).").size(11.5).color(p.muted),
+            rule_list(&s.link_grabber.url_rewrite, Message::RewriteRemove),
+            text("File names: change names of new downloads (regular expressions).").size(11.5).color(p.muted),
+            rule_list(&s.filename_rules, Message::NameRuleRemove),
+            row![
+                text_input("pattern, e.g. ^http://", &self.rule_from).on_input(Message::RuleFrom).padding([4, 8]).size(12).style(input_style(p)),
+                text_input("replace with, e.g. https://", &self.rule_to).on_input(Message::RuleTo).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Add to addresses").size(11)).padding([4, 10]).on_press(Message::RewriteAdd).style(secondary_button(p)),
+                button(text("Add to file names").size(11)).padding([4, 10]).on_press(Message::NameRuleAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Archives").size(12.5),
+            toggle("Also extract archives found inside archives", s.extraction.deep, T::DeepExtraction),
+            toggle("Delete .nfo / .sfv files of the package after extracting", s.extraction.delete_info_files, T::DeleteInfoFiles),
+            text("Leave these files out when extracting (e.g. *.txt)").size(11.5).color(p.muted),
+            skips,
+            row![
+                text_input("*.url", &self.skip_input).on_input(Message::SkipInput).on_submit(Message::SkipAdd).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::SkipAdd).style(secondary_button(p)),
+            ]
+            .spacing(6),
+            row![
+                text("Extract into").size(12).width(Length::Fixed(90.0)),
+                text_input("next to the archive", &s.extraction.custom_folder).on_input(Message::ExtractFolder).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("FFmpeg (joins video and audio, converts streams)").size(12.5),
+            row![
+                text_input("found automatically", &s.ffmpeg_path).on_input(Message::SetFfmpegPath).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Get FFmpeg").size(11)).padding([4, 10]).on_press(Message::GetFfmpeg).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(if ff == "ffmpeg" { "Using ffmpeg from the system PATH (if installed)".to_string() } else { format!("Using {}", ff) }).size(10.5).color(p.muted),
+            text("Changes on this page are saved right away.").size(10.5).color(p.muted),
+        ]
+        .spacing(10)
+        .into()
     }
 
     fn options_link_rules_page(&self) -> Element<'_, Message> {

@@ -11,7 +11,8 @@ A fast download manager for Windows, macOS, Linux and Android, with a browser ex
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 ![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
-![License](https://img.shields.io/badge/License-Non--commercial-orange)
+![License](https://img.shields.io/badge/License-Free%20%2B%20Company-orange)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/nishanth-kj)
 
 </div>
 
@@ -51,7 +52,8 @@ Torrent support needs libtorrent (vcpkg on Windows, Homebrew on macOS, apt on Li
 
 ## License
 
-[Non-commercial](LICENSE): personal, educational and research use. Commercial use
-needs written permission from Nishanth K J.
+[Free license](LICENSE) for individuals, non-profits, education and companies of up to
+3 people. Companies with 4 or more people need a Company License, through
+[GitHub Sponsors](https://github.com/sponsors/nishanth-kj).
 
 Security reports: [SECURITY.md](SECURITY.md)

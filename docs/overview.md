@@ -36,5 +36,6 @@ Browser extension ──idr://<url>──► OS ──► 1idm (new or already r
 
 ## Licence
 
-Non-commercial (see `LICENSE`). Other projects, such as qBittorrent, may be read for
+Free for individuals, non-profits, education and companies of up to 3 people; larger
+companies need a paid Company License through GitHub Sponsors (see `LICENSE`). Other projects, such as qBittorrent, may be read for
 reference, but their code isn't copied into this repository.

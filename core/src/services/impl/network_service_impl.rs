@@ -13,12 +13,28 @@ use crate::services::*;
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 1IDM/1.0";
 
+/// What a browser sent with a link: the page it came from and the site's cookies.
+/// Many file hosts refuse a link without them (or send a web page instead of the file).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestDetails {
+    pub referer: Option<String>,
+    pub cookies: Option<String>,
+}
+
+impl RequestDetails {
+    pub fn is_empty(&self) -> bool {
+        self.referer.as_deref().unwrap_or("").trim().is_empty() && self.cookies.as_deref().unwrap_or("").trim().is_empty()
+    }
+}
+
 #[derive(Clone)]
 pub struct NetworkServiceImpl {
     client: Client,
     user_agent: String,
     /// (site, username, password) for HTTP sign-in.
     logins: std::sync::Arc<Vec<(crate::config::SiteLogin, String)>>,
+    /// Referer and cookies sent with every request (shared by clones of this client).
+    details: std::sync::Arc<parking_lot::RwLock<RequestDetails>>,
 }
 
 impl NetworkServiceImpl {
@@ -36,7 +52,9 @@ impl NetworkServiceImpl {
             .connect_timeout(Duration::from_secs(10))
             .pool_idle_timeout(Duration::from_secs(90))
             .pool_max_idle_per_host(16)
-            .tcp_nodelay(true);
+            .tcp_nodelay(true)
+            // Cookies a site sets on the way (redirects, token pages) are sent back to it.
+            .cookie_store(true);
 
         let p = &settings.proxy;
         builder = match p.mode {
@@ -71,12 +89,35 @@ impl NetworkServiceImpl {
             })
             .collect();
 
-        Ok(Self { client: builder.build().map_err(to_err)?, user_agent, logins: std::sync::Arc::new(logins) })
+        Ok(Self {
+            client: builder.build().map_err(to_err)?,
+            user_agent,
+            logins: std::sync::Arc::new(logins),
+            details: Default::default(),
+        })
     }
 
-    /// GET / HEAD with the user agent and, if a saved login matches the host, sign-in.
+    pub fn set_request_details(&self, details: RequestDetails) {
+        *self.details.write() = details;
+    }
+
+    pub fn request_details(&self) -> RequestDetails {
+        self.details.read().clone()
+    }
+
+    /// GET / HEAD with the user agent, the browser's Referer and cookies, and, if a saved
+    /// login matches the host, sign-in.
     fn request(&self, method: reqwest::Method, url: &str) -> reqwest::RequestBuilder {
         let mut rb = self.client.request(method, url).header(USER_AGENT, &self.user_agent);
+        {
+            let d = self.details.read();
+            if let Some(r) = d.referer.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+                rb = rb.header(reqwest::header::REFERER, r);
+            }
+            if let Some(c) = d.cookies.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                rb = rb.header(reqwest::header::COOKIE, c);
+            }
+        }
         if let Some(host) = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)) {
             if let Some((login, pw)) = self.logins.iter().find(|(l, _)| l.matches(&host)) {
                 rb = rb.basic_auth(&login.username, Some(pw));
@@ -158,7 +199,40 @@ impl NetworkServiceImpl {
             .map_err(|e| IdmException::Network(NetworkException::TransferInterrupted(e.to_string())))
     }
 
+    /// Size, ranges and name of the file at `url`. A site that refuses the link (401/403)
+    /// is asked once more with its own address as the Referer (what most hotlink checks
+    /// want); a web page where a file was expected is reported instead of being saved.
     pub async fn probe(&self, url: &str) -> Result<RemoteCapabilities> {
+        let mut res = self.probe_once(url).await;
+        let refused = matches!(&res, Err(IdmException::Network(NetworkException::HttpStatus { code: 401 | 403, .. })));
+        if refused && self.details.read().referer.is_none() {
+            if let Some(origin) = Url::parse(url).ok().map(|u| format!("{}/", u.origin().ascii_serialization())) {
+                info!("Refused without a Referer; trying again with {}", origin);
+                self.details.write().referer = Some(origin);
+                res = self.probe_once(url).await;
+                if res.is_err() {
+                    self.details.write().referer = None;
+                }
+            }
+        }
+        match res {
+            Ok(caps) if is_web_page(caps.content_type.as_deref()) && expects_file(url) => Err(IdmException::Network(NetworkException::NotAFile(
+                "the link has probably expired, or the site wants you to open its page first. Download it again from the browser (with the extension), or fill in the page the link came from".into(),
+            ))),
+            Err(IdmException::Network(NetworkException::HttpStatus { code: code @ (401 | 403 | 410), message })) => {
+                Err(IdmException::Network(NetworkException::HttpStatus {
+                    code,
+                    message: format!(
+                        "{} (the link may have expired or only works from the page it came from; download it again from the browser with the extension)",
+                        message
+                    ),
+                }))
+            }
+            other => other,
+        }
+    }
+
+    async fn probe_once(&self, url: &str) -> Result<RemoteCapabilities> {
         info!("Probing capabilities for URL: {}", url);
 
         let headers = HeaderMap::new();
@@ -302,6 +376,7 @@ impl NetworkServiceImpl {
     }
 
     async fn verify_range_support(&self, url: &str) -> bool {
+        // (also sends the Referer / cookies through self.get)
         let res = self
             .get(url)
             .header(RANGE, "bytes=0-0")
@@ -453,5 +528,77 @@ mod range_tests {
 impl NetworkServiceTrait for NetworkServiceImpl {
     fn probe<'a>(&'a self, url: &'a str) -> Pin<Box<dyn Future<Output = Result<RemoteCapabilities>> + Send + 'a>> {
         Box::pin(self.probe(url))
+    }
+}
+
+/// An HTML page rather than a file.
+fn is_web_page(content_type: Option<&str>) -> bool {
+    content_type.is_some_and(|t| {
+        let t = t.trim().to_ascii_lowercase();
+        t.starts_with("text/html") || t.starts_with("application/xhtml")
+    })
+}
+
+/// The address names a file (e.g. .rar, .zip, .exe), not a page or a script.
+fn expects_file(url: &str) -> bool {
+    let name = NetworkServiceImpl::extract_filename_from_url(url).to_ascii_lowercase();
+    match name.rsplit_once('.') {
+        Some((_, ext)) if !ext.is_empty() && ext.len() <= 5 => {
+            !["htm", "html", "xhtml", "php", "asp", "aspx", "jsp", "cgi", "pl", "py", "do", "action", "dat"].contains(&ext)
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod web_page_tests {
+    use super::{expects_file, is_web_page};
+
+    #[test]
+    fn spots_web_pages_where_files_were_expected() {
+        assert!(is_web_page(Some("text/html; charset=utf-8")));
+        assert!(!is_web_page(Some("application/x-rar-compressed")));
+        assert!(expects_file("https://files.example/pack/setup.rar?md5=abc&expires=1"));
+        assert!(!expects_file("https://files.example/download.php?id=1"));
+        assert!(!expects_file("https://files.example/get/12345"));
+    }
+}
+
+#[cfg(test)]
+mod referer_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A host with hotlink protection: 403 without a Referer from its own site.
+    async fn protected_server() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                    let ok = req.lines().any(|l| l.starts_with("referer: http://127.0.0.1"));
+                    let resp = if ok {
+                        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nAccept-Ranges: bytes\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\nhello"
+                    } else {
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    };
+                    let _ = s.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{}/pack/file.rar?md5=x&expires=1", addr)
+    }
+
+    #[tokio::test]
+    async fn retries_with_the_site_as_referer() {
+        let url = protected_server().await;
+        let net = NetworkServiceImpl::with_settings(&crate::config::Settings::default()).unwrap();
+        let caps = net.probe(&url).await.expect("second try with a Referer works");
+        assert_eq!(caps.content_length, Some(5));
+        assert!(net.request_details().referer.unwrap().starts_with("http://127.0.0.1"));
     }
 }

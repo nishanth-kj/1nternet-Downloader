@@ -17,6 +17,15 @@ Manifest V3, plain JavaScript, no build step. One extension, kept as six copies:
 `background.js` opens `idr://<encodeURIComponent(url)>` in a background tab and
 closes it after 1.5 s. Windows passes the URL to `1idm.exe`.
 
+Most file hosts only answer a link that comes with the page it was on and the site's
+cookies (signed, expiring or hotlink-protected links), so both go along:
+`idr://<url>&idr_ref=<page>&idr_cookie=<cookies>`, each part percent-encoded (a raw `&`
+only separates them). The page is the download's `referrer`, or the tab for the context
+menu and popup. Cookies come from `chrome.cookies.getAll({ url })` (`cookies`
+permission) and are left out above 3000 characters, because the OS limits the hand-off's
+length. The app saves both per download and sends them on every request and resume; an
+older extension that sends only the URL still works.
+
 A custom protocol can't confirm that the app accepted the link, so:
 
 - Messages say "handoff requested", never "download started".
@@ -55,7 +64,8 @@ Edit `browser/chrome/` first, then copy:
 - `background.js` is identical except for extra header comments in `firefox/` and
   `safari/`.
 - Manifests are edited one by one. Any manifest using `chrome.scripting` needs the
-  `scripting` permission. Media detection needs `webRequest` and `<all_urls>`.
+  `scripting` permission. Media detection needs `webRequest` and `<all_urls>`; the
+  hand-off needs `cookies`.
 
 CI (`build-core.yml`) runs `node --check` on each script and fails on any drift.
 

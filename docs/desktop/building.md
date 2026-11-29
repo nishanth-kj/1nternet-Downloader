@@ -19,20 +19,30 @@ The overlay in `core/vcpkg-triplets/` builds release libraries only, which is ab
 fast as vcpkg's default (debug and release). Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
 report "torrent support isn't included in this build".
 
-### Windows: prebuilt libtorrent (seconds instead of half an hour)
+### Windows: prebuilt libtorrent and FFmpeg (seconds instead of half an hour)
 
-The GitHub Release named in `core/libtorrent-prebuilt.txt` holds libtorrent, Boost and
-OpenSSL already built (release, x64, DLL). From `core/`:
+The GitHub Release named in `core/deps-prebuilt.txt` holds one package,
+`deps-x64-windows.zip`, with both, already built as DLLs (release, x64):
+
+- libtorrent, Boost and OpenSSL, as vcpkg lays them out;
+- FFmpeg (LGPL shared build: `ffmpeg.exe`, `ffprobe.exe` and the `av*` / `sw*` DLLs) in
+  `x64-windows/tools/ffmpeg`, where vcpkg's own ffmpeg port puts it, with its `LICENSE.txt`.
+
+From `core/`:
 
 ```powershell
-gh release download (Get-Content libtorrent-prebuilt.txt) -p libtorrent-x64-windows.zip -D $env:TEMP
-Expand-Archive $env:TEMPlibtorrent-x64-windows.zip -DestinationPath vcpkg_installed -Force
+gh release download (Get-Content deps-prebuilt.txt) -p deps-x64-windows.zip -D $env:TEMP
+Expand-Archive $env:TEMP\deps-x64-windows.zip -DestinationPath vcpkg_installed -Force
 ```
 
-CI does the same. To change the libtorrent version: build it with vcpkg as above, zip
-`vcpkg_installed/x64-windows` without `debug/` and `*.pdb`, publish it as a new
-pre-release (`deps-libtorrent-<version>-vcpkg<commit>`), and put the new tag in
-`core/libtorrent-prebuilt.txt`.
+`build.rs` copies the libtorrent DLLs and FFmpeg next to `1idm.exe` (and the test binaries).
+CI does the same. To change a version: build libtorrent with vcpkg as above (or take an
+FFmpeg `win64-lgpl-shared` build), zip `vcpkg_installed/x64-windows` without `debug/` and
+`*.pdb`, publish it as a new pre-release (`deps-libtorrent-<version>-ffmpeg-<version>`) and
+put the new tag in `core/deps-prebuilt.txt`.
+
+Without the package, the app finds FFmpeg in its tools folder (Options › Advanced › Get
+FFmpeg), the WinGet install, or PATH.
 
 ## Commands
 

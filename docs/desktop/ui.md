@@ -221,3 +221,43 @@ video (`--flat-playlist`), grouped as a package named after the playlist.
 yt-dlp is found in the app's `tools` folder, the WinGet links folder, the usual Unix places
 or PATH. Options › Link grabber › **Get yt-dlp** downloads the official release from its
 GitHub page into `%APPDATA%\InternetDownloader\tools\`.
+
+## Links copied from a browser
+
+A link that works in the browser can fail elsewhere: the site checks the page it came from
+(Referer) or its cookies, or the link is signed and expires. The engine handles it this way:
+
+- The extension sends the page and the site's cookies with the link. They are saved per
+  download (table `request_headers`) and sent on every request, resume and restart.
+- Add URL has an optional **From page** box for pasted links.
+- When a site refuses a link (401/403) and no page is known, the probe asks once more with
+  the site's own address as the Referer, which is what most hotlink checks accept.
+- Cookies the site sets on the way (redirects, token pages) are kept for that download.
+- A web page where a file was expected (for example `.rar`) stops the download with "the
+  site sent a web page instead of the file" rather than saving the page; refused and expired
+  links say so. Download such links again from the browser with the extension.
+
+## Download list menu, Options › Advanced
+
+File menu (and the row's right-click menu): **Open address in browser**, **Rename…**
+(stopped downloads; renames the file and its partial), **Edit address…** (a refreshed link
+for the same file; the downloaded part is kept), **Extract now** (finished archives),
+**Force start** (ignores the download limit), **Stop after this download** (nothing new
+starts after it finishes) and **Skip** (Resume all leaves it alone).
+
+Options › Advanced: most downloads from one site at once, minimum free disk space (a
+download doesn't start below it), give finished files the server's date, resume unfinished
+downloads on start, remove finished downloads from the list, silent mode (no windows or
+sounds), Link Grabber auto-start after N seconds (with a countdown and Cancel; links
+already in the list are shown unticked), address rewrite and file name rules (regular
+expressions), deep extraction (archives inside archives), files to leave out when
+extracting, an extraction folder, deleting the package's .nfo / .sfv files, and FFmpeg.
+
+## FFmpeg
+
+FFmpeg joins video and audio (yt-dlp, DASH) and turns streams into .mp4. The app uses, in
+order: the path set in Options › Advanced, the copy next to `1idm.exe` (shipped with the
+libtorrent DLLs, see [building.md](building.md)), the one **Get FFmpeg** saved in
+`%APPDATA%\InternetDownloader\tools\`, the WinGet install, then PATH. Get FFmpeg
+downloads an official build (gyan.dev on Windows, evermeet.cx on macOS, the johnvansickle.com
+static build on Linux) and puts it next to `1idm.exe` when that folder is writable.

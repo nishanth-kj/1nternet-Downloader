@@ -12,10 +12,30 @@ pub use other as single_instance;
 pub const MUTEX_NAME: &str = "InternetDownloader_SingleInstance_Mutex";
 pub const PIPE_NAME: &str = r"\\.\pipe\InternetDownloader_IPC";
 
+/// An idr:// hand-off with what the browser sent along: `idr://<url>&idr_ref=<page>&idr_cookie=<cookies>`
+/// (each part percent-encoded, so a raw `&` only separates them). Older extensions send just the URL.
+pub fn decode_idr_request(raw: &str) -> Option<(String, crate::services::RequestDetails)> {
+    let clean = raw.trim();
+    let Some(rest) = clean.strip_prefix("idr://") else { return Some((clean.to_string(), Default::default())) };
+    let mut parts = rest.split('&');
+    let url = urlencoding::decode(parts.next()?).ok()?.into_owned();
+    let mut details = crate::services::RequestDetails::default();
+    for p in parts {
+        let (k, v) = p.split_once('=').unwrap_or((p, ""));
+        let v = urlencoding::decode(v).map(|s| s.into_owned()).unwrap_or_default();
+        match k {
+            "idr_ref" if v.starts_with("http") => details.referer = Some(v),
+            "idr_cookie" if !v.is_empty() => details.cookies = Some(v),
+            _ => {}
+        }
+    }
+    Some((url, details))
+}
+
 pub fn decode_idr_url(raw: &str) -> Option<String> {
     let clean = raw.trim();
     if let Some(rest) = clean.strip_prefix("idr://") {
-        urlencoding::decode(rest).ok().map(|s| s.into_owned())
+        decode_idr_request(clean).map(|(u, _)| u).filter(|_| !rest.is_empty())
     } else {
         Some(clean.to_string())
     }
@@ -217,5 +237,22 @@ pub mod other {
     where
         F: Fn(String) + Send + Sync + 'static,
     {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_browser_extras() {
+        let (u, d) = decode_idr_request("idr://https%3A%2F%2Ff.example%2Fa.rar%3Fx%3D1%26y%3D2&idr_ref=https%3A%2F%2Fsite.example%2Fp&idr_cookie=a%3D1%3B%20b%3D2").unwrap();
+        assert_eq!(u, "https://f.example/a.rar?x=1&y=2");
+        assert_eq!(d.referer.as_deref(), Some("https://site.example/p"));
+        assert_eq!(d.cookies.as_deref(), Some("a=1; b=2"));
+        let (u, d) = decode_idr_request("idr://https%3A%2F%2Ff.example%2Fa.zip").unwrap();
+        assert_eq!(u, "https://f.example/a.zip");
+        assert!(d.is_empty());
+        assert_eq!(decode_idr_url("idr://https%3A%2F%2Ff.example%2Fa.zip").as_deref(), Some("https://f.example/a.zip"));
     }
 }
