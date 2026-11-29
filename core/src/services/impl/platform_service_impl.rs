@@ -406,6 +406,93 @@ impl PlatformServiceTrait for PlatformServiceImpl {
         }
     }
 
+    fn pac_proxy(&self, pac_url: &str, url: &str) -> Option<Option<String>> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::GlobalFree;
+            use windows_sys::Win32::Networking::WinHttp::*;
+            let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+            let agent = wide("1IDM");
+            let target = wide(url);
+            let script = wide(pac_url.trim());
+            unsafe {
+                let session = WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_NO_PROXY, std::ptr::null(), std::ptr::null(), 0);
+                if session.is_null() {
+                    return None;
+                }
+                let auto = pac_url.trim().eq_ignore_ascii_case("auto");
+                let mut opts = WINHTTP_AUTOPROXY_OPTIONS {
+                    dwFlags: if auto { WINHTTP_AUTOPROXY_AUTO_DETECT } else { WINHTTP_AUTOPROXY_CONFIG_URL },
+                    dwAutoDetectFlags: if auto { WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A } else { 0 },
+                    lpszAutoConfigUrl: if auto { std::ptr::null() } else { script.as_ptr() },
+                    lpvReserved: std::ptr::null_mut(),
+                    dwReserved: 0,
+                    fAutoLogonIfChallenged: 1,
+                };
+                let mut info: WINHTTP_PROXY_INFO = std::mem::zeroed();
+                let ok = WinHttpGetProxyForUrl(session, target.as_ptr(), &mut opts, &mut info) != 0;
+                WinHttpCloseHandle(session);
+                if !ok {
+                    return None;
+                }
+                let read = |p: *mut u16| {
+                    if p.is_null() {
+                        return None;
+                    }
+                    let mut n = 0;
+                    while *p.add(n) != 0 {
+                        n += 1;
+                    }
+                    let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+                    GlobalFree(p as _);
+                    Some(s)
+                };
+                let proxy = read(info.lpszProxy);
+                let _ = read(info.lpszProxyBypass);
+                // "host:port;host2:port" or "http=host:port": take the first entry.
+                Some(proxy.and_then(|p| p.split([';', ' ']).find(|x| !x.is_empty()).map(|x| x.rsplit('=').next().unwrap_or(x).to_string())))
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (pac_url, url);
+            None
+        }
+    }
+
+    fn script_fonts(&self) -> Vec<std::path::PathBuf> {
+        let candidates: &[&str] = if cfg!(windows) {
+            &[r"C:\Windows\Fonts\Nirmala.ttc", r"C:\Windows\Fonts\Nirmala.ttf", r"C:\Windows\Fonts\mangal.ttf"]
+        } else if cfg!(target_os = "macos") {
+            &["/System/Library/Fonts/Kohinoor.ttc", "/System/Library/Fonts/Supplemental/DevanagariMT.ttc", "/Library/Fonts/Arial Unicode.ttf"]
+        } else {
+            &[]
+        };
+        let mut out: Vec<std::path::PathBuf> = candidates.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
+        if !cfg!(windows) {
+            // Noto Sans for each Indian script, wherever the distribution put it.
+            fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>) {
+                for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let p = e.path();
+                    if p.is_dir() && depth > 0 {
+                        walk(&p, depth - 1, out);
+                    } else if p.file_name().is_some_and(|n| {
+                        let n = n.to_string_lossy();
+                        n.starts_with("NotoSans")
+                            && n.contains("-Regular")
+                            && ["Devanagari", "Kannada", "Tamil", "Telugu", "Malayalam", "Bengali", "Gujarati", "Gurmukhi", "Oriya"].iter().any(|s| n.contains(s))
+                    }) {
+                        out.push(p);
+                    }
+                }
+            }
+            for root in ["/usr/share/fonts", "/usr/local/share/fonts", "/Library/Fonts"] {
+                walk(std::path::Path::new(root), 4, &mut out);
+            }
+        }
+        out
+    }
+
     fn notify(&self, title: &str, body: &str) {
         // Title and text go through environment variables, never into the script itself.
         #[cfg(windows)]
@@ -488,5 +575,30 @@ mod tests {
     #[test]
     fn app_id_is_reverse_dns() {
         assert!(super::APP_ID.split('.').count() >= 3);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod pac_tests {
+    use super::*;
+    use crate::services::PlatformServiceTrait;
+
+    #[test]
+    fn pac_script_picks_the_proxy() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten().take(4) {
+                let mut s = s;
+                let mut b = [0u8; 2048];
+                let _ = s.read(&mut b);
+                let body = "function FindProxyForURL(url, host) { if (shExpMatch(host, \"*.direct.example\")) return \"DIRECT\"; return \"PROXY 10.1.2.3:8080\"; }";
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            }
+        });
+        let pac = format!("http://127.0.0.1:{}/proxy.pac", port);
+        assert_eq!(PlatformServiceImpl.pac_proxy(&pac, "https://files.example.com/a.zip"), Some(Some("10.1.2.3:8080".to_string())));
+        assert_eq!(PlatformServiceImpl.pac_proxy(&pac, "https://a.direct.example/b.zip"), Some(None));
     }
 }

@@ -49,6 +49,22 @@ impl NetworkServiceImpl {
     pub fn for_url(url: &str) -> Result<Self> {
         let mut settings = crate::config::Config::load().get();
         let host = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        // Proxy auto-config script (PAC / WPAD), asked per address.
+        if !settings.proxy.pac_url.trim().is_empty() {
+            use crate::services::PlatformServiceTrait;
+            match crate::services::PlatformServiceImpl.pac_proxy(&settings.proxy.pac_url, url) {
+                Some(Some(hp)) => {
+                    if let Some((h, p)) = hp.rsplit_once(':') {
+                        settings.proxy.mode = crate::constants::ProxyMode::Http;
+                        settings.proxy.host = h.to_string();
+                        settings.proxy.port = p.parse().unwrap_or(8080);
+                        settings.proxy.bypass = String::new();
+                    }
+                }
+                Some(None) => settings.proxy.mode = crate::constants::ProxyMode::None,
+                None => {}
+            }
+        }
         if let Some(rule) = settings.site_rules.iter().find(|r| r.matches(&host)).cloned() {
             if !rule.user_agent.trim().is_empty() {
                 settings.user_agent = rule.user_agent.trim().to_string();

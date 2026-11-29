@@ -18,6 +18,11 @@ pub trait PlatformServiceTrait: Send + Sync {
     fn free_space(&self, path: &Path) -> Option<u64>;
     /// Battery level (0-100) and whether the computer runs on it; None without a battery.
     fn battery(&self) -> Option<(u8, bool)>;
+    /// Proxy a PAC script (or WPAD with "auto") chooses for `url`: Some(Some("host:port")),
+    /// Some(None) = go direct, None = couldn't tell (not supported here, or the script failed).
+    fn pac_proxy(&self, pac_url: &str, url: &str) -> Option<Option<String>>;
+    /// System fonts with Indian and other non-Latin scripts, loaded for translated UIs.
+    fn script_fonts(&self) -> Vec<std::path::PathBuf>;
     /// Desktop notification (Windows toast, macOS Notification Center, notify-send).
     fn notify(&self, title: &str, body: &str);
     /// Puts the computer to sleep (`shutdown` = false) or shuts it down.

@@ -127,6 +127,8 @@ pub struct UiPrefs {
     pub hidden_menu_items: Vec<String>,
     /// Language file code ("en" = English).
     pub language: String,
+    /// Each site's own icon (favicon) in the file name column.
+    pub show_site_icons: bool,
 }
 
 impl Default for UiPrefs {
@@ -162,6 +164,7 @@ impl Default for UiPrefs {
             shortcuts: std::collections::HashMap::new(),
             hidden_menu_items: Vec::new(),
             language: "en".into(),
+            show_site_icons: true,
             check_updates: true,
         }
     }

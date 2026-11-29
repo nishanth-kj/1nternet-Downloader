@@ -134,6 +134,7 @@ fn main() -> anyhow::Result<()> {
         IcedApp::view,
     )
     .theme(IcedApp::theme)
+    .default_font(idm_lib::ui::app::ui_default_font())
     .scale_factor(IcedApp::scale_factor)
     .subscription(IcedApp::subscription)
     .window(iced::window::Settings {

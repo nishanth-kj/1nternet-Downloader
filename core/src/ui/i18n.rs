@@ -6,6 +6,61 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 
 static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
+
+/// Languages that ship with the app (a file in lang\ with the same code wins).
+const BUILTIN: [(&str, &str); 7] = [
+    ("hi", include_str!("lang/hi.json")),
+    ("kn", include_str!("lang/kn.json")),
+    ("ta", include_str!("lang/ta.json")),
+    ("te", include_str!("lang/te.json")),
+    ("ml", include_str!("lang/ml.json")),
+    ("es", include_str!("lang/es.json")),
+    ("ru", include_str!("lang/ru.json")),
+];
+
+/// A language as the picker shows it: its own name, the English name and the file code.
+pub fn display_name(code: &str) -> String {
+    let (own, english) = match code {
+        "en" => ("English", "English"),
+        "hi" => ("हिन्दी", "Hindi"),
+        "kn" => ("ಕನ್ನಡ", "Kannada"),
+        "ta" => ("தமிழ்", "Tamil"),
+        "te" => ("తెలుగు", "Telugu"),
+        "ml" => ("മലയാളം", "Malayalam"),
+        "mr" => ("मराठी", "Marathi"),
+        "bn" => ("বাংলা", "Bengali"),
+        "gu" => ("ગુજરાતી", "Gujarati"),
+        "pa" => ("ਪੰਜਾਬੀ", "Punjabi"),
+        "or" => ("ଓଡ଼ିଆ", "Odia"),
+        "as" => ("অসমীয়া", "Assamese"),
+        "ur" => ("اردو", "Urdu"),
+        "ru" => ("Русский", "Russian"),
+        "es" => ("Español", "Spanish"),
+        "fr" => ("Français", "French"),
+        "de" => ("Deutsch", "German"),
+        "pt" => ("Português", "Portuguese"),
+        "it" => ("Italiano", "Italian"),
+        "ar" => ("العربية", "Arabic"),
+        "zh" => ("中文", "Chinese"),
+        "ja" => ("日本語", "Japanese"),
+        "ko" => ("한국어", "Korean"),
+        "tr" => ("Türkçe", "Turkish"),
+        "id" => ("Bahasa Indonesia", "Indonesian"),
+        _ => ("", ""),
+    };
+    if own.is_empty() {
+        code.to_string()
+    } else if own == english {
+        format!("{} ({})", own, code)
+    } else {
+        format!("{} — {} ({})", own, english, code)
+    }
+}
+
+/// The file code back from a picker entry ("ಕನ್ನಡ — Kannada (kn)" -> "kn").
+pub fn code_from_display(entry: &str) -> String {
+    entry.rsplit_once('(').map(|(_, c)| c.trim_end_matches(')').trim().to_string()).unwrap_or_else(|| entry.trim().to_string())
+}
 static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub fn lang_dir() -> std::path::PathBuf {
@@ -19,6 +74,7 @@ pub fn init(code: &str) {
     } else {
         std::fs::read_to_string(lang_dir().join(format!("{}.json", code)))
             .ok()
+            .or_else(|| BUILTIN.iter().find(|(c, _)| *c == code).map(|(_, j)| j.to_string()))
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     };
@@ -28,7 +84,7 @@ pub fn init(code: &str) {
 /// The text in the chosen language (English when there is no translation).
 pub fn tr(text: &str) -> String {
     if let Ok(mut seen) = SEEN.lock() {
-        if seen.len() < 5000 {
+        if seen.len() < 5000 && !seen.contains(text) {
             seen.insert(text.to_string());
         }
     }
@@ -38,10 +94,11 @@ pub fn tr(text: &str) -> String {
 /// Installed language files (codes), English first.
 pub fn languages() -> Vec<String> {
     let mut v = vec!["en".to_string()];
+    v.extend(BUILTIN.iter().map(|(c, _)| c.to_string()));
     for e in std::fs::read_dir(lang_dir()).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if let Some(code) = n.strip_suffix(".json") {
-            if code != "en" && code != "template" {
+            if code != "en" && code != "template" && !v.iter().any(|x| x == code) {
                 v.push(code.to_string());
             }
         }
@@ -52,9 +109,75 @@ pub fn languages() -> Vec<String> {
 /// Writes lang\template.json: every text seen so far, each mapped to "" (to fill in).
 pub fn export_template() -> std::io::Result<std::path::PathBuf> {
     std::fs::create_dir_all(lang_dir())?;
-    let seen = SEEN.lock().map(|s| s.clone()).unwrap_or_default();
+    let mut seen = SEEN.lock().map(|s| s.clone()).unwrap_or_default();
+    // Every text in the UI code (ui/lang_strings.txt, regenerated with scripts/lang_strings.js).
+    seen.extend(include_str!("lang_strings.txt").lines().filter(|l| !l.trim().is_empty()).map(str::to_string));
     let map: std::collections::BTreeMap<String, String> = seen.into_iter().map(|k| (k, String::new())).collect();
     let path = lang_dir().join("template.json");
     std::fs::write(&path, serde_json::to_string_pretty(&map).unwrap_or_default())?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn builtin_languages_parse() {
+        for (code, json) in super::BUILTIN {
+            let m: std::collections::HashMap<String, String> = serde_json::from_str(json).unwrap_or_else(|e| panic!("{}: {}", code, e));
+            assert!(m.len() > 250, "{} has only {} entries", code, m.len());
+            assert_eq!(super::code_from_display(&super::display_name(code)), code);
+            // Placeholders survive translation.
+            for (k, v) in &m {
+                for ph in ["%f", "%n", "%u", "%server%", "%date%"] {
+                    assert_eq!(k.contains(ph), v.contains(ph), "{}: {} in {:?}", code, ph, k);
+                }
+            }
+        }
+    }
+}
+
+/// Text shaping for the UI: Advanced (font fallback, complex scripts) when a language file is
+/// active, Basic (faster) for English.
+pub fn shaping() -> iced::widget::text::Shaping {
+    if active() {
+        iced::widget::text::Shaping::Advanced
+    } else {
+        iced::widget::text::Shaping::Basic
+    }
+}
+
+/// A translation is in use.
+pub fn active() -> bool {
+    TABLE.get().is_some_and(|t| !t.is_empty())
+}
+
+/// The Indian script a language is written in (they need a font with it); None for the rest.
+pub fn script_of(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "hi" | "mr" | "ne" | "sa" | "mai" | "kok" | "doi" => "Devanagari",
+        "kn" => "Kannada",
+        "ta" => "Tamil",
+        "te" => "Telugu",
+        "ml" => "Malayalam",
+        "bn" | "as" => "Bengali",
+        "gu" => "Gujarati",
+        "pa" => "Gurmukhi",
+        "or" => "Oriya",
+        _ => return None,
+    })
+}
+
+/// Noto font family for a script (macOS / Linux).
+pub fn noto_family(script: &str) -> &'static str {
+    match script {
+        "Kannada" => "Noto Sans Kannada",
+        "Tamil" => "Noto Sans Tamil",
+        "Telugu" => "Noto Sans Telugu",
+        "Malayalam" => "Noto Sans Malayalam",
+        "Bengali" => "Noto Sans Bengali",
+        "Gujarati" => "Noto Sans Gujarati",
+        "Gurmukhi" => "Noto Sans Gurmukhi",
+        "Oriya" => "Noto Sans Oriya",
+        _ => "Noto Sans Devanagari",
+    }
 }
