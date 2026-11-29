@@ -195,6 +195,7 @@ pub struct OptionsDraft {
     pub start_with_windows: bool,
     pub close_to_tray: bool,
     pub start_minimized: bool,
+    pub check_updates: bool,
     pub show_complete_dialog: bool,
     pub monitor_clipboard: bool,
     pub error: Option<String>,
@@ -378,6 +379,11 @@ pub enum Message {
     SaveOptions,
 
     OpenAbout,
+    /// (asked by the user, result)
+    CheckUpdates,
+    UpdateChecked(bool, Result<Option<crate::services::ReleaseInfo>, String>),
+    OpenUpdatePage,
+    OptCheckUpdates(bool),
     // torrents
     OpenTorrentDetails(DownloadId, TorrentTab),
     TorrentTab(TorrentTab),
@@ -458,6 +464,8 @@ pub struct IcedApp {
     pub(super) tag_filter: Option<String>,
     /// Text of the Edit tags dialog.
     pub(super) tags_input: String,
+    /// A newer published version, once found.
+    pub(super) update: Option<crate::services::ReleaseInfo>,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -468,6 +476,14 @@ pub(super) fn search_input_id() -> text_input::Id {
 
 pub(super) fn add_url_input_id() -> text_input::Id {
     text_input::Id::new("add-url")
+}
+
+/// Looks for a newer release in the background; `asked` = the user chose Check for updates.
+fn check_updates_task(asked: bool) -> Task<Message> {
+    Task::perform(
+        async { crate::services::UpdateServiceImpl.check().await.map_err(|e| e.to_string()) },
+        move |r| Message::UpdateChecked(asked, r),
+    )
 }
 
 fn now() -> i64 {
@@ -525,6 +541,7 @@ impl IcedApp {
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
             tag_filter: None,
             tags_input: String::new(),
+            update: None,
             tray: None,
             window_hidden: false,
         };
@@ -540,6 +557,9 @@ impl IcedApp {
         if app.prefs.start_minimized && app.tray.is_some() {
             app.window_hidden = true;
             startup.push(set_window_hidden(true));
+        }
+        if app.prefs.check_updates {
+            startup.push(check_updates_task(false));
         }
         (app, Task::batch(startup))
     }
@@ -1283,6 +1303,7 @@ impl IcedApp {
                     start_with_windows: PlatformServiceImpl.autostart_enabled(),
                     close_to_tray: self.prefs.close_to_tray,
                     start_minimized: self.prefs.start_minimized,
+                    check_updates: self.prefs.check_updates,
                     show_complete_dialog: self.prefs.show_complete_dialog,
                     monitor_clipboard: self.prefs.monitor_clipboard,
                     error: None,
@@ -1673,6 +1694,7 @@ impl IcedApp {
                     self.prefs.show_complete_dialog = self.options.show_complete_dialog;
                     self.prefs.close_to_tray = self.options.close_to_tray;
                     self.prefs.start_minimized = self.options.start_minimized;
+                    self.prefs.check_updates = self.options.check_updates;
                     if self.options.monitor_clipboard && !self.prefs.monitor_clipboard {
                         self.clip_baseline = false;
                     }
@@ -1898,6 +1920,27 @@ impl IcedApp {
                         }
                     }
                     Err(e) => self.create_form.error = Some(e),
+                }
+            }
+            Message::OptCheckUpdates(b) => self.options.check_updates = b,
+            Message::CheckUpdates => {
+                self.close_overlays();
+                self.set_note("Checking for a newer version…");
+                return check_updates_task(true);
+            }
+            Message::UpdateChecked(asked, result) => match result {
+                Ok(Some(r)) => {
+                    self.set_note(format!("Version {} is available: Help › Download version {}", r.version, r.version));
+                    self.update = Some(r);
+                }
+                Ok(None) if asked => self.set_note(format!("You have the newest version ({})", crate::config::APP_VERSION)),
+                Err(e) if asked => self.set_note(format!("Couldn't check for updates: {}", e)),
+                _ => {}
+            },
+            Message::OpenUpdatePage => {
+                self.close_overlays();
+                if let Some(r) = &self.update {
+                    PlatformServiceImpl.open_path(std::path::Path::new(&r.url), false);
                 }
             }
             Message::OpenAbout => {

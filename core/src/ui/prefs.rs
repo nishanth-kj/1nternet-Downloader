@@ -115,6 +115,8 @@ pub struct UiPrefs {
     pub close_to_tray: bool,
     /// Start with the window hidden in the tray.
     pub start_minimized: bool,
+    /// Look for a newer version when the app starts.
+    pub check_updates: bool,
 }
 
 impl Default for UiPrefs {
@@ -145,6 +147,7 @@ impl Default for UiPrefs {
             monitor_clipboard: false,
             close_to_tray: true,
             start_minimized: false,
+            check_updates: true,
         }
     }
 }
