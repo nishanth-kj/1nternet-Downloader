@@ -1,0 +1,17 @@
+{
+  "name": "torrents-csv",
+  "version": "1.0",
+  "url": "https://torrents-csv.com",
+  "search": "https://torrents-csv.com/service/search?q={query}&size=100",
+  "type": "json",
+  "results": "torrents",
+  "fields": {
+    "name": "name",
+    "hash": "infohash",
+    "size": "size_bytes",
+    "seeds": "seeders",
+    "leech": "leechers",
+    "date": "created_unix"
+  },
+  "link": "magnet:?xt=urn:btih:{hash}&dn={name}"
+}

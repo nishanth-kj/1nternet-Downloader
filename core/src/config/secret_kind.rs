@@ -8,5 +8,3 @@ pub const SECRET_PROXY: &str = "proxy";
 pub const SECRET_TORRENT_PROXY: &str = "torrent-proxy";
 /// The web interface password (Options › Web interface).
 pub const SECRET_WEB_UI: &str = "web-ui";
-/// API keys of torrent search sources (keyed by the source address).
-pub const SECRET_SEARCH_SOURCE: &str = "search-source";
