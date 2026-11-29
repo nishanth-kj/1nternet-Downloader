@@ -107,7 +107,11 @@ impl LinkGrabberServiceImpl {
     /// are dropped; packagizer rules set the package and folder.
     pub async fn check(&self, urls: Vec<String>, settings: &LinkGrabberSettings) -> Vec<GrabbedLink> {
         let client = NetworkServiceImpl::new().ok();
-        let urls: Vec<String> = urls.into_iter().filter(|u| !self.is_filtered(u, settings)).collect();
+        let urls: Vec<String> = urls
+            .into_iter()
+            .map(|u| crate::config::apply_replace_rules(&u, &settings.url_rewrite))
+            .filter(|u| !self.is_filtered(u, settings))
+            .collect();
         // Video-site pages (and playlists / channels) become one row per video.
         let mut videos: Vec<GrabbedLink> = Vec::new();
         let (pages, urls): (Vec<String>, Vec<String>) =
@@ -218,6 +222,7 @@ mod tests {
         let s = LinkGrabberSettings {
             link_filter: vec!["*/ads/*".into()],
             packagizer: vec![PackagizerRule { pattern: "*.iso".into(), folder: "D:\\ISOs".into(), package: String::new() }],
+            ..Default::default()
         };
         let g = LinkGrabberServiceImpl;
         assert!(g.is_filtered("https://x/ads/a.zip", &s));
@@ -247,7 +252,7 @@ mod tests {
                 });
             }
         });
-        let s = LinkGrabberSettings { link_filter: vec!["*/blocked/*".into()], packagizer: Vec::new() };
+        let s = LinkGrabberSettings { link_filter: vec!["*/blocked/*".into()], packagizer: Vec::new(), ..Default::default() };
         let out = LinkGrabberServiceImpl
             .check(vec![format!("{}/ok.part1.rar", base), format!("{}/gone.zip", base), format!("{}/blocked/x.zip", base)], &s)
             .await;

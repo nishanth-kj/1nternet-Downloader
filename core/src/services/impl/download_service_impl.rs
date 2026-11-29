@@ -81,6 +81,15 @@ impl DownloadServiceImpl {
         })
     }
 
+    /// Referer / cookies from the browser, sent with every request for this download.
+    pub fn set_request_details(&self, details: crate::services::RequestDetails) {
+        self.client.set_request_details(details);
+    }
+
+    pub fn request_details(&self) -> crate::services::RequestDetails {
+        self.client.request_details()
+    }
+
     /// Other addresses for the same file; used when the main one fails and to spread
     /// connections when they report the same size.
     pub fn set_mirrors(&self, mirrors: Vec<String>) {
@@ -252,7 +261,23 @@ impl DownloadServiceImpl {
 
         if let Some(len) = caps.content_length {
             self.total_bytes.store(len, Ordering::SeqCst);
+            // Keep a reserve of free space (Options › Advanced).
+            let reserve = self.settings.min_free_space_mb * 1024 * 1024;
+            let have = crate::services::PlatformServiceTrait::free_space(&crate::services::PlatformServiceImpl, &self.destination());
+            let already = self.downloaded_bytes.load(Ordering::SeqCst);
+            if let Some(free) = have.filter(|f| *f < len.saturating_sub(already) + reserve) {
+                let e = IdmException::Storage(StorageException::InsufficientSpace {
+                    path: self.destination().display().to_string(),
+                    required_bytes: len.saturating_sub(already) + reserve,
+                    available_bytes: free,
+                });
+                *self.error_message.write() = Some(e.to_string());
+                *self.status.write() = DownloadStatus::Error;
+                let _ = self.snapshot_tx.send(self.get_snapshot());
+                return Err(e);
+            }
         }
+        let server_date = caps.last_modified.clone();
 
         let res = if caps.is_segmented_download_supported() {
             let total_len = caps.content_length.unwrap();
@@ -272,6 +297,15 @@ impl DownloadServiceImpl {
         };
 
         self.finish(res).await;
+        // Keep the server's file date (Options › Advanced).
+        if self.settings.keep_server_date && self.status() == DownloadStatus::Completed {
+            if let Some(t) = server_date.as_deref().and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok()) {
+                let when = std::time::SystemTime::from(t);
+                if let Ok(f) = std::fs::OpenOptions::new().write(true).open(self.destination()) {
+                    let _ = f.set_modified(when);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -450,8 +484,9 @@ impl DownloadServiceImpl {
         // Two tracks: mux with FFmpeg, or keep them side by side.
         let (v, a) = (parts[0].1.clone(), parts[1].1.clone());
         let out = dest.clone();
+        let ffmpeg_setting = self.settings.ffmpeg_path.clone();
         let muxed = tokio::task::spawn_blocking(move || {
-            let mut cmd = std::process::Command::new("ffmpeg");
+            let mut cmd = std::process::Command::new(ffmpeg_program(&ffmpeg_setting));
             cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&v).arg("-i").arg(&a).args(["-c", "copy"]).arg(&out);
             #[cfg(windows)]
             {
@@ -512,6 +547,22 @@ impl DownloadServiceImpl {
                 crate::services::r#impl::video_site_service_impl::PROGRESS_TAG
             ))
             .args(["--print", "after_move:IDR-FILE %(filepath)s"])
+            .args({
+                let r = self.client.request_details();
+                let mut a = Vec::new();
+                if let Some(referer) = r.referer.filter(|s| !s.trim().is_empty()) {
+                    a.extend(["--referer".to_string(), referer]);
+                }
+                if let Some(cookies) = r.cookies.filter(|s| !s.trim().is_empty()) {
+                    a.extend(["--add-header".to_string(), format!("Cookie:{}", cookies)]);
+                }
+                a
+            })
+            .args({
+                // Tell yt-dlp which FFmpeg to use for joining video and audio.
+                let ff = ffmpeg_program(&self.settings.ffmpeg_path);
+                if ff == "ffmpeg" { vec![] } else { vec!["--ffmpeg-location".to_string(), ff] }
+            })
             .arg("-o")
             .arg(dir.join(template))
             .arg(&self.url)
@@ -579,12 +630,13 @@ impl DownloadServiceImpl {
     /// FFmpeg stream copy .ts -> .mp4 (no re-encoding). Keeps the .ts if FFmpeg is missing
     /// or fails.
     async fn convert_to_mp4(&self) {
+        let ffmpeg_setting = self.settings.ffmpeg_path.clone();
         let ts = self.destination();
         // Never overwrite a file that is already there (e.g. another video.mp4).
         let mp4 = free_path(ts.with_extension("mp4"));
         let (src, dst) = (ts.clone(), mp4.clone());
         let ok = tokio::task::spawn_blocking(move || {
-            let mut cmd = std::process::Command::new("ffmpeg");
+            let mut cmd = std::process::Command::new(ffmpeg_program(&ffmpeg_setting));
             cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&src).args(["-c", "copy"]).arg(&dst);
             #[cfg(windows)]
             {
@@ -1041,4 +1093,27 @@ mod mirror_tests {
         assert_eq!(status, DownloadStatus::Completed);
         assert!(bytes == *data, "file differs from the source");
     }
+}
+
+/// FFmpeg to run: the path set in Options › Advanced, the copy next to 1idm.exe (shipped
+/// like the libtorrent DLLs), the one Get FFmpeg saved, the WinGet install, or PATH.
+pub fn ffmpeg_program(setting: &str) -> String {
+    if !setting.trim().is_empty() {
+        return setting.trim().to_string();
+    }
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(exe)));
+    let own = crate::config::Config::app_data_dir().join("tools").join(exe);
+    for p in beside.into_iter().chain([own]) {
+        if p.is_file() {
+            return p.to_string_lossy().into_owned();
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let winget = PathBuf::from(local).join("Microsoft").join("WinGet").join("Links").join(exe);
+        if winget.is_file() {
+            return winget.to_string_lossy().into_owned();
+        }
+    }
+    "ffmpeg".to_string()
 }

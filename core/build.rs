@@ -1,4 +1,5 @@
 fn main() {
+    copy_ffmpeg();
     println!("cargo:rerun-if-changed=c/fast_ops.c");
     println!("cargo:rerun-if-changed=c/fast_ops.h");
     println!("cargo:rerun-if-changed=../.version");
@@ -197,6 +198,42 @@ fn build_libtorrent_bridge() {
                         let _ = std::fs::copy(&p, &dest);
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Puts FFmpeg (ffmpeg, ffprobe and their DLLs) next to 1idm.exe and the test binaries, like
+/// the libtorrent DLLs and from the same package: `vcpkg_installed/x64-windows/tools/ffmpeg`
+/// (where vcpkg's own ffmpeg port puts it), unpacked from the release in
+/// `core/deps-prebuilt.txt`. Missing files are fine: the app then looks in its tools folder
+/// (Get FFmpeg), the WinGet install and PATH.
+fn copy_ffmpeg() {
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let vcpkg = std::env::var("IDR_VCPKG_INSTALLED")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| manifest.join("vcpkg_installed").join("x64-windows"));
+    let src = vcpkg.join("tools").join("ffmpeg");
+    println!("cargo:rerun-if-changed={}", src.display());
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let Some(profile_dir) = out_dir.ancestors().nth(3) else { return };
+    let Ok(entries) = std::fs::read_dir(&src) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        let file = e.file_name().to_string_lossy().into_owned();
+        let lower = file.to_ascii_lowercase();
+        if !p.is_file() || !(lower.ends_with(".dll") || lower == "ffmpeg.exe" || lower == "ffprobe.exe" || lower == "ffmpeg" || lower == "ffprobe") {
+            continue;
+        }
+        for dest_dir in [profile_dir.to_path_buf(), profile_dir.join("deps")] {
+            let dest = dest_dir.join(&file);
+            let stale = std::fs::metadata(&dest)
+                .and_then(|m| m.modified())
+                .ok()
+                .zip(std::fs::metadata(&p).and_then(|m| m.modified()).ok())
+                .map_or(true, |(d, s)| d < s);
+            if stale {
+                let _ = std::fs::copy(&p, &dest);
             }
         }
     }

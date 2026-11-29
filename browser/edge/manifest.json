@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "description": "Send downloads, videos and magnet links from your browser to 1nternet Downloader.",
   "permissions": [
+    "cookies",
     "contextMenus",
     "downloads",
     "storage",

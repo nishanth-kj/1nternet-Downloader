@@ -181,6 +181,15 @@ impl DownloadItem {
             .map_err(|e| db_err("Failed to save checksum", e))
     }
 
+    /// Points a download at a new address (Edit address).
+    pub fn update_url(conn: &mut SqliteConnection, download_id: DownloadId, url: &str) -> Result<()> {
+        diesel::update(downloads::table.find(download_id))
+            .set((downloads::url.eq(url), downloads::updated_at.eq(chrono::Utc::now().timestamp())))
+            .execute(conn)
+            .map(|_| ())
+            .map_err(|e| db_err("Failed to update address", e))
+    }
+
     /// Records a new location for a download's file (after "move finished files").
     pub fn update_destination(
         conn: &mut SqliteConnection,

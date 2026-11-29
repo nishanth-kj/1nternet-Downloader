@@ -73,6 +73,30 @@ pub struct Settings {
     /// Command that makes the router get a new address (Downloads › Reconnect now).
     #[serde(default)]
     pub reconnect_command: String,
+    /// At most this many downloads from one server at once (0 = no limit).
+    #[serde(default)]
+    pub max_downloads_per_host: u32,
+    /// Don't start a download that would leave less than this much free space (MB).
+    #[serde(default = "default_min_free_mb")]
+    pub min_free_space_mb: u64,
+    /// Regular-expression rewrites of new file names.
+    #[serde(default)]
+    pub filename_rules: Vec<ReplaceRule>,
+    /// Give finished files the date the server reports (Last-Modified).
+    #[serde(default)]
+    pub keep_server_date: bool,
+    /// Resume downloads that were running when the app was closed.
+    #[serde(default)]
+    pub auto_start_on_launch: bool,
+    /// Take finished downloads off the list right away (files stay).
+    #[serde(default)]
+    pub remove_when_finished: bool,
+    /// No pop-ups or sounds (finished dialogs, notes stay in the status bar).
+    #[serde(default)]
+    pub silent_mode: bool,
+    /// FFmpeg program; empty = find it on PATH.
+    #[serde(default)]
+    pub ffmpeg_path: String,
 }
 
 /// Remote control in a web browser (Options › Web interface). The password is kept in
@@ -93,7 +117,7 @@ impl Default for WebUiSettings {
     }
 }
 
-/// Link Grabber rules (Options › Link grabber).
+/// Link Grabber rules (Options › Advanced).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LinkGrabberSettings {
@@ -101,6 +125,18 @@ pub struct LinkGrabberSettings {
     pub link_filter: Vec<String>,
     /// First matching rule sets a file's folder and package.
     pub packagizer: Vec<PackagizerRule>,
+    /// Start the checked links by themselves after this many seconds (0 = wait for me).
+    pub auto_confirm_seconds: u32,
+    /// Regular-expression rewrites applied to every link before it is checked.
+    pub url_rewrite: Vec<ReplaceRule>,
+}
+
+/// "pattern" -> "replacement" (regular expression; $1 etc. refer to groups).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ReplaceRule {
+    pub pattern: String,
+    pub replacement: String,
 }
 
 /// "*.iso -> D:\ISOs": files whose name matches go to that folder (and package).
@@ -124,16 +160,38 @@ pub struct ExtractionSettings {
     pub into_subfolder: bool,
     /// 7-Zip's 7z.exe; empty = look in the usual places.
     pub seven_zip_path: String,
+    /// Also extract archives found inside the extracted files.
+    pub deep: bool,
+    /// Files inside archives to leave out (7-Zip wildcards, e.g. *sample*).
+    pub skip_patterns: Vec<String>,
+    /// Extract here instead of next to the archive (empty = next to it).
+    pub custom_folder: String,
+    /// Delete .nfo / .sfv files that came with the archive.
+    pub delete_info_files: bool,
 }
 
 impl Default for ExtractionSettings {
     fn default() -> Self {
-        Self { enabled: true, passwords: Vec::new(), delete_after: false, into_subfolder: true, seven_zip_path: String::new() }
+        Self {
+            enabled: true,
+            passwords: Vec::new(),
+            delete_after: false,
+            into_subfolder: true,
+            seven_zip_path: String::new(),
+            deep: true,
+            skip_patterns: Vec::new(),
+            custom_folder: String::new(),
+            delete_info_files: false,
+        }
     }
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_min_free_mb() -> u64 {
+    128
 }
 
 /// RSS / Atom feeds checked for new downloads (Options › RSS).
@@ -464,6 +522,14 @@ impl Default for Settings {
             click_n_load: true,
             prevent_sleep: true,
             reconnect_command: String::new(),
+            max_downloads_per_host: 0,
+            min_free_space_mb: 128,
+            filename_rules: Vec::new(),
+            keep_server_date: false,
+            auto_start_on_launch: false,
+            remove_when_finished: false,
+            silent_mode: false,
+            ffmpeg_path: String::new(),
         }
     }
 }
@@ -547,5 +613,32 @@ impl Config {
             .map_err(|e| format!("Serialization error: {}", e))?;
         fs::write(&self.path, json).map_err(|e| format!("Write error: {}", e))?;
         Ok(())
+    }
+}
+
+/// Applies replace rules in order; patterns that aren't valid regular expressions are skipped.
+pub fn apply_replace_rules(text: &str, rules: &[ReplaceRule]) -> String {
+    let mut out = text.to_string();
+    for r in rules {
+        if let Ok(re) = regex::Regex::new(&r.pattern) {
+            out = re.replace_all(&out, r.replacement.as_str()).into_owned();
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod replace_rule_tests {
+    use super::*;
+
+    #[test]
+    fn applies_rules() {
+        let rules = vec![
+            ReplaceRule { pattern: r"\s+".into(), replacement: ".".into() },
+            ReplaceRule { pattern: r"(?i)^www\.".into(), replacement: String::new() },
+            ReplaceRule { pattern: "(".into(), replacement: "bad".into() },
+        ];
+        assert_eq!(apply_replace_rules("My  Movie 2024.mkv", &rules[..1]), "My.Movie.2024.mkv");
+        assert_eq!(apply_replace_rules("www.site file.zip", &rules), "site.file.zip");
     }
 }

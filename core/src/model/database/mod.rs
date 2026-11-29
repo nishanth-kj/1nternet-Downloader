@@ -1,6 +1,7 @@
 pub mod categories;
 pub mod downloads;
 pub mod mirrors;
+pub mod request_headers;
 pub mod segments;
 pub mod tags;
 pub mod torrents;
@@ -16,6 +17,7 @@ pub fn init_schema(conn: &mut SqliteConnection) -> Result<()> {
     SegmentItem::create_table(conn)?;
     TagItem::create_table(conn)?;
     MirrorItem::create_table(conn)?;
+    RequestHeaderItem::create_table(conn)?;
     CategoryItem::create_table(conn)?;
     Ok(())
 }
@@ -29,6 +31,7 @@ pub use crate::constants::DownloadStatus;
 pub use categories::CategoryItem;
 pub use downloads::{DownloadId, DownloadItem};
 pub use mirrors::MirrorItem;
+pub use request_headers::RequestHeaderItem;
 pub use segments::SegmentItem;
 pub use tags::TagItem;
 pub use torrents::TorrentItem;
