@@ -101,6 +101,10 @@ import java.util.HashMap;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import android.text.InputType;
+import androidx.appcompat.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
+import androidx.recyclerview.widget.SimpleItemAnimator;
 
 public class MainActivity extends AppCompatActivity implements DownloadAdapter.OnDownloadActionListener {
 
@@ -161,6 +165,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private View[] navCategoryRows;
     private TextView[] navCategoryCounts;
     private DownloadStore store;
+    /** Finished files renamed in the app: url -> {path, name}. */
+    private final Map<String, String[]> renamed = new HashMap<>();
+    /** The bar shown while rows are ticked (multi-select). */
+    private ActionMode selectionMode;
+
     /** url -> comment and url -> list position (Move up / down), cached from the store. */
     private Map<String, String> comments = new HashMap<>();
     private Map<String, Integer> positions = new HashMap<>();
@@ -223,6 +232,10 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         adapter = new DownloadAdapter(this);
         rvDownloads.setLayoutManager(new LinearLayoutManager(this));
         rvDownloads.setAdapter(adapter);
+        // No cross-fade on every progress refresh (it made the rows blink).
+        if (rvDownloads.getItemAnimator() instanceof SimpleItemAnimator) {
+            ((SimpleItemAnimator) rvDownloads.getItemAnimator()).setSupportsChangeAnimations(false);
+        }
 
         downloadsSwipe = findViewById(R.id.downloadsSwipe);
         if (downloadsSwipe != null) {
@@ -2241,6 +2254,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     activeCount++;
                     totalSpeed += item.speed;
                 }
+                if (renamed.containsKey(item.url) && item.status == 3) {
+                    String[] r = renamed.get(item.url);
+                    item.destination = r[0];
+                    item.filename = r[1];
+                }
                 if (!matchesCategoryFilter(item, selectedFilter)) continue;
                 if (searchQuery != null && !searchQuery.isEmpty()) {
                     String fn = item.filename == null ? "" : item.filename.toLowerCase(Locale.US);
@@ -2537,7 +2555,12 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         }
     }
 
+    /** Saved downloads are put back once per app process; a re-created screen must not add them again. */
+    private static boolean restoredThisProcess;
+
     private void restorePersistedDownloads() {
+        if (restoredThisProcess) return;
+        restoredThisProcess = true;
         restoring = true;
         File destFolder = AppSettings.downloadDir(this);
         for (DownloadStore.Record record : store.loadAll()) {
@@ -2596,6 +2619,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         popup.getMenu().add(0, 6, 3, "Copy URL");
         popup.getMenu().add(0, 8, 4, comments.containsKey(item.url) ? "Edit comment…" : "Comment…");
         if (!item.isTorrent) popup.getMenu().add(0, 12, 5, "Speed limit for this download…");
+        if (!item.isTorrent && item.status == 3 && new File(item.destination).isFile()) popup.getMenu().add(0, 13, 5, "Rename…");
+        if (!item.isTorrent && item.status != 3) popup.getMenu().add(0, 14, 5, "New address…");
+        popup.getMenu().add(0, 15, 5, "Select");
         popup.getMenu().add(0, 9, 5, "Move up");
         popup.getMenu().add(0, 10, 6, "Move down");
         if (item.status == 3 && !item.isTorrent) popup.getMenu().add(0, 11, 7, "Check for a newer version");
@@ -2614,6 +2640,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 10: moveItem(item, 1); return true;
                 case 11: checkNewer(item); return true;
                 case 12: askItemSpeedLimit(item); return true;
+                case 13: askRename(item); return true;
+                case 14: askNewAddress(item); return true;
+                case 15: onRowLongPressSelect(item); return true;
                 default: return false;
             }
         });
@@ -2632,6 +2661,126 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     store.setComment(item.url, text);
                     if (text.isEmpty()) comments.remove(item.url); else comments.put(item.url, text);
                     refreshDownloads();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Starts multi-select with this row ticked. */
+    private void onRowLongPressSelect(DownloadItem item) {
+        rvDownloads.post(() -> {
+            for (int i = 0; i < rvDownloads.getChildCount(); i++) {
+                View row = rvDownloads.getChildAt(i);
+                int pos = rvDownloads.getChildAdapterPosition(row);
+                if (pos >= 0 && pos < adapter.getItemCount() && adapter.getItemId(pos) == DownloadAdapter.keyOf(item)) {
+                    row.performLongClick();
+                    return;
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onSelectionChanged(int count) {
+        if (count == 0) {
+            if (selectionMode != null) selectionMode.finish();
+            return;
+        }
+        if (selectionMode == null) {
+            selectionMode = startSupportActionMode(new ActionMode.Callback() {
+                @Override
+                public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                    menu.add(0, 1, 0, "Select all");
+                    menu.add(0, 2, 1, "Resume");
+                    menu.add(0, 3, 2, "Pause");
+                    menu.add(0, 4, 3, "Delete from list");
+                    return true;
+                }
+
+                @Override
+                public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                    return false;
+                }
+
+                @Override
+                public boolean onActionItemClicked(ActionMode mode, MenuItem mi) {
+                    List<DownloadItem> picked = adapter.checkedItems();
+                    switch (mi.getItemId()) {
+                        case 1: adapter.selectAll(); return true;
+                        case 2:
+                            for (DownloadItem d : picked) if (d.status != 1 && d.status != 3) onResume(d);
+                            mode.finish();
+                            return true;
+                        case 3:
+                            for (DownloadItem d : picked) if (d.status == 1) onPause(d);
+                            mode.finish();
+                            return true;
+                        case 4:
+                            new MaterialAlertDialogBuilder(MainActivity.this)
+                                    .setTitle("Delete " + picked.size() + " download(s) from the list?")
+                                    .setMessage("The files stay on the phone.")
+                                    .setPositiveButton("Delete", (d, w) -> {
+                                        for (DownloadItem item : picked) onCancel(item);
+                                        mode.finish();
+                                    })
+                                    .setNegativeButton("Cancel", null)
+                                    .show();
+                            return true;
+                        default:
+                            return false;
+                    }
+                }
+
+                @Override
+                public void onDestroyActionMode(ActionMode mode) {
+                    selectionMode = null;
+                    adapter.clearSelection();
+                }
+            });
+        }
+        if (selectionMode != null) selectionMode.setTitle(count + " selected");
+    }
+
+    /** Renames a finished file on the phone and in the list. */
+    private void askRename(DownloadItem item) {
+        File f = new File(item.destination);
+        EditText input = new EditText(this);
+        input.setText(f.getName());
+        int dot = f.getName().lastIndexOf('.');
+        input.setSelection(0, dot > 0 ? dot : f.getName().length());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Rename")
+                .setView(input)
+                .setPositiveButton("Rename", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty() || name.contains("/") || name.equals(f.getName())) return;
+                    File target = new File(f.getParentFile(), name);
+                    if (target.exists() || !f.renameTo(target)) {
+                        Toast.makeText(this, "Couldn't rename (a file with that name may exist)", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    renamed.put(item.url, new String[]{target.getAbsolutePath(), name});
+                    store.upsert(item.url, target.getAbsolutePath(), name, item.threads, false, 3);
+                    refreshDownloads();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Replaces an unfinished download's link: the entry is removed and the new address starts. */
+    private void askNewAddress(DownloadItem item) {
+        EditText input = new EditText(this);
+        input.setText(item.url);
+        input.setSelectAllOnFocus(true);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("New address")
+                .setMessage("For an expired or changed link. The download starts again from the new address.")
+                .setView(input)
+                .setPositiveButton("Start", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (!(url.startsWith("http://") || url.startsWith("https://")) || url.equals(item.url)) return;
+                    onCancel(item);
+                    startDownloadFromUrl(url);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

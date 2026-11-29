@@ -11,6 +11,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,18 +26,70 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         void onCancel(DownloadItem item);
         void onOpen(DownloadItem item);
         void onRowMenu(View anchor, DownloadItem item);
+        /** Multi-select: how many rows are ticked (0 = selection ended). */
+        void onSelectionChanged(int count);
     }
 
     private List<DownloadItem> items = new ArrayList<>();
     private final OnDownloadActionListener listener;
     private int selectedId = -1;
+    /** Rows ticked in multi-select mode (by stable key). */
+    private final Set<Long> checked = new HashSet<>();
 
     public DownloadAdapter(OnDownloadActionListener listener) {
         this.listener = listener;
+        // Stable ids let the list update in place instead of redrawing (and blinking) every row.
+        setHasStableIds(true);
+    }
+
+    /** A download's identity across refreshes: its address, plus torrent vs. HTTP. */
+    static long keyOf(DownloadItem item) {
+        // Address + engine id: unique even if the same link is in the list twice.
+        long h = item.url == null ? 0 : item.url.hashCode() & 0xffffffffL;
+        return ((h << 21) ^ (item.id & 0xfffffL)) << 1 | (item.isTorrent ? 1 : 0);
+    }
+
+    @Override
+    public long getItemId(int position) {
+        return keyOf(items.get(position));
+    }
+
+    public boolean isSelecting() {
+        return !checked.isEmpty();
+    }
+
+    public void selectAll() {
+        for (DownloadItem item : items) checked.add(keyOf(item));
+        notifyDataSetChanged();
+        listener.onSelectionChanged(checked.size());
+    }
+
+    public void clearSelection() {
+        if (checked.isEmpty()) return;
+        checked.clear();
+        notifyDataSetChanged();
+    }
+
+    /** The ticked downloads that are still in the list. */
+    public List<DownloadItem> checkedItems() {
+        List<DownloadItem> out = new ArrayList<>();
+        for (DownloadItem item : items) if (checked.contains(keyOf(item))) out.add(item);
+        return out;
+    }
+
+    private void toggle(DownloadItem item) {
+        long k = keyOf(item);
+        if (!checked.remove(k)) checked.add(k);
+        notifyDataSetChanged();
+        listener.onSelectionChanged(checked.size());
     }
 
     public void updateList(List<DownloadItem> newItems) {
         this.items = newItems;
+        // Ticks for downloads that left the list go away.
+        Set<Long> present = new HashSet<>();
+        for (DownloadItem item : newItems) present.add(keyOf(item));
+        if (checked.retainAll(present)) listener.onSelectionChanged(checked.size());
         boolean stillSelected = false;
         for (DownloadItem item : items) {
             if (item.id == selectedId) {
@@ -73,7 +127,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         holder.tvFilename.setText(item.filename);
         holder.tvTag.setText(item.isTorrent
                 ? ("Torrent · " + item.seeds + " seeds")
-                : (item.threads + " threads"));
+                : (item.threads + (item.threads == 1 ? " connection" : " connections")));
         holder.progressBar.setProgress(item.getProgressPercent());
 
         String progressText = item.getFormattedDownloaded() + " / " + item.getFormattedTotal()
@@ -124,18 +178,23 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             holder.btnPauseResume.setContentDescription("Start");
         }
 
+        boolean ticked = checked.contains(keyOf(item));
         holder.itemView.setBackgroundColor(ctx.getColor(
-                item.id == selectedId ? R.color.classic_selected : R.color.classic_row));
+                ticked || (!isSelecting() && item.id == selectedId) ? R.color.classic_selected : R.color.classic_row));
+        holder.itemView.setActivated(ticked);
 
         holder.itemView.setOnClickListener(v -> {
+            if (isSelecting()) {
+                toggle(item);
+                return;
+            }
             selectedId = item.id;
             notifyDataSetChanged();
         });
 
+        // Long-press starts multi-select (the ⋮ button keeps the row menu).
         holder.itemView.setOnLongClickListener(v -> {
-            selectedId = item.id;
-            notifyDataSetChanged();
-            listener.onRowMenu(holder.btnRowMore, item);
+            toggle(item);
             return true;
         });
 
