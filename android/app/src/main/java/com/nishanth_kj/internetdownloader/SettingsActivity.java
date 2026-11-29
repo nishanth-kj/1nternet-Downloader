@@ -311,6 +311,10 @@ public class SettingsActivity extends AppCompatActivity {
         addSwitch(AppSettings.PROGRESS_NOTIFICATION, "Show live progress",
                 "A summary plus one notification per file: percent, size, speed, Pause / Resume",
                 settings.progressNotification());
+        addSwitch(AppSettings.NOTIFY_FAILED, "Notify when a download fails",
+                "After its retries run out", settings.notifyFailed());
+        addSwitch(AppSettings.VIBRATE_FINISHED, "Vibrate when a download finishes",
+                "A short buzz", settings.vibrateFinished());
         addSwitch(AppSettings.NOTIFY_FINISHED, "Notify when a download finishes",
                 "One notification per completed file, with its name and size", settings.notifyFinished());
         addAction("Notification permission",

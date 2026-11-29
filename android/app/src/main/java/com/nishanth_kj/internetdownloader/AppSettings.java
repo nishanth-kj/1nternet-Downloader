@@ -19,6 +19,8 @@ public final class AppSettings {
     public static final String RENAME_DUPLICATES = "rename_duplicates";
     public static final String PROGRESS_NOTIFICATION = "progress_notification";
     public static final String NOTIFY_FINISHED = "notify_finished";
+    public static final String NOTIFY_FAILED = "notify_failed";
+    public static final String VIBRATE_FINISHED = "vibrate_finished";
     public static final String REMOVE_AFTER_DAYS = "remove_after_days";
     public static final String PAUSE_LOW_BATTERY = "pause_low_battery";
     public static final String T_DHT = "t_dht";
@@ -98,6 +100,14 @@ public final class AppSettings {
 
     public boolean progressNotification() {
         return prefs.getBoolean(PROGRESS_NOTIFICATION, true);
+    }
+
+    public boolean notifyFailed() {
+        return prefs.getBoolean(NOTIFY_FAILED, true);
+    }
+
+    public boolean vibrateFinished() {
+        return prefs.getBoolean(VIBRATE_FINISHED, false);
     }
 
     public boolean notifyFinished() {

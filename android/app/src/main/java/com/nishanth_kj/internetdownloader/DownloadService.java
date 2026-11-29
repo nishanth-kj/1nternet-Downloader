@@ -30,6 +30,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import android.os.BatteryManager;
 import android.net.wifi.WifiManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 /**
  * Keeps HTTP workers and the torrent session alive while transfers run, and shows a
@@ -325,9 +327,14 @@ public class DownloadService extends Service {
                     r[0]++;
                     r[1] = now;
                     NativeEngine.resume(id);
+                } else if (r[0] >= 3) {
+                    failed(id, o.optString("filename"));
                 }
+            } else if (status == 4) {
+                failed(id, o.optString("filename"));
             } else if (status == 3) {
                 retries.remove(id);
+                failedAnnounced.remove(id);
             }
         }
         waiting.retainAll(paused); // removed, finished or resumed by hand
@@ -379,6 +386,22 @@ public class DownloadService extends Service {
     }
 
     /** One "finished" notification per download that finished while the app ran. */
+    private final Set<Integer> failedAnnounced = new HashSet<>();
+
+    /** Settings › Notify when a download fails: once per failure, after the retries. */
+    private void failed(int id, String name) {
+        if (firstPass || !failedAnnounced.add(id) || !settings.notifyFailed()) return;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        manager.notify(0x20000000 | id, new NotificationCompat.Builder(this, CHANNEL_DONE)
+                .setContentTitle(name == null || name.isEmpty() ? "Download failed" : name)
+                .setContentText("Download failed. Open the app to retry.")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentIntent(openApp())
+                .setAutoCancel(true)
+                .build());
+    }
+
     private void finished(String key, boolean isDone, String name, String path, long size) {
         if (!isDone) {
             announced.remove(key);
@@ -389,6 +412,12 @@ public class DownloadService extends Service {
         if (firstPass) return; // already finished before
         if (path != null && settings.moveFinished()) {
             new Thread(() -> FileTools.moveToDownloads(this, new File(path)), "move-finished").start();
+        }
+        if (settings.vibrateFinished()) {
+            Vibrator vibrator = getSystemService(Vibrator.class);
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE));
+            }
         }
         if (!settings.notifyFinished()) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
