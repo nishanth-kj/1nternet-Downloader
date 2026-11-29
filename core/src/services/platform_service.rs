@@ -14,6 +14,8 @@ pub trait PlatformServiceTrait: Send + Sync {
     fn set_autostart(&self, on: bool) -> Result<(), String>;
     /// Opens a file with its default app, or shows it in the file manager.
     fn open_path(&self, path: &Path, reveal: bool);
+    /// Free bytes on the drive that holds `path` (None if it can't be read).
+    fn free_space(&self, path: &Path) -> Option<u64>;
     /// Puts the computer to sleep (`shutdown` = false) or shuts it down.
     fn power_action(&self, shutdown: bool);
     /// Plays a sound file; an empty path plays the system default sound.

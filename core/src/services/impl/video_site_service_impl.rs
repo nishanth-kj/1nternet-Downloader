@@ -130,6 +130,81 @@ impl VideoSiteServiceImpl {
         Ok(path)
     }
 
+    /// Downloads an FFmpeg build (gyan.dev on Windows, evermeet.cx on macOS, the static
+    /// johnvansickle.com build on Linux) and puts ffmpeg (and ffprobe) next to 1idm.exe, or in
+    /// the app's tools folder when the program folder can't be written to.
+    pub async fn fetch_ffmpeg(&self) -> Result<PathBuf, String> {
+        let (url, archive) = if cfg!(windows) {
+            ("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", "ffmpeg.zip")
+        } else if cfg!(target_os = "macos") {
+            ("https://evermeet.cx/ffmpeg/getrelease/zip", "ffmpeg.zip")
+        } else {
+            ("https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz", "ffmpeg.tar.xz")
+        };
+        let app_tools = crate::config::Config::app_data_dir().join("tools");
+        let work = app_tools.join("ffmpeg-download");
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(900)).build().map_err(|e| e.to_string())?;
+        let resp = client.get(url).send().await.map_err(|e| e.without_url().to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("the download site answered {}", resp.status()));
+        }
+        let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        let file = work.join(archive);
+        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
+        let (f2, w2) = (file.clone(), work.clone());
+        let unpacked = tokio::task::spawn_blocking(move || {
+            let mut cmd = if cfg!(windows) {
+                let mut c = std::process::Command::new("powershell");
+                c.args(["-NoProfile", "-Command", "Expand-Archive", "-Force", "-LiteralPath"]).arg(&f2).arg("-DestinationPath").arg(&w2);
+                c
+            } else if f2.extension().is_some_and(|e| e == "zip") {
+                let mut c = std::process::Command::new("unzip");
+                c.arg("-o").arg(&f2).arg("-d").arg(&w2);
+                c
+            } else {
+                let mut c = std::process::Command::new("tar");
+                c.arg("-xJf").arg(&f2).arg("-C").arg(&w2);
+                c
+            };
+            quiet(&mut cmd);
+            cmd.status().map(|s| s.success()).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+        if !unpacked {
+            return Err("couldn't unpack the FFmpeg download".into());
+        }
+        let exe = |name: &str| if cfg!(windows) { format!("{}.exe", name) } else { name.to_string() };
+        // Next to 1idm.exe when that folder is writable (portable / dev builds), else app data.
+        let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let writable = beside.as_ref().is_some_and(|d| {
+            let probe = d.join(".idr-write-test");
+            let ok = std::fs::write(&probe, b"").is_ok();
+            let _ = std::fs::remove_file(&probe);
+            ok
+        });
+        let tools = if writable { beside.unwrap() } else { app_tools.clone() };
+        let mut found = None;
+        for name in ["ffmpeg", "ffprobe"] {
+            if let Some(src) = find_file(&work, &exe(name), 5) {
+                let dst = tools.join(exe(name));
+                std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755));
+                }
+                if name == "ffmpeg" {
+                    found = Some(dst);
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&work);
+        found.ok_or_else(|| "the download didn't contain ffmpeg".to_string())
+    }
+
     /// The videos behind a link: one entry for a single video, all of them for a playlist
     /// or channel (without downloading anything).
     pub async fn expand(&self, url: &str) -> Result<Vec<VideoEntry>, String> {
@@ -151,6 +226,22 @@ impl VideoSiteServiceImpl {
         }
         Ok(entries)
     }
+}
+
+/// First file called `name` under `dir` (up to `depth` folders down).
+fn find_file(dir: &std::path::Path, name: &str, depth: u32) -> Option<PathBuf> {
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        if p.is_file() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            return Some(p);
+        }
+        if p.is_dir() && depth > 0 {
+            if let Some(f) = find_file(&p, name, depth - 1) {
+                return Some(f);
+            }
+        }
+    }
+    None
 }
 
 /// No console window for the helper on Windows.

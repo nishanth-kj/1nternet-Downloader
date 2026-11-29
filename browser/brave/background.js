@@ -194,7 +194,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     targetUrl = pick.url;
   }
   if (targetUrl) {
-    sendDownloadToApp(targetUrl);
+    sendDownloadToApp(targetUrl, () => {}, (tab && tab.url) || info.pageUrl || "");
   }
 });
 
@@ -284,18 +284,47 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     // leave the browser's original download untouched.
     sendDownloadToApp(downloadItem.url, (dispatched) => {
       if (!dispatched) return;
+      // (the referrer below is the page that started the download)
       chrome.downloads.cancel(downloadItem.id, () => {
         if (chrome.runtime.lastError) return;
         chrome.downloads.erase({ id: downloadItem.id });
       });
-    });
+    }, downloadItem.referrer || "");
   }
 });
+
+// Most file hosts only answer links that come with the page they were on (Referer) and
+// the site's cookies, so they go along: idr://<url>&idr_ref=<page>&idr_cookie=<cookies>.
+// Very long cookie lists are left out (the OS limits the hand-off's length).
+const MAX_COOKIE_CHARS = 3000;
+
+function cookieHeaderFor(url, done) {
+  if (!chrome.cookies || !/^https?:/i.test(url)) {
+    done("");
+    return;
+  }
+  chrome.cookies.getAll({ url }, (cookies) => {
+    if (chrome.runtime.lastError || !cookies) {
+      done("");
+      return;
+    }
+    const header = cookies.map((k) => `${k.name}=${k.value}`).join("; ");
+    done(header.length <= MAX_COOKIE_CHARS ? header : "");
+  });
+}
 
 // Hands a URL/magnet link off to the desktop app via the idr:// protocol handler.
 // Opens it in a short-lived background tab: by the time we remove the tab, the
 // browser has already dispatched the "Open Internet Downloader?" OS prompt.
-function sendDownloadToApp(url, onDispatched = () => {}) {
+function sendDownloadToApp(url, onDispatched = () => {}, referrer = "") {
+  if (/^https?:/i.test(url)) {
+    cookieHeaderFor(url, (cookies) => handOff(url, onDispatched, referrer, cookies));
+  } else {
+    handOff(url, onDispatched, "", "");
+  }
+}
+
+function handOff(url, onDispatched, referrer, cookies) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -311,7 +340,9 @@ function sendDownloadToApp(url, onDispatched = () => {}) {
     return;
   }
 
-  const customSchemeUrl = `idr://${encodeURIComponent(url)}`;
+  let customSchemeUrl = `idr://${encodeURIComponent(url)}`;
+  if (/^https?:/i.test(referrer || "")) customSchemeUrl += `&idr_ref=${encodeURIComponent(referrer)}`;
+  if (cookies) customSchemeUrl += `&idr_cookie=${encodeURIComponent(cookies)}`;
   chrome.tabs.create({ url: customSchemeUrl, active: false }, (tab) => {
     if (chrome.runtime.lastError || !tab) {
       showNotification("Could Not Reach Internet Downloader", url.length > 70 ? url.substring(0, 70) + "..." : url);
@@ -346,7 +377,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "downloadUrl") {
     sendDownloadToApp(request.url, (dispatched) => {
       sendResponse({ success: dispatched });
-    });
+    }, request.referrer || (sender.tab && sender.tab.url) || "");
     return true;
   }
 

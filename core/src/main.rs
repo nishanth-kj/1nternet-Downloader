@@ -3,7 +3,7 @@
 
 use idm_lib::config::Config;
 
-use idm_lib::services::{decode_idr_url, get_runtime, single_instance, spawn, PlatformServiceImpl, PlatformServiceTrait, QueueServiceImpl};
+use idm_lib::services::{decode_idr_request, decode_idr_url, get_runtime, single_instance, spawn, PlatformServiceImpl, PlatformServiceTrait, QueueServiceImpl};
 use idm_lib::ui::IcedApp;
 use std::sync::Arc;
 use tracing::info;
@@ -20,8 +20,8 @@ fn main() -> anyhow::Result<()> {
 
     if args.len() > 1 {
         let arg = &args[1];
-        if let Some(decoded) = decode_idr_url(arg) {
-            forwarded_url = Some(decoded);
+        if decode_idr_url(arg).is_some() {
+            forwarded_url = Some(arg.clone());
         }
     }
 
@@ -77,10 +77,10 @@ fn main() -> anyhow::Result<()> {
     let qm_ipc = Arc::clone(&queue_manager);
     single_instance::start_server(move |url: String| {
         let qm = Arc::clone(&qm_ipc);
-        if let Some(clean_url) = decode_idr_url(&url) {
+        if let Some((clean_url, request)) = decode_idr_request(&url) {
             info!("Received URL from IPC named pipe: {}", clean_url);
             spawn(async move {
-                let _ = qm.add_download(&clean_url, None, true).await;
+                let _ = qm.add_download_with(&clean_url, None, None, true, request).await;
             });
         }
     });
@@ -89,7 +89,9 @@ fn main() -> anyhow::Result<()> {
     if let Some(url) = forwarded_url {
         let qm_initial = Arc::clone(&queue_manager);
         spawn(async move {
-            let _ = qm_initial.add_download(&url, None, true).await;
+            if let Some((url, request)) = decode_idr_request(&url) {
+                let _ = qm_initial.add_download_with(&url, None, None, true, request).await;
+            }
         });
     }
 

@@ -85,7 +85,10 @@ impl ExtractServiceImpl {
     /// and then each saved one. Deletes the archive and its parts afterwards when asked.
     /// Runs the external tool, so call it off the UI thread.
     pub fn extract(&self, archive: &Path, settings: &ExtractionSettings) -> Result<PathBuf, String> {
-        let dir = archive.parent().ok_or("no folder")?.to_path_buf();
+        let dir = match settings.custom_folder.trim() {
+            "" => archive.parent().ok_or("no folder")?.to_path_buf(),
+            custom => PathBuf::from(custom),
+        };
         let stem = crate::services::LinkGrabberServiceTrait::package_name(
             &crate::services::LinkGrabberServiceImpl,
             &archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -106,7 +109,11 @@ impl ExtractServiceImpl {
             passwords.into_iter().any(|pw| {
                 let mut cmd = Command::new(&seven);
                 // -p with an empty value stops 7-Zip from asking for a password.
-                cmd.arg("x").arg("-y").arg(format!("-p{}", pw)).arg(format!("-o{}", target.display())).arg(archive);
+                cmd.arg("x").arg("-y").arg(format!("-p{}", pw)).arg(format!("-o{}", target.display()));
+                for skip in settings.skip_patterns.iter().filter(|s| !s.trim().is_empty()) {
+                    cmd.arg(format!("-xr!{}", skip.trim()));
+                }
+                cmd.arg(archive);
                 quiet(&mut cmd);
                 cmd.output().map(|o| o.status.success()).unwrap_or(false)
             })
@@ -130,6 +137,21 @@ impl ExtractServiceImpl {
             return Err("extraction failed (wrong password or damaged archive)".into());
         }
         info!("Extracted {} into {}", archive.display(), target.display());
+        if settings.delete_info_files {
+            if let Some(src_dir) = archive.parent() {
+                let pkg = crate::services::LinkGrabberServiceTrait::package_name(
+                    &crate::services::LinkGrabberServiceImpl,
+                    &archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                );
+                for e in std::fs::read_dir(src_dir).into_iter().flatten().flatten() {
+                    let p = e.path();
+                    let name = lower_name(&p);
+                    if (name.ends_with(".nfo") || name.ends_with(".sfv")) && name.starts_with(&pkg.to_lowercase()) {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
+        }
         if settings.delete_after {
             for part in self.archive_parts(archive) {
                 if let Err(e) = std::fs::remove_file(&part) {
@@ -137,8 +159,32 @@ impl ExtractServiceImpl {
                 }
             }
         }
+        if settings.deep {
+            // Archives that were inside the archive (one level deep is enough in practice).
+            let inner: Vec<PathBuf> = walk_files(&target, 3).into_iter().filter(|p| self.is_archive_start(p)).collect();
+            let once = ExtractionSettings { deep: false, custom_folder: String::new(), ..settings.clone() };
+            for a in inner {
+                if let Err(e) = self.extract(&a, &once) {
+                    warn!("Inner archive {} not extracted: {}", a.display(), e);
+                }
+            }
+        }
         Ok(target)
     }
+}
+
+/// Files under `dir`, up to `depth` folders down.
+fn walk_files(dir: &Path, depth: u32) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() && depth > 0 {
+            out.extend(walk_files(&p, depth - 1));
+        } else if p.is_file() {
+            out.push(p);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -28,6 +28,9 @@ pub enum NetworkException {
     #[error("Network transfer interrupted: {0}")]
     TransferInterrupted(String),
 
+    #[error("The site sent a web page instead of the file: {0}")]
+    NotAFile(String),
+
     #[error("Network exception [{code} - {value}]: {message}")]
     Custom {
         code: i32,
@@ -64,6 +67,7 @@ impl BaseException for NetworkException {
             Self::TlsError(_) => ErrorCode::TlsError.code(),
             Self::RedirectError(_) => ErrorCode::RedirectError.code(),
             Self::TransferInterrupted(_) => ErrorCode::TransferInterrupted.code(),
+            Self::NotAFile(_) => ErrorCode::HttpStatus.code(),
             Self::Custom { code, .. } => *code,
         }
     }
@@ -78,6 +82,7 @@ impl BaseException for NetworkException {
             Self::TlsError(_) => ErrorCode::TlsError.value(),
             Self::RedirectError(_) => ErrorCode::RedirectError.value(),
             Self::TransferInterrupted(_) => ErrorCode::TransferInterrupted.value(),
+            Self::NotAFile(_) => ErrorCode::HttpStatus.value(),
             Self::Custom { value, .. } => value,
         }
     }
@@ -92,6 +97,7 @@ impl BaseException for NetworkException {
             Self::TlsError(msg) => Some(msg),
             Self::RedirectError(msg) => Some(msg),
             Self::TransferInterrupted(msg) => Some(msg),
+            Self::NotAFile(msg) => Some(msg),
             Self::Custom { object, .. } => object.as_ref().map(|o| &*o.0 as &(dyn std::any::Any + Send + Sync)),
         }
     }
