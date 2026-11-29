@@ -30,6 +30,7 @@ where
 // -----------------------------------------------------------------------------
 // Service traits: `<name>_service.rs` holds `<Name>ServiceTrait`.
 // -----------------------------------------------------------------------------
+pub mod dash_service;
 pub mod download_service;
 pub mod fast_ops_service;
 pub mod hls_service;
@@ -45,6 +46,7 @@ pub mod speed_meter_service;
 pub mod stats_service;
 pub mod torrent_service;
 
+pub use dash_service::*;
 pub use download_service::*;
 pub use fast_ops_service::*;
 pub use hls_service::*;
