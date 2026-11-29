@@ -1,5 +1,6 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.util.Log;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
@@ -72,13 +73,18 @@ public class App extends Application {
 
     static void applySpeedLimit(AppSettings settings) {
         NativeEngine.setSpeedLimit(settings.speedLimitKbps() * 1024L);
-        NativeEngine.setNetworkOptions(settings.proxy(), settings.userAgent(), settings.connectTimeout(),
-                settings.extraHeaders().replace("|", "\n"));
-        JSONObject limits = settings.urlLimits();
-        for (Iterator<String> it = limits.keys(); it.hasNext(); ) {
-            String url = it.next();
-            JSONArray v = limits.optJSONArray(url);
-            if (v != null) NativeEngine.setUrlSpeedLimit(url, v.optLong(0) * 1024L / Math.max(1, v.optInt(1, 1)));
+        try {
+            NativeEngine.setNetworkOptions(settings.proxy(), settings.userAgent(), settings.connectTimeout(),
+                    settings.extraHeaders().replace("|", "\n"));
+            JSONObject limits = settings.urlLimits();
+            for (Iterator<String> it = limits.keys(); it.hasNext(); ) {
+                String url = it.next();
+                JSONArray v = limits.optJSONArray(url);
+                if (v != null) NativeEngine.setUrlSpeedLimit(url, v.optLong(0) * 1024L / Math.max(1, v.optInt(1, 1)));
+            }
+        } catch (UnsatisfiedLinkError e) {
+            // An older native library without these functions: keep the defaults instead of crashing.
+            Log.w("1IDM", "native network options unavailable", e);
         }
     }
 

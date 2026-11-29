@@ -1623,7 +1623,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
         w.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             // Many sites only serve the file with the page it was on and their cookies.
-            NativeEngine.setRequestHeaders(url, w.getUrl(), CookieManager.getInstance().getCookie(url));
+            try { NativeEngine.setRequestHeaders(url, w.getUrl(), CookieManager.getInstance().getCookie(url)); } catch (UnsatisfiedLinkError ignored) { /* older native library */ }
             startDownloadFromUrl(url);
         });
         w.setOnLongClickListener(v -> {
@@ -2658,7 +2658,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     }
                     int conns = Math.max(1, item.threads);
                     st.setUrlLimit(item.url, kbps, conns);
-                    NativeEngine.setUrlSpeedLimit(item.url, kbps * 1024L / conns);
+                    try { NativeEngine.setUrlSpeedLimit(item.url, kbps * 1024L / conns); } catch (UnsatisfiedLinkError ignored) { /* older native library */ }
                     Toast.makeText(this, kbps > 0 ? "Limited to " + kbps + " KB/s" : "No limit for this download", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Cancel", null)
