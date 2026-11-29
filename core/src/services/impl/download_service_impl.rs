@@ -207,6 +207,13 @@ impl DownloadServiceImpl {
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
         }
 
+        // Pages on video sites (YouTube, Vimeo, …): yt-dlp reads the page and downloads.
+        if crate::services::VideoSiteServiceTrait::is_video_page(&crate::services::VideoSiteServiceImpl, &self.url) {
+            let res = self.run_video_site().await;
+            self.finish(res).await;
+            return Ok(());
+        }
+
         // Video streams (HLS playlists) take their own path: no probe, no ranges.
         if crate::services::HlsServiceImpl.is_hls_url(&self.url) {
             let res = self.run_hls().await;
@@ -480,6 +487,93 @@ impl DownloadServiceImpl {
                 Err(e) => warn!("Download #{}: subtitles {} skipped: {}", self.id, label, e),
             }
         }
+    }
+
+    /// Downloads one video from a video site with yt-dlp: best video + best audio joined into
+    /// an .mp4 (yt-dlp uses FFmpeg for that when it's installed). Progress, speed and the final
+    /// file name come from yt-dlp's output. Pausing stops yt-dlp; resuming continues its
+    /// partial file.
+    async fn run_video_site(&self) -> Result<()> {
+        use crate::services::{VideoSiteServiceImpl, VideoSiteServiceTrait};
+        use tokio::io::AsyncBufReadExt;
+        let unsupported = |m: String| IdmException::Download(DownloadException::Unsupported(m));
+        let exe = VideoSiteServiceImpl::yt_dlp()
+            .ok_or_else(|| unsupported("yt-dlp isn't installed: Options › Link grabber › Get yt-dlp".into()))?;
+        let dest = self.destination();
+        let dir = dest.parent().map(Path::to_path_buf).unwrap_or_default();
+        // Name chosen in the Link Grabber, else the video's title.
+        let stem = dest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let template = if stem.is_empty() || stem == "video" { "%(title).150B [%(id)s].%(ext)s".to_string() } else { format!("{}.%(ext)s", stem.replace('%', "%%")) };
+        let mut cmd = tokio::process::Command::new(&exe);
+        cmd.args(["--newline", "--no-playlist", "--no-warnings", "--no-colors", "-f", "bv*+ba/b", "--merge-output-format", "mp4"])
+            .arg("--progress-template")
+            .arg(format!(
+                "download:{} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s",
+                crate::services::r#impl::video_site_service_impl::PROGRESS_TAG
+            ))
+            .args(["--print", "after_move:IDR-FILE %(filepath)s"])
+            .arg("-o")
+            .arg(dir.join(template))
+            .arg(&self.url)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000);
+        let mut child = cmd.spawn().map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+        let stdout = child.stdout.take().expect("piped");
+        let stderr = child.stderr.take().expect("piped");
+        let errors = tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(stderr).lines();
+            let mut last = String::new();
+            while let Ok(Some(l)) = lines.next_line().await {
+                if l.contains("ERROR") {
+                    last = l;
+                }
+            }
+            last
+        });
+        let mut lines = tokio::io::BufReader::new(stdout).lines();
+        // yt-dlp reports each part (video, audio) from zero; add finished parts up.
+        let (mut base, mut last_done, mut last_total) = (0u64, 0u64, 0u64);
+        let mut file: Option<PathBuf> = None;
+        loop {
+            if self.stop_requested.load(Ordering::Relaxed) {
+                let _ = child.kill().await;
+                return Ok(()); // paused
+            }
+            let line = match tokio::time::timeout(std::time::Duration::from_millis(300), lines.next_line()).await {
+                Err(_) => continue,
+                Ok(Ok(Some(l))) => l,
+                Ok(_) => break,
+            };
+            if let Some(path) = line.strip_prefix("IDR-FILE ") {
+                file = Some(PathBuf::from(path.trim()));
+            } else if let Some(p) = VideoSiteServiceImpl.parse_progress(&line) {
+                if p.downloaded < last_done {
+                    base += last_total.max(last_done);
+                }
+                last_done = p.downloaded;
+                last_total = p.total.unwrap_or(p.downloaded);
+                self.downloaded_bytes.store(base + p.downloaded, Ordering::Relaxed);
+                self.total_bytes.store(base + last_total, Ordering::Relaxed);
+                self.live_speed_bits.store(p.speed.to_bits(), Ordering::Relaxed);
+                let _ = self.snapshot_tx.send(self.get_snapshot());
+            }
+        }
+        let status = child.wait().await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+        let last_error = errors.await.unwrap_or_default();
+        if !status.success() {
+            let msg = last_error.trim().trim_start_matches("ERROR:").trim().to_string();
+            return Err(unsupported(if msg.is_empty() { "yt-dlp couldn't download this video".into() } else { msg }));
+        }
+        let file = file.filter(|f| f.is_file()).ok_or_else(|| unsupported("yt-dlp finished but no file was saved".into()))?;
+        let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+        self.downloaded_bytes.store(size, Ordering::SeqCst);
+        self.total_bytes.store(size, Ordering::SeqCst);
+        info!("Download #{}: video saved as {}", self.id, file.display());
+        self.set_destination(file);
+        Ok(())
     }
 
     /// FFmpeg stream copy .ts -> .mp4 (no re-encoding). Keeps the .ts if FFmpeg is missing

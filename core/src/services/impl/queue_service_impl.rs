@@ -246,6 +246,10 @@ impl QueueServiceImpl {
             .unwrap_or_else(|| {
                 let name = crate::services::NetworkServiceImpl::extract_filename_from_url(url);
                 // A stream playlist becomes one video file.
+                if crate::services::VideoSiteServiceTrait::is_video_page(&crate::services::VideoSiteServiceImpl, url) {
+                    // The real name comes from the video's title once yt-dlp has it.
+                    return "video.mp4".to_string();
+                }
                 let dash = crate::services::DashServiceTrait::is_dash_url(&crate::services::DashServiceImpl, url);
                 if dash || crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
                     let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);

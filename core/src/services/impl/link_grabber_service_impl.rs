@@ -108,6 +108,38 @@ impl LinkGrabberServiceImpl {
     pub async fn check(&self, urls: Vec<String>, settings: &LinkGrabberSettings) -> Vec<GrabbedLink> {
         let client = NetworkServiceImpl::new().ok();
         let urls: Vec<String> = urls.into_iter().filter(|u| !self.is_filtered(u, settings)).collect();
+        // Video-site pages (and playlists / channels) become one row per video.
+        let mut videos: Vec<GrabbedLink> = Vec::new();
+        let (pages, urls): (Vec<String>, Vec<String>) =
+            urls.into_iter().partition(|u| crate::services::VideoSiteServiceTrait::is_video_page(&crate::services::VideoSiteServiceImpl, u));
+        for page in pages {
+            let host = url::Url::parse(&page).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+            match crate::services::VideoSiteServiceImpl.expand(&page).await {
+                Ok(entries) => {
+                    for e in entries {
+                        let safe: String = e.title.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+                        videos.push(GrabbedLink {
+                            url: e.url,
+                            filename: format!("{}.mp4", safe.trim()),
+                            size: None,
+                            host: host.clone(),
+                            state: LinkState::Online,
+                            package: if e.playlist.is_empty() { safe.trim().to_string() } else { e.playlist.clone() },
+                            folder: String::new(),
+                        });
+                    }
+                }
+                Err(msg) => videos.push(GrabbedLink {
+                    url: page.clone(),
+                    filename: msg,
+                    size: None,
+                    host,
+                    state: LinkState::Offline,
+                    package: "Video sites".into(),
+                    folder: String::new(),
+                }),
+            }
+        }
         let checks = futures::stream::iter(urls.into_iter().map(|url| {
             let client = client.clone();
             async move {
@@ -142,9 +174,13 @@ impl LinkGrabberServiceImpl {
         .buffered(8)
         .collect::<Vec<_>>()
         .await;
-        checks
+        videos
             .into_iter()
+            .chain(checks)
             .map(|mut l| {
+                if !l.package.is_empty() {
+                    return l; // video rows already know their package
+                }
                 match self.rule_for(&l.filename, settings) {
                     Some(r) => {
                         l.package = if r.package.trim().is_empty() { self.package_name(&l.filename) } else { r.package.trim().to_string() };
