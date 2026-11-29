@@ -87,7 +87,100 @@ fn decode_entities(s: &str) -> String {
     s.replace("&amp;", "&").replace("&#38;", "&").replace("&quot;", "\"").replace("&#39;", "'")
 }
 
+/// Where a page is saved inside the offline folder: its path, with index.html for folders and
+/// .html added to names without an extension. Query strings are dropped.
+pub(crate) fn offline_path(u: &Url) -> String {
+    let mut segs: Vec<String> = u
+        .path_segments()
+        .map(|s| s.filter(|x| !x.is_empty()).map(|x| x.replace(['\\', ':', '*', '?', '"', '<', '>', '|'], "_")).collect())
+        .unwrap_or_default();
+    if u.path().ends_with('/') || segs.is_empty() {
+        segs.push("index.html".into());
+    } else if let Some(last) = segs.last_mut() {
+        if !last.contains('.') {
+            last.push_str(".html");
+        }
+    }
+    segs.join("/")
+}
+
+/// Relative link from the saved page `from` to the saved page `to` (both offline paths).
+pub(crate) fn relative_link(from: &str, to: &str) -> String {
+    let ups = from.matches('/').count();
+    format!("{}{}", "../".repeat(ups), to)
+}
+
 impl GrabberServiceImpl {
+    /// Saves the site's pages (same host as `start`, up to `depth` links deep, 300 pages)
+    /// into `folder`, with links between saved pages pointing at the local copies.
+    /// Returns how many pages were saved.
+    pub async fn save_offline(&self, start: &str, depth: u32, folder: &std::path::Path) -> Result<usize, String> {
+        let start_url = Url::parse(start.trim()).map_err(|_| "Enter a web address starting with http:// or https://".to_string())?;
+        let host = start_url.host_str().unwrap_or("").to_ascii_lowercase();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .user_agent("Mozilla/5.0 (compatible; 1nternet Downloader site grabber)")
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut queue: VecDeque<(String, u32)> = VecDeque::from([(start_url.to_string(), 0)]);
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut pages: Vec<(Url, String)> = Vec::new();
+        while let Some((page, level)) = queue.pop_front() {
+            if pages.len() >= 300 || !visited.insert(page.clone()) {
+                continue;
+            }
+            let Ok(resp) = client.get(&page).send().await else { continue };
+            let is_html = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|t| t.to_ascii_lowercase().contains("text/html"));
+            let same_host = resp.url().host_str().is_some_and(|h| h.eq_ignore_ascii_case(&host));
+            if !resp.status().is_success() || !is_html || !same_host {
+                continue;
+            }
+            let final_url = resp.url().clone();
+            let Ok(body) = resp.bytes().await else { continue };
+            let html = String::from_utf8_lossy(&body[..body.len().min(MAX_PAGE_BYTES)]).into_owned();
+            if level < depth {
+                for link in self.links(&html, final_url.as_str()) {
+                    if Url::parse(&link).ok().and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(&host))).unwrap_or(false) && !visited.contains(&link) {
+                        queue.push_back((link, level + 1));
+                    }
+                }
+            }
+            pages.push((final_url, html));
+        }
+        if pages.is_empty() {
+            return Err("no pages could be read".into());
+        }
+        // Saved page address (no query / fragment) -> its offline path.
+        let key = |u: &Url| {
+            let mut k = u.clone();
+            k.set_query(None);
+            k.set_fragment(None);
+            k.to_string()
+        };
+        let saved: std::collections::HashMap<String, String> = pages.iter().map(|(u, _)| (key(u), offline_path(u))).collect();
+        for (u, html) in &pages {
+            let here = offline_path(u);
+            let mut out = html.clone();
+            for raw in attr_values(html, "href").into_iter().chain(attr_values(html, "src")) {
+                let Ok(target) = u.join(raw.trim()) else { continue };
+                if let Some(local) = saved.get(&key(&target)) {
+                    let link = relative_link(&here, local);
+                    out = out.replace(&format!("\"{}\"", raw), &format!("\"{}\"", link)).replace(&format!("'{}'", raw), &format!("'{}'", link));
+                }
+            }
+            let file = folder.join(&here);
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&file, out).map_err(|e| e.to_string())?;
+        }
+        Ok(pages.len())
+    }
+
     /// Walks pages on the start page's host (breadth first, up to `depth` links away and
     /// `max_pages` pages) and returns file links matching `extensions`, in the order found.
     /// `on_page` is called with the number of pages read so far.
@@ -251,5 +344,59 @@ mod tests {
         let one_page = GrabberServiceImpl.crawl(&format!("{}/", base), 2, 1, &ext, |_| {}).await.unwrap();
         assert_eq!(one_page, vec![format!("{}/one.zip", base)]);
         assert!(GrabberServiceImpl.crawl("ftp://x/", 1, 5, &ext, |_| {}).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::{offline_path, relative_link};
+    use url::Url;
+
+    #[test]
+    fn maps_pages_to_files() {
+        assert_eq!(offline_path(&Url::parse("https://s.example/").unwrap()), "index.html");
+        assert_eq!(offline_path(&Url::parse("https://s.example/docs/").unwrap()), "docs/index.html");
+        assert_eq!(offline_path(&Url::parse("https://s.example/docs/intro?x=1").unwrap()), "docs/intro.html");
+        assert_eq!(offline_path(&Url::parse("https://s.example/a/b.htm").unwrap()), "a/b.htm");
+        assert_eq!(relative_link("docs/intro.html", "index.html"), "../index.html");
+        assert_eq!(relative_link("index.html", "docs/index.html"), "docs/index.html");
+    }
+}
+
+#[cfg(test)]
+mod offline_save_tests {
+    use super::GrabberServiceImpl;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn saves_linked_pages_with_local_links() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut b = [0u8; 2048];
+                    let n = s.read(&mut b).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&b[..n]).to_string();
+                    let body = if req.starts_with("GET /docs/intro ") {
+                        "<html><a href=\"/\">home</a></html>"
+                    } else {
+                        "<html><a href=\"/docs/intro\">intro</a></html>"
+                    };
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    let _ = s.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("idr_offline_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let n = GrabberServiceImpl.save_offline(&format!("{}/", base), 1, &dir).await.unwrap();
+        assert_eq!(n, 2);
+        let index = std::fs::read_to_string(dir.join("index.html")).unwrap();
+        assert!(index.contains("\"docs/intro.html\""), "{index}");
+        let intro = std::fs::read_to_string(dir.join("docs").join("intro.html")).unwrap();
+        assert!(intro.contains("\"../index.html\""), "{intro}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1904,6 +1904,7 @@ impl IcedApp {
                 .on_press_maybe((picked > 0).then_some(Message::GrabDownload))
                 .style(primary_button(p))
                 .into(),
+            button(text(tr("Save pages offline…")).shaping(crate::ui::i18n::shaping()).size(12)).padding([6, 12]).on_press_maybe((!g.url.trim().is_empty() && !g.busy).then_some(Message::GrabSaveOffline)).style(secondary_button(p)).into(),
             button(text(tr("Save as project (every 24 h)")).shaping(i18n::shaping()).size(12)).padding([6, 12]).on_press_maybe((!g.url.trim().is_empty()).then_some(Message::GrabSaveProject)).style(secondary_button(p)).into(),
             button(text(tr("Close")).shaping(i18n::shaping()).size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)).into(),
         ])

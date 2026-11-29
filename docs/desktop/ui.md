@@ -353,3 +353,9 @@ static build on Linux) and puts it next to `1idm.exe` when that folder is writab
 
 7-Zip runs with `-bsp1`; its percentage shows in the status bar ("Extracting name: 42%").
 Downloads › **Abort extraction** kills the running 7-Zip (files already extracted stay).
+
+## Offline copy of a site
+
+Site grabber › **Save pages offline…** saves the site's pages (same host, the scan depth, up to
+300 pages) into a chosen folder: folders become `index.html`, names without an extension get
+`.html`, and links between saved pages point at the local copies (`save_offline`).

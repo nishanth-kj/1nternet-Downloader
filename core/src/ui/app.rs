@@ -492,6 +492,8 @@ pub enum Message {
     CreatePortable,
     PortableCreated(Option<Result<String, String>>),
     Zoom(i32),
+    GrabSaveOffline,
+    GrabOfflineSaved(Option<Result<String, String>>),
     AbortExtraction,
     TestArchive,
     ArchiveTested(Result<String, String>),
@@ -2013,6 +2015,30 @@ impl IcedApp {
                 crate::services::r#impl::extract_service_impl::abort_extractions();
                 self.set_note("Extraction stopped (files already extracted stay)");
             }
+            Message::GrabSaveOffline => {
+                let url = self.grabber.url.trim().to_string();
+                let depth = self.grabber.depth;
+                if url.is_empty() {
+                    return Task::none();
+                }
+                self.set_note("Saving the site's pages for offline browsing…");
+                return Task::perform(
+                    async move {
+                        let dir = rfd::AsyncFileDialog::new().set_title("Folder for the offline copy").pick_folder().await?;
+                        let path = dir.path().to_path_buf();
+                        Some(
+                            crate::services::GrabberServiceImpl
+                                .save_offline(&url, depth, &path)
+                                .await
+                                .map(|n| format!("Saved {} page(s) to {} (open index.html)", n, path.display())),
+                        )
+                    },
+                    Message::GrabOfflineSaved,
+                );
+            }
+            Message::GrabOfflineSaved(Some(Ok(m))) => self.set_note(m),
+            Message::GrabOfflineSaved(Some(Err(e))) => self.set_note(format!("Offline copy failed: {}", e)),
+            Message::GrabOfflineSaved(None) => {}
             Message::Zoom(step) => {
                 self.prefs.ui_scale = if step == 0 { 1.0 } else { (self.prefs.ui_scale + step as f32 * 0.1).clamp(0.75, 2.0) };
                 self.prefs.save();
