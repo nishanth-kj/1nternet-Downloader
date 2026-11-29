@@ -174,6 +174,7 @@ public:
     // bit 0 = super seeding, bit 1 = first/last pieces first, bit 2 = queued (auto-managed).
     int GetFlags() const;
     bool ConnectPeer(const std::string& ip, int port);
+    std::vector<std::string> WebSeeds() const;
     void MoveStorage(const std::string& newDir);
 
 private:
