@@ -129,6 +129,10 @@ pub struct UiPrefs {
     pub language: String,
     /// Each site's own icon (favicon) in the file name column.
     pub show_site_icons: bool,
+    /// List row height in pixels.
+    pub row_height: u32,
+    /// Hours between update checks while the app runs (0 = only at start).
+    pub update_every_hours: u32,
 }
 
 impl Default for UiPrefs {
@@ -165,6 +169,8 @@ impl Default for UiPrefs {
             hidden_menu_items: Vec::new(),
             language: "en".into(),
             show_site_icons: true,
+            row_height: 22,
+            update_every_hours: 24,
             check_updates: true,
         }
     }

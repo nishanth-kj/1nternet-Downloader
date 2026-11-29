@@ -80,7 +80,12 @@ impl NetworkServiceImpl {
                 settings.proxy.bypass = String::new();
             }
         }
-        Self::with_settings(&settings)
+        let cookies = settings.site_rules.iter().find(|r| r.matches(&host)).map(|r| r.cookies.trim().to_string()).filter(|c| !c.is_empty());
+        let client = Self::with_settings(&settings)?;
+        if let Some(c) = cookies {
+            client.set_request_details(RequestDetails { referer: None, cookies: Some(c) });
+        }
+        Ok(client)
     }
 
     pub fn with_settings(settings: &crate::config::Settings) -> Result<Self> {
