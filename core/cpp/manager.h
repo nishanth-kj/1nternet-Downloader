@@ -89,6 +89,7 @@ struct TorrentSessionSettings {
     bool utp{true};
     bool upnp{true};
     bool natpmp{true};
+    bool anonymousMode{false};
     int encryption{1};       // 0 = require, 1 = prefer (allow both), 2 = disable
     int maxConnections{200};
     int maxPeersPerTorrent{50};

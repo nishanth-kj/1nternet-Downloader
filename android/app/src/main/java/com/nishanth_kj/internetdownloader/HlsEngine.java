@@ -1,5 +1,9 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -8,16 +12,21 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Downloads HLS video streams (.m3u8): best variant, segments fetched in parallel and
@@ -68,6 +77,8 @@ public final class HlsEngine {
         final Snapshot s = new Snapshot();
         volatile boolean stop;
         Thread thread;
+        /** Per segment (same order as the URLs): {keyUrl, ivHex or null, sequence} or null. */
+        List<String[]> keys;
         long speedMark;
         long speedAt;
     }
@@ -155,6 +166,7 @@ public final class HlsEngine {
                 text = new String(fetch(playlistUrl), "UTF-8");
             }
             List<String> urls = mediaSegments(playlistUrl, text);
+            job.keys = segmentKeys(playlistUrl, text);
             if (!writeSegments(job, urls, temp, 0, urls.size())) return;
             //noinspection ResultOfMethodCallIgnored
             out.delete();
@@ -187,6 +199,9 @@ public final class HlsEngine {
                 }
                 if (job.stop) return false;
                 byte[] data = pending.get(done).get();
+                if (job.keys != null && done < job.keys.size() && job.keys.get(done) != null) {
+                    data = decrypt(data, job.keys.get(done));
+                }
                 os.write(data);
                 job.s.downloaded += data.length;
                 int count = doneBefore + done + 1;
@@ -245,9 +260,9 @@ public final class HlsEngine {
 
     /** Copies the video track of one file and the audio track of another into one MP4. */
     static boolean mux(File video, File audio, File out) {
-        android.media.MediaExtractor v = new android.media.MediaExtractor();
-        android.media.MediaExtractor a = new android.media.MediaExtractor();
-        android.media.MediaMuxer muxer = null;
+        MediaExtractor v = new MediaExtractor();
+        MediaExtractor a = new MediaExtractor();
+        MediaMuxer muxer = null;
         boolean started = false;
         try {
             v.setDataSource(video.getAbsolutePath());
@@ -257,7 +272,7 @@ public final class HlsEngine {
             if (vt < 0 || at < 0) return false;
             v.selectTrack(vt);
             a.selectTrack(at);
-            muxer = new android.media.MediaMuxer(out.getAbsolutePath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int mv = muxer.addTrack(v.getTrackFormat(vt));
             int ma = muxer.addTrack(a.getTrackFormat(at));
             muxer.start();
@@ -282,24 +297,24 @@ public final class HlsEngine {
         }
     }
 
-    private static int track(android.media.MediaExtractor ex, String prefix) {
+    private static int track(MediaExtractor ex, String prefix) {
         for (int i = 0; i < ex.getTrackCount(); i++) {
-            String mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+            String mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
             if (mime != null && mime.startsWith(prefix)) return i;
         }
         return -1;
     }
 
-    private static void copySamples(android.media.MediaExtractor ex, android.media.MediaMuxer muxer, int track) {
-        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
-        android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+    private static void copySamples(MediaExtractor ex, MediaMuxer muxer, int track) {
+        ByteBuffer buf = ByteBuffer.allocate(4 * 1024 * 1024);
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int size;
         while ((size = ex.readSampleData(buf, 0)) >= 0) {
             info.offset = 0;
             info.size = size;
             info.presentationTimeUs = ex.getSampleTime();
-            info.flags = (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0
-                    ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            info.flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                    ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
             muxer.writeSampleData(track, buf, info);
             ex.advance();
         }
@@ -335,6 +350,66 @@ public final class HlsEngine {
         }
     }
 
+    /** AES-128 keys of a media playlist, one entry per URL from mediaSegments (init first). */
+    static List<String[]> segmentKeys(String base, String text) throws Exception {
+        List<String[]> out = new ArrayList<>();
+        String keyUrl = null, iv = null;
+        long seq = 0;
+        boolean hasInit = false;
+        Pattern uri = Pattern.compile("URI=\"([^\"]+)\"");
+        Pattern ivp = Pattern.compile("IV=0[xX]([0-9a-fA-F]+)");
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+                seq = Long.parseLong(line.substring(22).trim());
+            } else if (line.startsWith("#EXT-X-KEY:")) {
+                if (line.contains("METHOD=NONE")) {
+                    keyUrl = null;
+                } else {
+                    Matcher m = uri.matcher(line);
+                    keyUrl = m.find() ? new URL(new URL(base), m.group(1)).toString() : null;
+                    Matcher v = ivp.matcher(line);
+                    iv = v.find() ? v.group(1) : null;
+                }
+            } else if (line.startsWith("#EXT-X-MAP:")) {
+                hasInit = true;
+            } else if (!line.isEmpty() && !line.startsWith("#")) {
+                out.add(keyUrl == null ? null : new String[] {keyUrl, iv, Long.toString(seq)});
+                seq++;
+            }
+        }
+        if (hasInit) out.add(0, null); // the init section isn't encrypted here
+        return out;
+    }
+
+    private final Map<String, byte[]> keyCache = new HashMap<>();
+
+    private byte[] decrypt(byte[] data, String[] key) throws Exception {
+        byte[] k;
+        synchronized (keyCache) {
+            k = keyCache.get(key[0]);
+            if (k == null) {
+                k = fetch(key[0]);
+                keyCache.put(key[0], k);
+            }
+        }
+        byte[] iv = new byte[16];
+        if (key[1] != null) {
+            String hex = key[1].length() > 32 ? key[1].substring(key[1].length() - 32) : key[1];
+            hex = String.format(Locale.US, "%32s", hex).replace(' ', '0');
+            for (int i = 0; i < 16; i++) iv[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        } else {
+            long seq = Long.parseLong(key[2]);
+            for (int i = 15; i >= 8; i--) {
+                iv[i] = (byte) (seq & 0xff);
+                seq >>= 8;
+            }
+        }
+        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new IvParameterSpec(iv));
+        return c.doFinal(data);
+    }
+
     /** Highest-bandwidth variant of a master playlist, or null for a media playlist. */
     static String bestVariant(String base, String text) throws Exception {
         Pattern bw = Pattern.compile("BANDWIDTH=(\\d+)");
@@ -364,8 +439,8 @@ public final class HlsEngine {
         Pattern uri = Pattern.compile("URI=\"([^\"]+)\"");
         for (String raw : text.split("\n")) {
             String line = raw.trim();
-            if (line.startsWith("#EXT-X-KEY:") && !line.contains("METHOD=NONE")) {
-                throw new Exception("this stream is encrypted; encrypted streams aren't supported");
+            if (line.startsWith("#EXT-X-KEY:") && !line.contains("METHOD=NONE") && !line.contains("METHOD=AES-128")) {
+                throw new Exception("this stream uses " + line + "; only AES-128 encryption is supported (DRM isn't)");
             } else if (line.startsWith("#EXT-X-MAP:")) {
                 Matcher m = uri.matcher(line);
                 if (m.find()) out.add(0, new URL(new URL(base), m.group(1)).toString());

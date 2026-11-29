@@ -88,6 +88,18 @@ pub struct TorrentSettings {
     pub banned_peers: Vec<String>,
     /// Torrent search sources the user added (none are built in).
     pub search_sources: Vec<SearchSource>,
+    /// Torrent categories, each with its own save folder.
+    pub categories: Vec<TorrentCategory>,
+    /// Hide the client name and version from peers and trackers.
+    pub anonymous_mode: bool,
+}
+
+/// A torrent category and the folder its torrents are saved in (empty = default folder).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TorrentCategory {
+    pub name: String,
+    pub save_path: String,
 }
 
 /// A Torznab search address, e.g. a self-hosted indexer manager. Its API key, if any, is
@@ -142,6 +154,8 @@ impl Default for TorrentSettings {
             watch_folder: String::new(),
             banned_peers: Vec::new(),
             search_sources: Vec::new(),
+            categories: Vec::new(),
+            anonymous_mode: false,
         }
     }
 }

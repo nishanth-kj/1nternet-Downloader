@@ -160,3 +160,16 @@ Options › RSS: feeds checked every N minutes (minimum 5). Each feed has a rule
 must contain all of these words / none of those. A matching item's magnet link,
 enclosure or link is added like any download. A feed without words only downloads
 items that appear after it was added. Handled item ids are kept in `rss_seen.json`.
+
+## Options layout, batch patterns, torrent categories, activity filters
+
+- Options lists its tabs down the left side (they no longer fit in one row).
+- Batch download: a link with a numbered range is expanded, IDM style: `file[1-20].zip`,
+  `img[08-12].jpg` (keeps the zero padding), `part[a-f].rar` (`format::expand_pattern`, up to 10 000).
+- Torrent categories (right-click › Category (save folder)…): a name and a folder, kept in
+  `TorrentSettings.categories`; which download has which category is the `categories` table
+  (`CategoryItem`). Picking one can move a torrent's files to the category folder. The
+  sidebar's CATEGORIES section filters the list.
+- Sidebar filters like a torrent client: Seeding (finished torrents), Active (moving data),
+  Inactive (unfinished, not moving).
+- Options › Torrent › Anonymous mode hides the client name and version from peers and trackers.

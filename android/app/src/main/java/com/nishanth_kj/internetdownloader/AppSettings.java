@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import java.io.File;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /** The user's settings (Settings screen), stored in SharedPreferences. */
 public final class AppSettings {
@@ -37,6 +40,23 @@ public final class AppSettings {
     public static final String MOVE_FINISHED = "move_finished";
     public static final String RSS_FEEDS = "rss_feeds";
     public static final String FLOATING = "floating";
+    public static final String MAX_ACTIVE = "max_active";
+    public static final String AUTO_RETRY = "auto_retry";
+    public static final String STORAGE_SD = "storage_sd";
+    public static final String KEEP_AWAKE = "keep_awake";
+    public static final String SEARCH_ENGINE = "search_engine";
+    public static final String T_UTP = "t_utp";
+    public static final String T_ENCRYPTION = "t_encryption";
+    public static final String T_ANONYMOUS = "t_anonymous";
+    public static final String BOOKMARKS = "bookmarks";
+
+    /** Search engines for the browser address bar: name, query prefix. */
+    public static final String[][] SEARCH_ENGINES = {
+            {"DuckDuckGo", "https://duckduckgo.com/?q="},
+            {"Google", "https://www.google.com/search?q="},
+            {"Bing", "https://www.bing.com/search?q="},
+            {"Startpage", "https://www.startpage.com/do/search?q="},
+    };
 
     public static final int THEME_SYSTEM = 0;
     public static final int THEME_LIGHT = 1;
@@ -177,16 +197,76 @@ public final class AppSettings {
     }
 
     /** [{"url": ..., "words": ...}] */
-    public org.json.JSONArray rssFeeds() {
+    public JSONArray rssFeeds() {
         try {
-            return new org.json.JSONArray(prefs.getString(RSS_FEEDS, "[]"));
-        } catch (org.json.JSONException e) {
-            return new org.json.JSONArray();
+            return new JSONArray(prefs.getString(RSS_FEEDS, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
         }
     }
 
     public boolean floatingWindow() {
         return prefs.getBoolean(FLOATING, false);
+    }
+
+    /** Downloads running at once; more wait their turn (0 = no limit). */
+    public int maxActive() {
+        return Math.max(0, prefs.getInt(MAX_ACTIVE, 3));
+    }
+
+    public boolean autoRetry() {
+        return prefs.getBoolean(AUTO_RETRY, true);
+    }
+
+    public boolean storageSd() {
+        return prefs.getBoolean(STORAGE_SD, false);
+    }
+
+    public boolean keepAwake() {
+        return prefs.getBoolean(KEEP_AWAKE, true);
+    }
+
+    public int searchEngine() {
+        int i = prefs.getInt(SEARCH_ENGINE, 0);
+        return i >= 0 && i < SEARCH_ENGINES.length ? i : 0;
+    }
+
+    public boolean torrentUtp() {
+        return prefs.getBoolean(T_UTP, true);
+    }
+
+    /** 0 = prefer encryption, 1 = require it, 2 = off. */
+    public int torrentEncryption() {
+        int i = prefs.getInt(T_ENCRYPTION, 0);
+        return i >= 0 && i <= 2 ? i : 0;
+    }
+
+    public boolean torrentAnonymous() {
+        return prefs.getBoolean(T_ANONYMOUS, false);
+    }
+
+    /** [{"title": ..., "url": ...}] */
+    public JSONArray bookmarks() {
+        try {
+            return new JSONArray(prefs.getString(BOOKMARKS, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    /** The memory card's app folder when one is present. */
+    public static File sdCardDir(Context context) {
+        File[] dirs = context.getExternalFilesDirs(null);
+        return dirs.length > 1 && dirs[1] != null ? dirs[1] : null;
+    }
+
+    /** Where new downloads are saved: the phone, or the memory card (Settings › Storage). */
+    public static File downloadDir(Context context) {
+        if (new AppSettings(context).storageSd()) {
+            File sd = sdCardDir(context);
+            if (sd != null) return sd;
+        }
+        return context.getExternalFilesDir(null);
     }
 
     public SharedPreferences raw() {

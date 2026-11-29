@@ -18,6 +18,10 @@ public final class NativeEngine {
 
     public static native void resumeAll();
 
+    public static native void pause(int id);
+
+    public static native void resume(int id);
+
     /** Starts an HTTP download without an activity (RSS feeds). Returns its id. */
     public static native int startDownload(String url, String destination, int threads);
 
