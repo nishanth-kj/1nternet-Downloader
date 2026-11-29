@@ -96,6 +96,10 @@ import java.util.zip.ZipInputStream;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.util.HashMap;
+
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends AppCompatActivity implements DownloadAdapter.OnDownloadActionListener {
 
@@ -156,6 +160,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private View[] navCategoryRows;
     private TextView[] navCategoryCounts;
     private DownloadStore store;
+    /** url -> comment and url -> list position (Move up / down), cached from the store. */
+    private Map<String, String> comments = new HashMap<>();
+    private Map<String, Integer> positions = new HashMap<>();
     private boolean restoring;
     private final ActivityResultLauncher<String[]> torrentPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onTorrentPicked);
@@ -250,6 +257,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         setupSearchCategories();
 
         store = new DownloadStore(this);
+        comments = store.comments();
+        positions = store.positions();
         DownloadService.ensureRunning(this);
         TorrentEngine.get().start();
         if (Build.VERSION.SDK_INT >= 33
@@ -605,6 +614,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         popup.getMenu().add(0, 2, 6, "Pause All");
         popup.getMenu().add(0, 3, 7, "Resume All");
         popup.getMenu().add(0, 4, 8, "Clear Finished");
+        popup.getMenu().add(0, 15, 8, "Remove finished whose files are gone");
         popup.getMenu().add(0, 5, 9, "Export Links");
         popup.getMenu().add(0, 6, 10, "Backup Data");
         popup.getMenu().add(0, 7, 11, "Restore Backup");
@@ -620,6 +630,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 2: nativePauseAll(); TorrentEngine.get().pauseAll(); refreshDownloads(); return true;
                 case 3: nativeResumeAll(); TorrentEngine.get().resumeAll(); refreshDownloads(); return true;
                 case 4: clearCompleted(); return true;
+                case 15: removeMissingFiles(); return true;
                 case 5: exportLinks(); return true;
                 case 6: backupSaver.launch("1idm-backup.json"); return true;
                 case 7: backupPicker.launch(new String[]{"application/json", "text/plain", "*/*"}); return true;
@@ -2226,12 +2237,20 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 if (searchQuery != null && !searchQuery.isEmpty()) {
                     String fn = item.filename == null ? "" : item.filename.toLowerCase(Locale.US);
                     String u = item.url == null ? "" : item.url.toLowerCase(Locale.US);
-                    if (!fn.contains(searchQuery) && !u.contains(searchQuery)) continue;
+                    String note = comments.containsKey(item.url) ? comments.get(item.url).toLowerCase(Locale.US) : "";
+                    if (!fn.contains(searchQuery) && !u.contains(searchQuery) && !note.contains(searchQuery)) continue;
                 }
                 list.add(item);
             }
 
-            if (sortMode == 1) {
+            if (sortMode == 0 && !positions.isEmpty()) {
+                // Default order, with the moves made by Move up / down.
+                Map<String, Integer> base = new HashMap<>();
+                for (int i = 0; i < list.size(); i++) base.put(list.get(i).url, i);
+                Collections.sort(list, (a, b) -> Integer.compare(
+                        positions.containsKey(a.url) ? positions.get(a.url) : base.get(a.url),
+                        positions.containsKey(b.url) ? positions.get(b.url) : base.get(b.url)));
+            } else if (sortMode == 1) {
                 Collections.sort(list, Comparator.comparing(a -> a.filename == null ? "" : a.filename.toLowerCase(Locale.US)));
             } else if (sortMode == 2) {
                 Collections.sort(list, (a, b) -> Long.compare(b.totalBytes, a.totalBytes));
@@ -2567,7 +2586,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         popup.getMenu().add(0, 4, 1, "Restart download");
         popup.getMenu().add(0, 5, 2, "Segment & connection details");
         popup.getMenu().add(0, 6, 3, "Copy URL");
-        popup.getMenu().add(0, 7, 4, "Delete from list");
+        popup.getMenu().add(0, 8, 4, comments.containsKey(item.url) ? "Edit comment…" : "Comment…");
+        popup.getMenu().add(0, 9, 5, "Move up");
+        popup.getMenu().add(0, 10, 6, "Move down");
+        if (item.status == 3 && !item.isTorrent) popup.getMenu().add(0, 11, 7, "Check for a newer version");
+        popup.getMenu().add(0, 7, 8, "Delete from list");
         popup.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
                 case 1: onPause(item); return true;
@@ -2577,10 +2600,90 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 5: viewItemSegments(item); return true;
                 case 6: copyItemUrl(item); return true;
                 case 7: onCancel(item); return true;
+                case 8: askComment(item); return true;
+                case 9: moveItem(item, -1); return true;
+                case 10: moveItem(item, 1); return true;
+                case 11: checkNewer(item); return true;
                 default: return false;
             }
         });
         popup.show();
+    }
+
+    private void askComment(DownloadItem item) {
+        EditText input = new EditText(this);
+        input.setHint("A note for this download (search finds it)");
+        if (comments.containsKey(item.url)) input.setText(comments.get(item.url));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Comment")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    store.setComment(item.url, text);
+                    if (text.isEmpty()) comments.remove(item.url); else comments.put(item.url, text);
+                    refreshDownloads();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Moves a download one place up (-1) or down (+1) in the default order and saves it. */
+    private void moveItem(DownloadItem item, int step) {
+        List<DownloadItem> shown = new ArrayList<>(adapter.getItems());
+        int i = -1;
+        for (int k = 0; k < shown.size(); k++) if (shown.get(k).url.equals(item.url)) i = k;
+        int j = i + step;
+        if (i < 0 || j < 0 || j >= shown.size()) return;
+        Collections.swap(shown, i, j);
+        Map<String, Integer> next = new HashMap<>();
+        for (int k = 0; k < shown.size(); k++) next.put(shown.get(k).url, k);
+        positions = next;
+        store.setPositions(next);
+        sortMode = 0;
+        refreshDownloads();
+    }
+
+    /** Compares a finished file with what the server has now (size and date). */
+    private void checkNewer(DownloadItem item) {
+        Toast.makeText(this, "Asking the server…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String msg;
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(item.url).openConnection();
+                c.setRequestMethod("HEAD");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(15000);
+                int code = c.getResponseCode();
+                File f = new File(item.destination);
+                long remoteSize = c.getContentLengthLong();
+                long remoteDate = c.getLastModified();
+                if (code >= 400) msg = "The server answered " + code + "; the link may have expired";
+                else if ((remoteSize > 0 && f.isFile() && remoteSize != f.length())
+                        || (remoteDate > 0 && f.isFile() && remoteDate > f.lastModified() + 60_000)) {
+                    msg = "The server has a different version. Restart the download to get it.";
+                } else msg = "The file is the same as on the server";
+            } catch (Exception e) {
+                msg = "Couldn't check: " + e.getMessage();
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            final String text = msg;
+            runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+        }, "check-newer").start();
+    }
+
+    /** Takes finished downloads whose files were deleted or moved away off the list. */
+    private void removeMissingFiles() {
+        int n = 0;
+        for (DownloadItem item : new ArrayList<>(adapter.getItems())) {
+            if (item.status == 3 && !item.isTorrent && !new File(item.destination).exists()
+                    && FileTools.movedUri(this, item.destination) == null) {
+                onCancel(item);
+                n++;
+            }
+        }
+        Toast.makeText(this, "Removed " + n + " finished download(s) whose files are gone", Toast.LENGTH_LONG).show();
     }
 
     @Override

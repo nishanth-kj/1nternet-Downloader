@@ -42,6 +42,7 @@ public final class AppSettings {
     public static final String RSS_FEEDS = "rss_feeds";
     public static final String FLOATING = "floating";
     public static final String MAX_ACTIVE = "max_active";
+    public static final String MIN_BATTERY = "min_battery";
     public static final String AUTO_RETRY = "auto_retry";
     public static final String STORAGE_SD = "storage_sd";
     public static final String KEEP_AWAKE = "keep_awake";
@@ -216,6 +217,11 @@ public final class AppSettings {
     /** Downloads running at once; more wait their turn (0 = no limit). */
     public int maxActive() {
         return Math.max(0, prefs.getInt(MAX_ACTIVE, 3));
+    }
+
+    /** Don't start downloads on battery below this percentage (0 = no limit). */
+    public int minBattery() {
+        return Math.max(0, Math.min(100, prefs.getInt(MIN_BATTERY, 0)));
     }
 
     public boolean autoRetry() {
