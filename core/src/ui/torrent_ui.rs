@@ -1,6 +1,7 @@
 //! Torrent screens: the details window, "Create torrent" and the Options › Torrent page.
 
 use crate::config::{TorrentEncryption, TorrentSettings};
+use crate::ui::i18n::tr;
 use crate::services::{TorrentDetails, TrackerState};
 use crate::ui::app::{IcedApp, Message};
 use crate::ui::format;
@@ -363,7 +364,7 @@ impl IcedApp {
             field("Maximum connections", inp(&t.max_conn, TorrentOpt::MaxConn, 90.0), "all torrents"),
             field("Peers per torrent", inp(&t.max_peers, TorrentOpt::MaxPeers, 90.0), "new torrents"),
             row![
-                text("Encryption").size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+                text(tr("Encryption")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
                 pick_list(&TorrentEncryption::ALL[..], Some(t.s.encryption), |e| Message::OptTorrent(TorrentOpt::Encryption(e)))
                     .text_size(12),
             ]
@@ -395,7 +396,7 @@ impl IcedApp {
             field("Active torrents in total", inp(&t.active_limit, TorrentOpt::ActiveLimit, 70.0), "extra torrents wait their turn"),
             heading("Proxy for torrents"),
             row![
-                text("Proxy").size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+                text(tr("Proxy")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
                 pick_list(
                     &[crate::constants::ProxyMode::None, crate::constants::ProxyMode::Socks5, crate::constants::ProxyMode::Http][..],
                     Some(if t.s.proxy_mode == crate::constants::ProxyMode::System { crate::constants::ProxyMode::None } else { t.s.proxy_mode }),
@@ -409,7 +410,7 @@ impl IcedApp {
             field("Port", inp(&t.proxy_port, TorrentOpt::ProxyPort, 80.0), ""),
             field("User name", inp(&t.s.proxy_user, TorrentOpt::ProxyUser, 160.0), "optional"),
             row![
-                text("Password").size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+                text(tr("Password")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
                 text_input("unchanged", &t.proxy_password)
                     .secure(true)
                     .on_input(|v| Message::OptTorrent(TorrentOpt::ProxyPassword(v)))
@@ -417,7 +418,7 @@ impl IcedApp {
                     .size(12)
                     .width(Length::Fixed(160.0))
                     .style(input_style(p)),
-                text("stored in the system keychain").size(10.5).color(p.muted),
+                text(tr("stored in the system keychain")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -429,7 +430,7 @@ impl IcedApp {
             heading("Trackers"),
             check("Announce to all trackers and tiers", t.s.announce_to_all_trackers, TorrentOpt::AnnounceAll),
             check("Check HTTPS tracker certificates", t.s.validate_https_trackers, TorrentOpt::ValidateHttps),
-            text("Add these trackers to every new torrent (one per line)").size(11).color(p.muted),
+            text(tr("Add these trackers to every new torrent (one per line)")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
             text_editor(&t.trackers)
                 .on_action(|a| Message::OptTorrent(TorrentOpt::Trackers(a)))
                 .height(Length::Fixed(70.0))
@@ -472,7 +473,7 @@ impl IcedApp {
 
         let details = self.torrent_view.as_ref().filter(|(vid, _)| *vid == id).map(|(_, d)| d);
         let page: Element<'_, Message> = match (details, self.torrent_tab) {
-            (None, _) => text("Waiting for libtorrent… (a magnet link shows details once its metadata arrives)")
+            (None, _) => text(tr("Waiting for libtorrent… (a magnet link shows details once its metadata arrives)")).shaping(crate::ui::i18n::shaping())
                 .size(12)
                 .color(p.muted)
                 .into(),
@@ -491,11 +492,11 @@ impl IcedApp {
         .spacing(6);
 
         let footer = row![
-            button(text("Force recheck").size(12)).padding([5, 12]).on_press(Message::TorrentRecheck(id)).style(secondary_button(p)),
-            button(text("Reannounce").size(12)).padding([5, 12]).on_press(Message::TorrentReannounce(id)).style(secondary_button(p)),
-            button(text("Open folder").size(12)).padding([5, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
+            button(text(tr("Force recheck")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentRecheck(id)).style(secondary_button(p)),
+            button(text(tr("Reannounce")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentReannounce(id)).style(secondary_button(p)),
+            button(text(tr("Open folder")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
             horizontal_space(),
-            button(text("Close").size(12)).padding([5, 18]).on_press(Message::CloseDialog).style(primary_button(p)),
+            button(text(tr("Close")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 18]).on_press(Message::CloseDialog).style(primary_button(p)),
         ]
         .spacing(8);
         self.dialog_frame_icon("", format!("Torrent — {}", name), 780.0, body.into(), footer.into())
@@ -534,29 +535,29 @@ impl IcedApp {
             self.kv("Seeding for", duration(d.extra.seeding_seconds)),
             self.kv("Info hash", d.extra.info_hash.clone()),
             self.kv("Save path", d.extra.save_path.clone()),
-            checkbox("Download pieces in order (sequential)", d.sequential)
+            checkbox(tr("Download pieces in order (sequential)"), d.sequential).text_shaping(crate::ui::i18n::shaping())
                 .on_toggle(move |b| Message::TorrentSequential(id, b))
                 .size(14)
                 .text_size(11.5),
-            checkbox("Download first and last pieces first (preview)", d.first_last_pieces)
+            checkbox(tr("Download first and last pieces first (preview)"), d.first_last_pieces).text_shaping(crate::ui::i18n::shaping())
                 .on_toggle(move |b| Message::TorrentFirstLast(id, b))
                 .size(14)
                 .text_size(11.5),
-            checkbox("Super seeding (when sharing a new torrent)", d.super_seeding)
+            checkbox(tr("Super seeding (when sharing a new torrent)"), d.super_seeding).text_shaping(crate::ui::i18n::shaping())
                 .on_toggle(move |b| Message::TorrentSuperSeeding(id, b))
                 .size(14)
                 .text_size(11.5),
             horizontal_rule(1),
             row![
-                text("Limits (KB/s, 0 = none)").size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
-                text("down").size(11.5),
+                text(tr("Limits (KB/s, 0 = none)")).shaping(crate::ui::i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
+                text(tr("down")).shaping(crate::ui::i18n::shaping()).size(11.5),
                 text_input("0", &self.torrent_dl_limit)
                     .on_input(Message::TorrentLimitDl)
                     .padding([3, 6])
                     .size(12)
                     .width(Length::Fixed(70.0))
                     .style(input_style(self.palette)),
-                text("up").size(11.5),
+                text(tr("up")).shaping(crate::ui::i18n::shaping()).size(11.5),
                 text_input("0", &self.torrent_ul_limit)
                     .on_input(Message::TorrentLimitUl)
                     .on_submit(Message::TorrentApplyLimits(id))
@@ -564,24 +565,24 @@ impl IcedApp {
                     .size(12)
                     .width(Length::Fixed(70.0))
                     .style(input_style(self.palette)),
-                button(text("Apply").size(11)).padding([3, 10]).on_press(Message::TorrentApplyLimits(id)).style(secondary_button(self.palette)),
+                button(text(tr("Apply")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentApplyLimits(id)).style(secondary_button(self.palette)),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
             row![
-                text("Move files to").size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
+                text(tr("Move files to")).shaping(crate::ui::i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
                 text_input(&d.extra.save_path, &self.torrent_move_to)
                     .on_input(Message::TorrentMoveTo)
                     .on_submit(Message::TorrentMove(id))
                     .padding([3, 6])
                     .size(12)
                     .style(input_style(self.palette)),
-                button(text("Move").size(11)).padding([3, 10]).on_press(Message::TorrentMove(id)).style(secondary_button(self.palette)),
+                button(text(tr("Move")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentMove(id)).style(secondary_button(self.palette)),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
             row![
-                button(text("Force start").size(11)).padding([3, 10]).on_press(Message::TorrentForceStart(id)).style(secondary_button(self.palette)),
+                button(text(tr("Force start")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentForceStart(id)).style(secondary_button(self.palette)),
                 text(if d.queued { "In the torrent queue" } else { "Not queued" }).size(11).color(self.palette.muted),
             ]
             .spacing(8)
@@ -594,11 +595,11 @@ impl IcedApp {
     pub(super) fn torrent_files<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         if d.files.is_empty() {
-            return text("No file list yet.").size(12).color(p.muted).into();
+            return text(tr("No file list yet.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.muted).into();
         }
         let mut col = column![row![
-            button(text("Download all").size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(true)).style(secondary_button(p)),
-            button(text("Skip all").size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(false)).style(secondary_button(p)),
+            button(text(tr("Download all")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(true)).style(secondary_button(p)),
+            button(text(tr("Skip all")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(false)).style(secondary_button(p)),
             horizontal_space(),
             text(format!("{} files", d.files.len())).size(11).color(p.muted),
         ]
@@ -644,7 +645,7 @@ impl IcedApp {
                 .padding([4, 8])
                 .size(12)
                 .style(input_style(p)),
-            button(text("Add").size(12)).padding([4, 12]).on_press(Message::TrackerAdd).style(secondary_button(p)),
+            button(text(tr("Add")).shaping(crate::ui::i18n::shaping()).size(12)).padding([4, 12]).on_press(Message::TrackerAdd).style(secondary_button(p)),
         ]
         .spacing(6)]
         .spacing(4);
@@ -661,7 +662,7 @@ impl IcedApp {
             .spacing(6),
         );
         if d.trackers.is_empty() {
-            col = col.push(text("No trackers. DHT and PeX can still find peers.").size(11.5).color(p.muted));
+            col = col.push(text(tr("No trackers. DHT and PeX can still find peers.")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted));
         }
         for t in &d.trackers {
             let (status, color) = match t.state {
@@ -695,7 +696,7 @@ impl IcedApp {
                 .padding([3, 6])
                 .size(12)
                 .style(input_style(p)),
-            button(text("Connect").size(11)).padding([3, 10]).on_press(Message::TorrentConnectPeer).style(secondary_button(p)),
+            button(text(tr("Connect")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentConnectPeer).style(secondary_button(p)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -708,7 +709,7 @@ impl IcedApp {
         }
         let add = column![add, banned_row].spacing(6);
         if d.peers.is_empty() {
-            return column![add, text("Not connected to any peers yet.").size(12).color(p.muted)].spacing(8).into();
+            return column![add, text(tr("Not connected to any peers yet.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.muted)].spacing(8).into();
         }
         let h = |s: &'static str, w: Length| text(s).size(11).color(p.muted).width(w);
         let mut col = column![add, row![
@@ -736,7 +737,7 @@ impl IcedApp {
                     text(format::rate(pe.down_speed)).size(11.5).width(Length::Fixed(80.0)),
                     text(format::rate(pe.up_speed)).size(11.5).width(Length::Fixed(80.0)),
                     text(format::bytes(pe.downloaded)).size(11.5).width(Length::Fixed(80.0)),
-                    button(text("Ban").size(10.5))
+                    button(text(tr("Ban")).shaping(crate::ui::i18n::shaping()).size(10.5))
                         .padding([1, 8])
                         .width(Length::Fixed(44.0))
                         .on_press(Message::BanPeer(pe.address.clone()))
@@ -760,7 +761,7 @@ impl IcedApp {
             ))
             .size(12),
             self.piece_bar(d, 28.0),
-            text("Each block shows a group of pieces; darker means more of that group is downloaded.").size(11).color(p.muted),
+            text(tr("Each block shows a group of pieces; darker means more of that group is downloaded.")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
         ]
         .spacing(8)
         .into()
@@ -816,7 +817,7 @@ impl IcedApp {
                 .align_y(Alignment::Center),
             row![
                 label("Trackers"),
-                text("One per line. Each line becomes its own tier.").size(11).color(p.muted),
+                text(tr("One per line. Each line becomes its own tier.")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
             ]
             .spacing(8),
             text_editor(&c.trackers)
@@ -836,15 +837,15 @@ impl IcedApp {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            checkbox("Private torrent (no DHT or peer exchange)", c.private)
+            checkbox(tr("Private torrent (no DHT or peer exchange)"), c.private).text_shaping(crate::ui::i18n::shaping())
                 .on_toggle(Message::CtPrivate)
                 .size(14)
                 .text_size(11.5),
-            checkbox("Start seeding it right away", c.seed).on_toggle(Message::CtSeed).size(14).text_size(11.5),
+            checkbox(tr("Start seeding it right away"), c.seed).text_shaping(crate::ui::i18n::shaping()).on_toggle(Message::CtSeed).size(14).text_size(11.5),
         ]
         .spacing(8);
         if c.busy {
-            body = body.push(text("Hashing files… this can take a while for large folders.").size(12).color(p.text));
+            body = body.push(text(tr("Hashing files… this can take a while for large folders.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.text));
         }
         if let Some(e) = &c.error {
             body = body.push(text(e.clone()).size(12).color(p.danger));
@@ -855,7 +856,7 @@ impl IcedApp {
         let ready = !c.busy && !c.source.trim().is_empty() && !c.output.trim().is_empty();
         let footer = row![
             horizontal_space(),
-            button(text("Close").size(12)).padding([5, 16]).on_press(Message::CloseDialog).style(secondary_button(p)),
+            button(text(tr("Close")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 16]).on_press(Message::CloseDialog).style(secondary_button(p)),
             button(text(if c.busy { "Creating…" } else { "Create" }).size(12))
                 .padding([5, 18])
                 .on_press_maybe(ready.then_some(Message::CtSubmit))
