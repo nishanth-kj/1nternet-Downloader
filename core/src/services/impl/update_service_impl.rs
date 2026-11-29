@@ -1,8 +1,17 @@
 use crate::exception::{IdmException, NetworkException, Result};
-use crate::services::{NetworkServiceImpl, ReleaseInfo, UpdateServiceTrait};
+use crate::services::{NetworkServiceImpl, UpdateServiceTrait};
 
 /// The project's latest published (non-draft, non-prerelease) release.
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/nishanth-kj/1nternet-Downloader/releases/latest";
+
+/// A published release that is newer than the running app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseInfo {
+    /// e.g. "0.2.0"
+    pub version: String,
+    /// Release page to open in the browser.
+    pub url: String,
+}
 
 pub struct UpdateServiceImpl;
 
