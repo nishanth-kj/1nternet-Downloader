@@ -19,7 +19,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="HTTP/HTTPS, magnet, or several links (one per line)"
+        android:text="HTTP/HTTPS, magnet, or several links (one per line). Batch: file[1-20].zip"
         android:textColor="@color/classic_muted"
         android:textSize="12sp" />
 
@@ -36,7 +36,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="top"
-            android:hint="URL, magnet, or several links"
+            android:hint="URL, magnet, several links, or file[1-20].zip"
             android:inputType="textMultiLine|textUri"
             android:minLines="2"
             android:textColor="@color/classic_text" />

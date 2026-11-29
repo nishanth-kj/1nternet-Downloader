@@ -105,6 +105,17 @@
                     app:tint="@color/classic_white" />
 
                 <ImageButton
+                    android:id="@+id/btnToolbarSettings"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Settings"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_settings"
+                    app:tint="@color/classic_white" />
+
+                <ImageButton
                     android:id="@+id/btnToolbarMore"
                     android:layout_width="40dp"
                     android:layout_height="42dp"
@@ -165,21 +176,41 @@
                     app:tint="@color/classic_white" />
             </LinearLayout>
 
-            <!-- 1DM Gold-Underlined Tab Strip -->
-            <com.google.android.material.tabs.TabLayout
-                android:id="@+id/tabLayout"
+            <!-- Tabs sit below ColorOS shade-steal; gear here is tappable. -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="42dp"
                 android:background="@color/classic_blue"
-                app:tabGravity="fill"
-                app:tabIndicatorColor="@color/idm_tab_indicator"
-                app:tabIndicatorFullWidth="false"
-                app:tabIndicatorHeight="2.5dp"
-                app:tabMode="fixed"
-                app:tabRippleColor="#33FFFFFF"
-                app:tabSelectedTextColor="@color/classic_white"
-                app:tabTextAppearance="@style/IdmTabTextAppearance"
-                app:tabTextColor="@color/idm_tab_unselected" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.tabs.TabLayout
+                    android:id="@+id/tabLayout"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@color/classic_blue"
+                    app:tabGravity="fill"
+                    app:tabIndicatorColor="@color/idm_tab_indicator"
+                    app:tabIndicatorFullWidth="false"
+                    app:tabIndicatorHeight="2.5dp"
+                    app:tabMode="fixed"
+                    app:tabRippleColor="#33FFFFFF"
+                    app:tabSelectedTextColor="@color/classic_white"
+                    app:tabTextAppearance="@style/IdmTabTextAppearance"
+                    app:tabTextColor="@color/idm_tab_unselected" />
+
+                <ImageButton
+                    android:id="@+id/btnTabSettings"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Settings"
+                    android:padding="9dp"
+                    android:scaleType="centerInside"
+                    app:srcCompat="@drawable/ic_settings"
+                    app:tint="@color/classic_white" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Active Category Filter Banner (when a file type category is picked from left drawer) -->
@@ -226,6 +257,15 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
+
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/downloadsSwipe"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvDownloads"
@@ -278,33 +318,44 @@
                     android:textSize="13sp" />
 
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="20dp"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnEmptyAdd"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:text="+ Add Link"
+                        android:layout_width="220dp"
+                        android:layout_height="44dp"
+                        android:text="Add Link"
                         android:textAllCaps="false"
+                        android:textColor="@color/classic_white"
                         app:backgroundTint="@color/idm_accent"
-                        app:cornerRadius="8dp" />
+                        app:cornerRadius="8dp"
+                        app:icon="@drawable/ic_add"
+                        app:iconGravity="textStart"
+                        app:iconPadding="8dp"
+                        app:iconTint="@color/classic_white" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnEmptyBrowser"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="10dp"
+                        android:layout_width="220dp"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
                         android:text="Open Browser"
                         android:textAllCaps="false"
-                        android:textColor="@color/idm_accent"
+                        android:textColor="@color/classic_white"
+                        app:backgroundTint="@color/idm_teal"
                         app:cornerRadius="8dp"
-                        app:strokeColor="@color/idm_accent" />
+                        app:icon="@drawable/ic_browser"
+                        app:iconGravity="textStart"
+                        app:iconPadding="8dp"
+                        app:iconTint="@color/classic_white" />
                 </LinearLayout>
             </LinearLayout>
+                </FrameLayout>
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
             <LinearLayout
                 android:id="@+id/browserPane"
@@ -352,7 +403,7 @@
                         android:layout_width="0dp"
                         android:layout_height="34dp"
                         android:layout_marginStart="2dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_browser_url"
                         android:hint="Search or enter address"
@@ -373,6 +424,37 @@
                         android:text="Go"
                         android:visibility="gone" />
 
+                    <!-- 1DM download_layout: toolbar download icon opens Link Grabber -->
+                    <FrameLayout
+                        android:id="@+id/btnBrowserGrabber"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackgroundBorderless">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="Grabber"
+                            app:srcCompat="@drawable/ic_download"
+                            app:tint="@color/classic_white" />
+
+                        <TextView
+                            android:id="@+id/tvBrowserGrabberCount"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_gravity="end|top"
+                            android:background="@drawable/bg_grabber_count"
+                            android:gravity="center"
+                            android:text="0"
+                            android:textColor="@color/classic_white"
+                            android:textSize="9sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </FrameLayout>
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnBrowserTabs"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
@@ -390,6 +472,17 @@
                         app:cornerRadius="4dp"
                         app:strokeColor="#80FFFFFF"
                         app:strokeWidth="1.5dp" />
+
+                    <ImageButton
+                        android:id="@+id/btnBrowserSettings"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Settings"
+                        android:padding="8dp"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_settings"
+                        app:tint="@color/classic_white" />
 
                     <ImageButton
                         android:id="@+id/btnBrowserMenu"
@@ -413,11 +506,17 @@
                     android:progressTint="@color/idm_tab_indicator"
                     android:visibility="gone" />
 
-                <WebView
-                    android:id="@+id/webView"
+                <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                    android:id="@+id/browserSwipe"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1" />
+                    android:layout_weight="1">
+
+                    <WebView
+                        android:id="@+id/webView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+                </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -452,32 +551,16 @@
                         app:tint="@color/classic_text" />
 
                     <ImageButton
-                        android:id="@+id/btnBrowserGrab"
+                        android:id="@+id/btnBrowserMedia"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:background="?attr/selectableItemBackground"
-                        android:contentDescription="Grab links"
+                        android:contentDescription="Media"
                         android:padding="10dp"
                         android:scaleType="centerInside"
-                        app:srcCompat="@drawable/ic_link"
-                        app:tint="@color/idm_accent" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnBrowserMedia"
-                        style="@style/Widget.MaterialComponents.Button.TextButton"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:enabled="false"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:minWidth="0dp"
-                        android:padding="0dp"
-                        android:text="Media"
-                        android:textAllCaps="false"
-                        android:textColor="@color/idm_accent"
-                        android:textSize="11.5sp" />
+                        app:srcCompat="@drawable/ic_video"
+                        app:tint="@color/classic_text" />
 
                     <ImageButton
                         android:id="@+id/btnBrowserDownloads"
@@ -485,12 +568,129 @@
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:background="?attr/selectableItemBackground"
-                        android:contentDescription="Back to Downloads"
+                        android:contentDescription="Grabber"
                         android:padding="10dp"
                         android:scaleType="centerInside"
                         app:srcCompat="@drawable/ic_download"
                         app:tint="@color/idm_accent" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Desktop Search tab: torrent search (torrents-csv, Archive, optional Jackett) -->
+            <LinearLayout
+                android:id="@+id/searchPane"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/classic_chrome"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:background="@color/classic_blue"
+                    android:elevation="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="8dp">
+
+                    <ImageButton
+                        android:id="@+id/btnSearchBack"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Back"
+                        android:padding="12dp"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_back"
+                        app:tint="@color/classic_white" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="Torrent search"
+                        android:textColor="@color/classic_white"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:background="@color/classic_row"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="8dp">
+
+                    <EditText
+                        android:id="@+id/etTorrentQuery"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_box"
+                        android:hint="Search torrents…"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:singleLine="true"
+                        android:textColor="@color/classic_text"
+                        android:textColorHint="@color/classic_muted"
+                        android:textSize="15sp" />
+
+                    <ImageButton
+                        android:id="@+id/btnTorrentGo"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Search"
+                        android:padding="10dp"
+                        android:scaleType="centerInside"
+                        app:srcCompat="@drawable/ic_search"
+                        app:tint="@color/idm_accent" />
+                </LinearLayout>
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/classic_row"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/searchCategories"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp" />
+                </HorizontalScrollView>
+
+                <TextView
+                    android:id="@+id/tvSearchStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="6dp"
+                    android:text="Type a name, pick a type, then search. Pirate Bay, Knaben, Archive, torrents-csv, YTS, Nyaa, Solid Torrents."
+                    android:textColor="@color/classic_muted"
+                    android:textSize="12.5sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvSearchResults"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingBottom="16dp" />
             </LinearLayout>
 
             <!-- Dim Scrim when Speed-Dial FAB is expanded -->
@@ -924,6 +1124,11 @@
                 <LinearLayout android:id="@+id/navBrowser" android:layout_width="match_parent" android:layout_height="44dp" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="16dp">
                     <ImageView android:layout_width="20dp" android:layout_height="20dp" android:contentDescription="Browser" app:srcCompat="@drawable/ic_browser" app:tint="@color/idm_accent" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp" android:text="Built-in Browser" android:textColor="@color/classic_text" android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/navTorrentSearch" android:layout_width="match_parent" android:layout_height="44dp" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="16dp">
+                    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:contentDescription="Torrent search" app:srcCompat="@drawable/ic_torrent" app:tint="@color/idm_accent" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="18dp" android:text="Torrent search" android:textColor="@color/classic_text" android:textSize="14sp" />
                 </LinearLayout>
 
                 <LinearLayout android:id="@+id/navOpenFolder" android:layout_width="match_parent" android:layout_height="44dp" android:background="?attr/selectableItemBackground" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="16dp">

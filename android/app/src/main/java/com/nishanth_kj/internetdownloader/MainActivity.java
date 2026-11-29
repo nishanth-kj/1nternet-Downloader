@@ -1,13 +1,17 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.Manifest;
+import android.app.Dialog;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
@@ -16,11 +20,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -31,7 +40,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -41,11 +53,15 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.slider.Slider;
@@ -122,11 +138,21 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     private WebView webView;
     private EditText etBrowserUrl;
     private ProgressBar browserProgress;
+    private SwipeRefreshLayout browserSwipe;
+    private TextView tvBrowserGrabberCount;
     private ValueCallback<Uri[]> fileChooserCallback;
     private int selectedFilter = 0;
     private int sortMode = 0; // 0=default, 1=name, 2=size, 3=progress
     private String searchQuery = "";
     private boolean browserVisible = false;
+    private boolean searchVisible = false;
+    private SwipeRefreshLayout downloadsSwipe;
+    private LinearLayout searchPane;
+    private EditText etTorrentQuery;
+    private TextView tvSearchStatus;
+    private RecyclerView rvSearchResults;
+    private SearchAdapter searchAdapter;
+    private String searchCategory = "All";
     private View[] navCategoryRows;
     private TextView[] navCategoryCounts;
     private DownloadStore store;
@@ -139,6 +165,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::readBackup);
     private final ActivityResultLauncher<String[]> linksPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::importLinksFile);
+    private final ActivityResultLauncher<String> notifyPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {});
+
     private final ActivityResultLauncher<String[]> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (fileChooserCallback == null) return;
@@ -180,14 +209,54 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         webView = findViewById(R.id.webView);
         etBrowserUrl = findViewById(R.id.etBrowserUrl);
         browserProgress = findViewById(R.id.browserProgress);
+        browserSwipe = findViewById(R.id.browserSwipe);
+        tvBrowserGrabberCount = findViewById(R.id.tvBrowserGrabberCount);
 
         adapter = new DownloadAdapter(this);
         rvDownloads.setLayoutManager(new LinearLayoutManager(this));
         rvDownloads.setAdapter(adapter);
 
+        downloadsSwipe = findViewById(R.id.downloadsSwipe);
+        if (downloadsSwipe != null) {
+            downloadsSwipe.setColorSchemeColors(ContextCompat.getColor(this, R.color.idm_accent));
+            downloadsSwipe.setOnRefreshListener(() -> {
+                refreshDownloads();
+                downloadsSwipe.setRefreshing(false);
+            });
+        }
+        searchPane = findViewById(R.id.searchPane);
+        etTorrentQuery = findViewById(R.id.etTorrentQuery);
+        tvSearchStatus = findViewById(R.id.tvSearchStatus);
+        rvSearchResults = findViewById(R.id.rvSearchResults);
+        searchAdapter = new SearchAdapter();
+        if (rvSearchResults != null) {
+            rvSearchResults.setLayoutManager(new LinearLayoutManager(this));
+            rvSearchResults.setAdapter(searchAdapter);
+        }
+        View btnSearchBack = findViewById(R.id.btnSearchBack);
+        if (btnSearchBack != null) btnSearchBack.setOnClickListener(v -> showDownloadsTab());
+        View btnTorrentGo = findViewById(R.id.btnTorrentGo);
+        if (btnTorrentGo != null) btnTorrentGo.setOnClickListener(v -> runTorrentSearch());
+        if (etTorrentQuery != null) {
+            etTorrentQuery.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                    runTorrentSearch();
+                    return true;
+                }
+                return false;
+            });
+        }
+        setupSearchCategories();
+
         store = new DownloadStore(this);
         DownloadService.ensureRunning(this);
         TorrentEngine.get().start();
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
 
         // Top toolbar actions + left drawer toggle
         findViewById(R.id.btnOpenMenu).setOnClickListener(v -> {
@@ -217,6 +286,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             if (browserVisible) showDownloadsTab();
             else showBrowserTab();
         });
+        findViewById(R.id.btnToolbarSettings).setOnClickListener(v -> openSettings());
+        View tabSettings = findViewById(R.id.btnTabSettings);
+        if (tabSettings != null) tabSettings.setOnClickListener(v -> openSettings());
         findViewById(R.id.btnToolbarMore).setOnClickListener(this::showToolbarMoreMenu);
         findViewById(R.id.btnClearFilter).setOnClickListener(v -> selectCategoryFilter(0));
         findViewById(R.id.btnEmptyAdd).setOnClickListener(v -> showAddDownloadDialog());
@@ -238,7 +310,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             @Override public void onTabUnselected(TabLayout.Tab tab) {}
             @Override
             public void onTabReselected(TabLayout.Tab tab) {
-                if (browserVisible) showDownloadsTab();
+                if (browserVisible || searchVisible) showDownloadsTab();
             }
         });
 
@@ -265,7 +337,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         // Left navigation drawer header + category filters
         findViewById(R.id.btnDrawerSettings).setOnClickListener(v -> {
             closeMenu();
-            startActivity(new Intent(this, SettingsActivity.class));
+            openSettings();
         });
         findViewById(R.id.btnDrawerResetFilter).setOnClickListener(v -> {
             closeMenu();
@@ -307,6 +379,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         updateDrawerCategoryHighlights();
 
         findViewById(R.id.navBrowser).setOnClickListener(v -> { closeMenu(); showBrowserTab(); });
+        findViewById(R.id.navTorrentSearch).setOnClickListener(v -> { closeMenu(); showSearchTab(); });
         findViewById(R.id.navOpenFolder).setOnClickListener(v -> { closeMenu(); openDownloadsFolder(); });
         findViewById(R.id.navPauseAll).setOnClickListener(v -> {
             closeMenu();
@@ -333,7 +406,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
         findViewById(R.id.navSettings).setOnClickListener(v -> {
             closeMenu();
-            startActivity(new Intent(this, SettingsActivity.class));
+            openSettings();
         });
         findViewById(R.id.navBottomAdd).setOnClickListener(v -> {
             closeMenu();
@@ -348,13 +421,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         });
         findViewById(R.id.btnBrowserGo).setOnClickListener(v -> goBrowser());
         findViewById(R.id.btnBrowserHome).setOnClickListener(v -> webView.loadUrl(new AppSettings(this).browserHome()));
-        findViewById(R.id.btnBrowserRefresh).setOnClickListener(v -> {
-            if (webView.getProgress() < 100) webView.stopLoading();
-            else webView.reload();
-        });
-        findViewById(R.id.btnBrowserGrab).setOnClickListener(v -> grabLinksOnPage());
+        findViewById(R.id.btnBrowserRefresh).setOnClickListener(v -> reloadBrowser());
         findViewById(R.id.btnBrowserMenu).setOnClickListener(this::showBrowserMenu);
-        findViewById(R.id.btnBrowserDownloads).setOnClickListener(v -> showDownloadsTab());
+        findViewById(R.id.btnBrowserSettings).setOnClickListener(v -> openSettings());
+        findViewById(R.id.btnBrowserGrabber).setOnClickListener(v -> grabLinksOnPage());
+        findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
+        findViewById(R.id.btnBrowserDownloads).setOnClickListener(v -> grabLinksOnPage());
+        if (browserSwipe != null) {
+            browserSwipe.setColorSchemeColors(getColor(R.color.classic_blue));
+            browserSwipe.setOnChildScrollUpCallback((parent, child) ->
+                    webView != null && webView.canScrollVertically(-1));
+            browserSwipe.setOnRefreshListener(this::reloadBrowser);
+        }
         etBrowserUrl.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 goBrowser();
@@ -376,6 +454,8 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     drawerLayout.closeDrawer(GravityCompat.START);
                 } else if (fabExpanded) {
                     toggleFabMenu(false);
+                } else if (searchVisible) {
+                    showDownloadsTab();
                 } else if (browserVisible && webView.canGoBack()) {
                     webView.goBack();
                 } else if (browserVisible) {
@@ -398,7 +478,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void selectCategoryFilter(int filter) {
         selectedFilter = filter;
-        if (browserVisible) showDownloadsTab();
+        if (browserVisible || searchVisible) showDownloadsTab();
         if (filter >= 0 && filter <= 3 && tabLayout != null && tabLayout.getTabCount() > filter) {
             updatingTabProgrammatically = true;
             TabLayout.Tab target = tabLayout.getTabAt(filter);
@@ -516,22 +596,24 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void showToolbarMoreMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
-        popup.getMenu().add(0, 1, 0, "Add Torrent / Magnet");
-        popup.getMenu().add(0, 11, 1, "Link Grabber");
-        popup.getMenu().add(0, 12, 2, "Import from text file");
-        popup.getMenu().add(0, 10, 3, "Sort");
-        popup.getMenu().add(0, 2, 4, "Pause All");
-        popup.getMenu().add(0, 3, 5, "Resume All");
-        popup.getMenu().add(0, 4, 6, "Clear Finished");
-        popup.getMenu().add(0, 5, 7, "Export Links");
-        popup.getMenu().add(0, 6, 8, "Backup Data");
-        popup.getMenu().add(0, 7, 9, "Restore Backup");
-        popup.getMenu().add(0, 13, 10, "Statistics");
-        popup.getMenu().add(0, 8, 11, "Settings");
-        popup.getMenu().add(0, 9, 12, "About");
+        popup.getMenu().add(0, 8, 0, "Settings");
+        popup.getMenu().add(0, 14, 1, "Search torrents");
+        popup.getMenu().add(0, 1, 2, "Add Torrent / Magnet");
+        popup.getMenu().add(0, 11, 3, "Link Grabber");
+        popup.getMenu().add(0, 12, 4, "Import from text file");
+        popup.getMenu().add(0, 10, 5, "Sort");
+        popup.getMenu().add(0, 2, 6, "Pause All");
+        popup.getMenu().add(0, 3, 7, "Resume All");
+        popup.getMenu().add(0, 4, 8, "Clear Finished");
+        popup.getMenu().add(0, 5, 9, "Export Links");
+        popup.getMenu().add(0, 6, 10, "Backup Data");
+        popup.getMenu().add(0, 7, 11, "Restore Backup");
+        popup.getMenu().add(0, 13, 12, "Statistics");
+        popup.getMenu().add(0, 9, 13, "About");
         popup.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
                 case 1: showAddTorrentDialog(); return true;
+                case 14: showSearchTab(); return true;
                 case 11: showLinkGrabberDialog(""); return true;
                 case 12: linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"}); return true;
                 case 10: showSortMenu(anchor); return true;
@@ -542,7 +624,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 6: backupSaver.launch("1idm-backup.json"); return true;
                 case 7: backupPicker.launch(new String[]{"application/json", "text/plain", "*/*"}); return true;
                 case 13: showStatistics(); return true;
-                case 8: startActivity(new Intent(this, SettingsActivity.class)); return true;
+                case 8: openSettings(); return true;
                 case 9: showAbout(); return true;
                 default: return false;
             }
@@ -552,8 +634,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void showDownloadsTab() {
         browserVisible = false;
+        searchVisible = false;
         toggleFabMenu(false);
         browserPane.setVisibility(View.GONE);
+        if (searchPane != null) searchPane.setVisibility(View.GONE);
+        if (downloadsSwipe != null) downloadsSwipe.setVisibility(View.VISIBLE);
         rvDownloads.setVisibility(View.VISIBLE);
         if (appBarContainer != null) appBarContainer.setVisibility(View.VISIBLE);
         if (tabLayout != null) tabLayout.setVisibility(View.VISIBLE);
@@ -564,11 +649,33 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         refreshDownloads();
     }
 
-    private void showBrowserTab() {
-        browserVisible = true;
+    private void showSearchTab() {
+        searchVisible = true;
+        browserVisible = false;
         toggleFabMenu(false);
         if (searchBar != null) searchBar.setVisibility(View.GONE);
         if (appBarContainer != null) appBarContainer.setVisibility(View.GONE);
+        if (tabLayout != null) tabLayout.setVisibility(View.GONE);
+        if (filterBanner != null) filterBanner.setVisibility(View.GONE);
+        browserPane.setVisibility(View.GONE);
+        if (downloadsSwipe != null) downloadsSwipe.setVisibility(View.GONE);
+        rvDownloads.setVisibility(View.GONE);
+        layoutEmpty.setVisibility(View.GONE);
+        if (fabSpeedDialContainer != null) fabSpeedDialContainer.setVisibility(View.GONE);
+        if (fabSwitchBrowser != null) fabSwitchBrowser.setVisibility(View.GONE);
+        if (searchPane != null) searchPane.setVisibility(View.VISIBLE);
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
+        if (etTorrentQuery != null) etTorrentQuery.requestFocus();
+    }
+
+    private void showBrowserTab() {
+        browserVisible = true;
+        searchVisible = false;
+        toggleFabMenu(false);
+        if (searchBar != null) searchBar.setVisibility(View.GONE);
+        if (appBarContainer != null) appBarContainer.setVisibility(View.GONE);
+        if (searchPane != null) searchPane.setVisibility(View.GONE);
+        if (downloadsSwipe != null) downloadsSwipe.setVisibility(View.GONE);
         browserPane.setVisibility(View.VISIBLE);
         rvDownloads.setVisibility(View.GONE);
         layoutEmpty.setVisibility(View.GONE);
@@ -603,35 +710,23 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void updateMediaButton() {
-        Button b = findViewById(R.id.btnBrowserMedia);
+        ImageButton b = findViewById(R.id.btnBrowserMedia);
         if (b == null) return;
         int n;
         synchronized (pageMedia) {
             n = pageMedia.size();
         }
-        b.setEnabled(n > 0);
-        b.setText(n > 0 ? "Media (" + n + ")" : "Media");
-    }
-
-    /** Lists media the page loaded (files and HLS/DASH streams). */
-    private void showPageMedia() {
-        final List<String> urls = new ArrayList<>();
-        final List<String> labels = new ArrayList<>();
-        synchronized (pageMedia) {
-            for (Map.Entry<String, String> e : pageMedia.entrySet()) {
-                urls.add(e.getKey());
-                String name = URLUtil.guessFileName(e.getKey(), null, null);
-                labels.add(("stream".equals(e.getValue()) ? "[stream] " : "[" + e.getValue() + "] ") + name);
+        b.setEnabled(true);
+        b.setColorFilter(getColor(n > 0 ? R.color.idm_accent : R.color.classic_text));
+        b.setContentDescription(n > 0 ? "Media (" + n + ")" : "Media");
+        if (tvBrowserGrabberCount != null) {
+            if (n > 0) {
+                tvBrowserGrabberCount.setVisibility(View.VISIBLE);
+                tvBrowserGrabberCount.setText(n > 99 ? "99" : String.valueOf(n));
+            } else {
+                tvBrowserGrabberCount.setVisibility(View.GONE);
             }
         }
-        if (urls.isEmpty()) return;
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Media on this page")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    startDownloadFromUrl(urls.get(which));
-                })
-                .setNegativeButton("Close", null)
-                .show();
     }
 
     private void copyToClipboard(String text) {
@@ -640,95 +735,618 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
     }
 
+    private void openSettings() {
+        App.noteInternalNavigation();
+        try {
+            startActivity(new Intent(this, SettingsActivity.class));
+        } catch (Throwable t) {
+            Log.e("1IDM", "openSettings", t);
+            Toast.makeText(this, "Couldn't open Settings: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void showBrowserMenu(View anchor) {
+        AppSettings st = new AppSettings(this);
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenu().add(0, 1, 0, "New tab");
         popup.getMenu().add(0, 2, 1, "New private tab");
-        popup.getMenu().add(0, 3, 2, "Bookmark this page");
-        popup.getMenu().add(0, 4, 3, "Bookmarks");
-        popup.getMenu().add(0, 5, 4, "History");
-        popup.getMenu().add(0, 6, 5, "Grab all links");
-        popup.getMenu().add(0, 7, 6, "Download this page");
-        popup.getMenu().add(0, 8, 7, "Add to home screen");
-        popup.getMenu().add(0, 9, 8, new AppSettings(this).desktopSite() ? "Mobile site" : "Desktop site");
-        popup.getMenu().add(0, 10, 9, "Close tab");
+        popup.getMenu().add(0, 20, 2, "Return to 1IDM");
+        popup.getMenu().add(0, 3, 3, "Bookmark this page");
+        popup.getMenu().add(0, 4, 4, "Bookmarks");
+        popup.getMenu().add(0, 5, 5, "History");
+        popup.getMenu().add(0, 6, 6, "Grabber");
+        popup.getMenu().add(0, 21, 7, "Media");
+        popup.getMenu().add(0, 7, 8, "Download this page");
+        popup.getMenu().add(0, 22, 9, "Find in page");
+        popup.getMenu().add(0, 23, 10, "Copy URL");
+        popup.getMenu().add(0, 24, 11, "Share");
+        popup.getMenu().add(0, 8, 12, "Add to home screen");
+        popup.getMenu().add(0, 9, 13, st.desktopSite() ? "Mobile site" : "Request desktop site");
+        popup.getMenu().add(0, 25, 14, st.blockAds() ? "Allow ads" : "Block ads");
+        popup.getMenu().add(0, 26, 15, "View page source");
+        popup.getMenu().add(0, 27, 16, "Clear browsing data");
+        popup.getMenu().add(0, 12, 17, "Reload");
+        popup.getMenu().add(0, 13, 18, "Settings");
+        popup.getMenu().add(0, 28, 19, "About");
+        popup.getMenu().add(0, 10, 20, "Close tab");
+        popup.getMenu().add(0, 11, 21, "Exit browser");
         popup.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
                 case 1: newTab(false); return true;
                 case 2: newTab(true); return true;
+                case 20: showDownloadsTab(); return true;
                 case 3: addBookmark(); return true;
                 case 4: showBookmarks(); return true;
                 case 5: showHistory(); return true;
                 case 6: grabLinksOnPage(); return true;
+                case 21: showPageMedia(); return true;
                 case 7:
                     if (webView.getUrl() != null) startDownloadFromUrl(webView.getUrl());
                     return true;
+                case 22: toggleSearchBar(true); return true;
+                case 23:
+                    if (webView.getUrl() != null) copyToClipboard(webView.getUrl());
+                    return true;
+                case 24: shareCurrentPage(); return true;
                 case 8: addHomeShortcut(); return true;
                 case 9: {
-                    AppSettings st = new AppSettings(this);
                     st.raw().edit().putBoolean(AppSettings.DESKTOP_SITE, !st.desktopSite()).apply();
                     applyBrowserSettings();
                     return true;
                 }
+                case 25: {
+                    boolean next = !st.blockAds();
+                    st.raw().edit().putBoolean(AppSettings.BLOCK_ADS, next).apply();
+                    blockAdsCached = next;
+                    Toast.makeText(this, next ? "Ads blocked" : "Ads allowed", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                case 26: showPageSource(); return true;
+                case 27: clearBrowsingData(); return true;
+                case 12: reloadBrowser(); return true;
+                case 13: openSettings(); return true;
+                case 28: showAbout(); return true;
                 case 10: closeTab(webView); return true;
+                case 11: showDownloadsTab(); return true;
                 default: return false;
             }
         });
         popup.show();
     }
 
-    /** Collects http(s) and magnet links from the current page (desktop Link Grabber). */
+    private void reloadBrowser() {
+        if (webView == null) {
+            if (browserSwipe != null) browserSwipe.setRefreshing(false);
+            return;
+        }
+        if (webView.getProgress() < 100) webView.stopLoading();
+        else webView.reload();
+    }
+
+    private void shareCurrentPage() {
+        if (webView == null || webView.getUrl() == null) return;
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_SUBJECT, webView.getTitle());
+        share.putExtra(Intent.EXTRA_TEXT, webView.getUrl());
+        startActivity(Intent.createChooser(share, "Share"));
+    }
+
+    private void showPageSource() {
+        if (webView == null) return;
+        webView.evaluateJavascript(
+                "(function(){return document.documentElement.outerHTML;})()",
+                value -> {
+                    String html = unwrapJsString(value);
+                    if (html.isEmpty()) {
+                        Toast.makeText(this, "No page source", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+                    TextView tv = new TextView(this);
+                    tv.setText(html.length() > 20000 ? html.substring(0, 20000) + "\n…" : html);
+                    tv.setTextSize(11);
+                    tv.setPadding(24, 24, 24, 24);
+                    tv.setTextIsSelectable(true);
+                    scroller.addView(tv);
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle("Page source")
+                            .setView(scroller)
+                            .setPositiveButton("Close", null)
+                            .setNeutralButton("Copy", (d, w) -> copyToClipboard(html))
+                            .show();
+                });
+    }
+
+    private void clearBrowsingData() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Clear browsing data")
+                .setMessage("Clear cache, cookies, history and form data for the built-in browser?")
+                .setPositiveButton("Clear", (d, w) -> {
+                    if (webView != null) {
+                        webView.clearCache(true);
+                        webView.clearHistory();
+                        webView.clearFormData();
+                    }
+                    CookieManager cookies = CookieManager.getInstance();
+                    cookies.removeAllCookies(null);
+                    cookies.flush();
+                    new AppSettings(this).raw().edit().putString(AppSettings.HISTORY, "[]").apply();
+                    Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Files this page actually loaded (1DM media sniffer). Distinct from Grabber's DOM crawl. */
+    private void showPageMedia() {
+        StringBuilder seed = new StringBuilder();
+        synchronized (pageMedia) {
+            for (String u : pageMedia.keySet()) {
+                if (seed.length() > 0) seed.append('\n');
+                seed.append(u);
+            }
+        }
+        mergeYoutubeThenShow(seed.toString(), true);
+    }
+
+    /** Collects http(s) and magnet links from the current page (1DM Link Grabber). */
     private void grabLinksOnPage() {
         if (webView == null) {
-            showLinkGrabberDialog("");
+            showLinkGrabberDialog("", false, null);
             return;
         }
         webView.evaluateJavascript(
                 "(function(){var s=[];function a(u){if(u&&s.indexOf(u)<0)s.push(u);}"
                         + "document.querySelectorAll('a[href]').forEach(function(el){a(el.href);});"
-                        + "document.querySelectorAll('video,audio,source,img').forEach(function(el){a(el.currentSrc||el.src);});"
+                        + "document.querySelectorAll('video,audio,source,img,track,embed').forEach(function(el){a(el.currentSrc||el.src);});"
                         + "return s.join('\\n');})()",
-                value -> {
-                    String raw = value == null ? "" : value;
-                    if (raw.length() >= 2 && raw.charAt(0) == '"') {
-                        try {
-                            raw = new JSONObject("{\"v\":" + raw + "}").getString("v");
-                        } catch (JSONException ignored) {
-                            raw = raw.replace("\\n", "\n").replace("\\\"", "\"");
-                            if (raw.startsWith("\"") && raw.endsWith("\"")) {
-                                raw = raw.substring(1, raw.length() - 1);
-                            }
-                        }
+                value -> mergeYoutubeThenShow(unwrapJsString(value), false));
+    }
+
+    private void mergeYoutubeThenShow(String seed, boolean mediaOnly) {
+        if (webView != null && YoutubeHelper.isWatchUrl(webView.getUrl())) {
+            String page = webView.getUrl();
+            webView.evaluateJavascript(YoutubeHelper.EXTRACT_JS, value -> {
+                List<YoutubeHelper.Format> fromPage =
+                        YoutubeHelper.parsePlayerResponse(unwrapJsString(value), webView.getTitle());
+                new Thread(() -> {
+                    List<YoutubeHelper.Format> all = new ArrayList<>(fromPage);
+                    if (YoutubeHelper.bestProgressive(all) == null) {
+                        all.addAll(YoutubeHelper.resolveFormats(page));
                     }
-                    showLinkGrabberDialog(raw);
-                });
+                    runOnUiThread(() -> showLinkGrabberDialog(seed, mediaOnly, all));
+                }, "yt-grab").start();
+            });
+            return;
+        }
+        showLinkGrabberDialog(seed, mediaOnly, null);
     }
 
     private void showLinkGrabberDialog(String seed) {
-        EditText box = new EditText(this);
-        box.setHint("Paste links, one per line");
-        box.setMinLines(6);
-        box.setGravity(android.view.Gravity.TOP);
-        box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        if (seed != null && !seed.isEmpty() && !"null".equals(seed)) box.setText(seed);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad, pad, pad);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Link Grabber")
-                .setView(box)
-                .setPositiveButton("Download all", (d, w) -> {
-                    List<String> urls = allLinks(box.getText() == null ? "" : box.getText().toString());
-                    if (urls.isEmpty()) {
-                        Toast.makeText(this, "No links found", Toast.LENGTH_SHORT).show();
-                        return;
+        showLinkGrabberDialog(seed, false, null);
+    }
+
+    private void showLinkGrabberDialog(String seed, boolean mediaOnly) {
+        showLinkGrabberDialog(seed, mediaOnly, null);
+    }
+
+    private void showLinkGrabberDialog(String seed, boolean mediaOnly, List<YoutubeHelper.Format> ytFormats) {
+        Dialog dialog = new Dialog(this, R.style.Theme_InternetDownloader_GrabberDialog);
+        dialog.setContentView(R.layout.dialog_grabber);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(getColor(R.color.classic_panel)));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            window.setStatusBarColor(getColor(R.color.classic_blue));
+        }
+        ChipGroup types = dialog.findViewById(R.id.grabberTypes);
+        CheckBox selectAll = dialog.findViewById(R.id.cbGrabberSelectAll);
+        TextView count = dialog.findViewById(R.id.tvGrabberCount);
+        RecyclerView list = dialog.findViewById(R.id.rvGrabberLinks);
+        TextView empty = dialog.findViewById(R.id.tvGrabberEmpty);
+        TextView title = dialog.findViewById(R.id.tvGrabberTitle);
+        title.setText(mediaOnly ? "Media" : "Grabber");
+        empty.setText(mediaOnly ? "No active media found" : "No file to download");
+        View fromFile = dialog.findViewById(R.id.btnGrabberFromFile);
+        fromFile.setVisibility(mediaOnly ? View.GONE : View.VISIBLE);
+
+        if (mediaOnly) {
+            int[] mediaIds = {R.id.chipGrabVideo, R.id.chipGrabAudio, R.id.chipGrabImage, R.id.chipGrabSubtitle};
+            int[] hideIds = {R.id.chipGrabDocument, R.id.chipGrabCompressed, R.id.chipGrabProgram, R.id.chipGrabTorrent, R.id.chipGrabAll};
+            for (int id : mediaIds) ((Chip) dialog.findViewById(id)).setChecked(true);
+            for (int id : hideIds) {
+                Chip chip = dialog.findViewById(id);
+                chip.setChecked(false);
+                chip.setVisibility(View.GONE);
+            }
+        }
+
+        List<GrabberLink> all = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int order = 0;
+        if (mediaOnly) {
+            synchronized (pageMedia) {
+                for (Map.Entry<String, String> e : pageMedia.entrySet()) {
+                    String kind = e.getValue();
+                    if ("stream".equals(kind)) kind = "video";
+                    if (!"video".equals(kind) && !"audio".equals(kind) && !"image".equals(kind)) {
+                        kind = grabberTypeOf(e.getKey());
                     }
-                    for (String u : urls) startDownloadFromUrl(u);
-                    Toast.makeText(this, urls.size() + " download" + (urls.size() == 1 ? "" : "s") + " added", Toast.LENGTH_SHORT).show();
-                    showDownloadsTab();
-                })
-                .setNeutralButton("From file", (d, w) -> linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"}))
-                .setNegativeButton("Cancel", null)
-                .show();
+                    all.add(new GrabberLink(e.getKey(), URLUtil.guessFileName(e.getKey(), null, null), kind, order++));
+                    seen.add(e.getKey());
+                }
+            }
+        } else {
+            for (String u : allLinks(seed == null ? "" : seed)) {
+                if (seen.add(u)) {
+                    all.add(new GrabberLink(u, URLUtil.guessFileName(u, null, null), grabberTypeOf(u), order++));
+                }
+            }
+        }
+        if (ytFormats != null) {
+            for (YoutubeHelper.Format f : ytFormats) {
+                if (f.url != null && seen.add(f.url)) {
+                    String kind = f.mime != null && f.mime.startsWith("audio/") ? "audio" : "video";
+                    all.add(new GrabberLink(f.url, f.displayName(), kind, order++, f.size));
+                }
+            }
+        }
+        if (webView != null && YoutubeHelper.isWatchUrl(webView.getUrl()) && seen.add(webView.getUrl())) {
+            String watchTitle = webView.getTitle();
+            if (watchTitle == null || watchTitle.isEmpty()) watchTitle = "YouTube";
+            all.add(0, new GrabberLink(webView.getUrl(), watchTitle + " (YouTube)", "video", 0));
+        }
+
+        GrabberAdapter adapter = new GrabberAdapter();
+        list.setLayoutManager(new LinearLayoutManager(this));
+        list.setAdapter(adapter);
+        list.setNestedScrollingEnabled(true);
+        final int[] grabberSort = {0};
+
+        Runnable updateCount = () -> {
+            int checked = 0;
+            for (GrabberLink row : adapter.items) if (row.checked) checked++;
+            count.setText(checked + " / " + adapter.items.size());
+            selectAll.setOnCheckedChangeListener(null);
+            selectAll.setChecked(!adapter.items.isEmpty() && checked == adapter.items.size());
+            selectAll.setOnCheckedChangeListener((b, isChecked) -> {
+                for (GrabberLink row : adapter.items) row.checked = isChecked;
+                adapter.notifyDataSetChanged();
+                int n = 0;
+                for (GrabberLink row : adapter.items) if (row.checked) n++;
+                count.setText(n + " / " + adapter.items.size());
+            });
+        };
+        Runnable applyFilter = () -> {
+            Chip allChip = dialog.findViewById(R.id.chipGrabAll);
+            boolean allFiles = allChip.getVisibility() == View.VISIBLE && allChip.isChecked();
+            Set<String> on = new HashSet<>();
+            for (int i = 0; i < types.getChildCount(); i++) {
+                View child = types.getChildAt(i);
+                if (child instanceof Chip) {
+                    Chip chip = (Chip) child;
+                    if (chip.isChecked() && chip.getTag() != null) on.add(chip.getTag().toString());
+                }
+            }
+            List<GrabberLink> visible = new ArrayList<>();
+            for (GrabberLink row : all) {
+                if (allFiles || on.contains(row.type)) visible.add(row);
+            }
+            sortGrabberLinks(visible, grabberSort[0]);
+            adapter.setItems(visible);
+            boolean none = visible.isEmpty();
+            empty.setVisibility(none ? View.VISIBLE : View.GONE);
+            list.setVisibility(none ? View.INVISIBLE : View.VISIBLE);
+            updateCount.run();
+        };
+        adapter.onChange = updateCount;
+        for (int i = 0; i < types.getChildCount(); i++) {
+            View child = types.getChildAt(i);
+            if (child instanceof Chip) {
+                ((Chip) child).setOnCheckedChangeListener((b, c) -> applyFilter.run());
+            }
+        }
+        dialog.findViewById(R.id.btnGrabberSort).setOnClickListener(v -> {
+            PopupMenu popup = new PopupMenu(this, v);
+            popup.getMenu().add(0, 0, 0, "Size desc");
+            popup.getMenu().add(0, 1, 1, "Size asc");
+            popup.getMenu().add(0, 2, 2, "Detected asc");
+            popup.getMenu().add(0, 3, 3, "Detected desc");
+            popup.getMenu().add(0, 4, 4, "Name desc");
+            popup.getMenu().add(0, 5, 5, "Name asc");
+            popup.getMenu().add(0, 6, 6, "File type");
+            popup.getMenu().setGroupCheckable(0, true, true);
+            popup.getMenu().findItem(grabberSort[0]).setChecked(true);
+            popup.setOnMenuItemClickListener(item -> {
+                grabberSort[0] = item.getItemId();
+                applyFilter.run();
+                return true;
+            });
+            popup.show();
+        });
+        dialog.findViewById(R.id.btnGrabberClose).setOnClickListener(v -> dialog.dismiss());
+        dialog.findViewById(R.id.btnGrabberCancel).setOnClickListener(v -> dialog.dismiss());
+        fromFile.setOnClickListener(v -> {
+            dialog.dismiss();
+            linksPicker.launch(new String[]{"text/plain", "text/*", "*/*"});
+        });
+        dialog.findViewById(R.id.btnGrabberDownload).setOnClickListener(v -> {
+            int n = 0;
+            for (GrabberLink row : adapter.items) {
+                if (row.checked) {
+                    startDownloadFromUrl(row.url);
+                    n++;
+                }
+            }
+            if (n == 0) {
+                Toast.makeText(this, mediaOnly ? "No active media found" : "No file to download", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            Toast.makeText(this, n + " download" + (n == 1 ? "" : "s") + " added", Toast.LENGTH_SHORT).show();
+            showDownloadsTab();
+        });
+        applyFilter.run();
+        dialog.show();
+    }
+
+    private static void sortGrabberLinks(List<GrabberLink> rows, int mode) {
+        Collections.sort(rows, (a, b) -> {
+            int c;
+            switch (mode) {
+                case 1:
+                    c = Long.compare(a.size, b.size);
+                    break;
+                case 2:
+                    c = Integer.compare(a.order, b.order);
+                    break;
+                case 3:
+                    c = Integer.compare(b.order, a.order);
+                    break;
+                case 4:
+                    c = b.name.compareToIgnoreCase(a.name);
+                    break;
+                case 5:
+                    c = a.name.compareToIgnoreCase(b.name);
+                    break;
+                case 6:
+                    c = a.type.compareToIgnoreCase(b.type);
+                    if (c == 0) c = a.name.compareToIgnoreCase(b.name);
+                    break;
+                default:
+                    c = Long.compare(b.size, a.size);
+                    break;
+            }
+            if (c == 0) c = Integer.compare(a.order, b.order);
+            return c;
+        });
+    }
+
+    private static String grabberTypeOf(String url) {
+        if (url == null) return "other";
+        if (YoutubeHelper.isWatchUrl(url)) return "video";
+        String u = url.toLowerCase(Locale.US);
+        if (u.startsWith("magnet:")) return "torrent";
+        String path = u;
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        int h = path.indexOf('#');
+        if (h >= 0) path = path.substring(0, h);
+        int dot = path.lastIndexOf('.');
+        int slash = path.lastIndexOf('/');
+        String ext = (dot > slash && dot >= 0) ? path.substring(dot + 1) : "";
+        if ("torrent".equals(ext)) return "torrent";
+        if (grabberExt(ext, "mp4", "mkv", "webm", "avi", "mov", "m4v", "flv", "ts", "m3u8", "mpeg", "mpg", "wmv", "3gp", "m3u", "mpd")) return "video";
+        if (grabberExt(ext, "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "oga")) return "audio";
+        if (grabberExt(ext, "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "ico", "avif", "heic")) return "image";
+        if (grabberExt(ext, "srt", "vtt", "ass", "ssa", "sub")) return "subtitle";
+        if (grabberExt(ext, "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "epub", "odt")) return "document";
+        if (grabberExt(ext, "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz")) return "compressed";
+        if (grabberExt(ext, "apk", "exe", "msi", "dmg", "deb", "rpm", "jar")) return "program";
+        return "other";
+    }
+
+    private static boolean grabberExt(String ext, String... xs) {
+        for (String x : xs) if (x.equals(ext)) return true;
+        return false;
+    }
+
+    private static final class GrabberLink {
+        final String url;
+        final String name;
+        final String type;
+        final int order;
+        final long size;
+        boolean checked = true;
+
+        GrabberLink(String url, String name, String type, int order) {
+            this(url, name, type, order, 0);
+        }
+
+        GrabberLink(String url, String name, String type, int order, long size) {
+            this.url = url;
+            this.name = name == null || name.isEmpty() ? url : name;
+            this.type = type;
+            this.order = order;
+            this.size = size;
+        }
+    }
+
+    private void setupSearchCategories() {
+        LinearLayout row = findViewById(R.id.searchCategories);
+        if (row == null) return;
+        row.removeAllViews();
+        int padH = dp(12);
+        int padV = dp(6);
+        for (String cat : TorrentSearch.CATEGORIES) {
+            TextView tv = new TextView(this);
+            tv.setText(cat);
+            tv.setTextSize(13);
+            tv.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(6));
+            tv.setLayoutParams(lp);
+            tv.setOnClickListener(v -> {
+                searchCategory = cat;
+                styleSearchChips(row);
+                String q = etTorrentQuery == null || etTorrentQuery.getText() == null
+                        ? "" : etTorrentQuery.getText().toString().trim();
+                if (q.length() >= 2) runTorrentSearch();
+            });
+            row.addView(tv);
+        }
+        styleSearchChips(row);
+    }
+
+    private void styleSearchChips(LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            TextView tv = (TextView) row.getChildAt(i);
+            boolean on = searchCategory.equals(tv.getText().toString());
+            tv.setTextColor(getColor(on ? R.color.classic_white : R.color.classic_text));
+            tv.setBackgroundResource(on ? R.drawable.bg_search_chip_on : R.drawable.bg_search_chip);
+        }
+    }
+
+    private void runTorrentSearch() {
+        if (etTorrentQuery == null) return;
+        String q = etTorrentQuery.getText() == null ? "" : etTorrentQuery.getText().toString().trim();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && etTorrentQuery.getWindowToken() != null) {
+            imm.hideSoftInputFromWindow(etTorrentQuery.getWindowToken(), 0);
+        }
+        if (tvSearchStatus != null) {
+            tvSearchStatus.setText("Searching " + searchCategory
+                    + " on Pirate Bay, Knaben, Archive, torrents-csv, YTS, Nyaa…");
+        }
+        AppSettings s = new AppSettings(this);
+        TorrentSearch.search(q, searchCategory, s.jackettUrl(), s.jackettKey(), (hits, errors) -> {
+            searchAdapter.setItems(hits);
+            StringBuilder msg = new StringBuilder();
+            msg.append(hits.size()).append(hits.size() == 1 ? " result" : " results");
+            if (errors != null) {
+                for (String e : errors) {
+                    if (e != null && !e.isEmpty()) msg.append(" · ").append(e);
+                }
+            }
+            if (tvSearchStatus != null) tvSearchStatus.setText(msg.toString());
+        });
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private final class SearchAdapter extends RecyclerView.Adapter<SearchAdapter.Holder> {
+        private final List<TorrentSearch.Hit> items = new ArrayList<>();
+
+        void setItems(List<TorrentSearch.Hit> hits) {
+            items.clear();
+            if (hits != null) items.addAll(hits);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_search_result, parent, false);
+            return new Holder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(Holder h, int position) {
+            TorrentSearch.Hit hit = items.get(position);
+            h.name.setText(hit.title);
+            StringBuilder meta = new StringBuilder();
+            meta.append(hit.source);
+            if (hit.size > 0) meta.append(" · ").append(TorrentSearch.bytes(hit.size));
+            if (hit.seeders > 0 || hit.leechers > 0) {
+                meta.append(" · ").append(hit.seeders).append(" seeders");
+                if (hit.leechers > 0) meta.append(" · ").append(hit.leechers).append(" leechers");
+            }
+            h.meta.setText(meta.toString());
+            h.download.setOnClickListener(v -> {
+                int threads = new AppSettings(MainActivity.this).connections();
+                startDownloadFromUrl(hit.link, threads);
+            });
+            h.itemView.setOnLongClickListener(v -> {
+                if (hit.page != null && !hit.page.isEmpty()) {
+                    showBrowserTab();
+                    webView.loadUrl(hit.page);
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        final class Holder extends RecyclerView.ViewHolder {
+            final TextView name;
+            final TextView meta;
+            final Button download;
+
+            Holder(View v) {
+                super(v);
+                name = v.findViewById(R.id.tvSearchName);
+                meta = v.findViewById(R.id.tvSearchMeta);
+                download = v.findViewById(R.id.btnSearchDownload);
+            }
+        }
+    }
+
+    private static final class GrabberAdapter extends RecyclerView.Adapter<GrabberAdapter.Holder> {
+        final List<GrabberLink> items = new ArrayList<>();
+        Runnable onChange;
+
+        void setItems(List<GrabberLink> next) {
+            items.clear();
+            items.addAll(next);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_grabber_link, parent, false);
+            return new Holder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(Holder h, int position) {
+            GrabberLink row = items.get(position);
+            h.name.setText(row.name);
+            h.meta.setText(row.type + " · " + row.url);
+            h.box.setOnCheckedChangeListener(null);
+            h.box.setChecked(row.checked);
+            CompoundButton.OnCheckedChangeListener toggle = (b, checked) -> {
+                row.checked = checked;
+                if (onChange != null) onChange.run();
+            };
+            h.box.setOnCheckedChangeListener(toggle);
+            h.itemView.setOnClickListener(v -> h.box.toggle());
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        static final class Holder extends RecyclerView.ViewHolder {
+            final CheckBox box;
+            final TextView name;
+            final TextView meta;
+
+            Holder(View v) {
+                super(v);
+                box = v.findViewById(R.id.cbGrabberItem);
+                name = v.findViewById(R.id.tvGrabberName);
+                meta = v.findViewById(R.id.tvGrabberMeta);
+            }
+        }
     }
 
     private void showHistory() {
@@ -782,9 +1400,12 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             Toast.makeText(this, "No links in that file", Toast.LENGTH_SHORT).show();
             return;
         }
-        for (String u : urls) startDownloadFromUrl(u);
-        Toast.makeText(this, urls.size() + " download" + (urls.size() == 1 ? "" : "s") + " added", Toast.LENGTH_SHORT).show();
-        showDownloadsTab();
+        StringBuilder seed = new StringBuilder();
+        for (String u : urls) {
+            if (seed.length() > 0) seed.append('\n');
+            seed.append(u);
+        }
+        showLinkGrabberDialog(seed.toString(), false);
     }
 
     private void showStatistics() {
@@ -804,6 +1425,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         }
         torrents = TorrentEngine.get().snapshots().size();
         streams = HlsEngine.get().snapshots().size();
+        for (DirectFetch.Snapshot s : DirectFetch.get().snapshots()) {
+            http++;
+            if (s.status == 1) active++;
+            if (s.status == 3) finished++;
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Statistics")
                 .setMessage("HTTP downloads: " + http
@@ -817,16 +1443,66 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .show();
     }
 
-    /** Every http(s) or magnet link in text, in order. */
+    /** Every http(s) or magnet link in text, in order. Expands desktop batch ranges like file[1-20].zip. */
     static List<String> allLinks(String text) {
         List<String> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
         Matcher m = Pattern.compile("(https?://\\S+|magnet:\\?\\S+)", Pattern.CASE_INSENSITIVE).matcher(text);
         while (m.find()) {
             String u = m.group(1).replaceAll("[)\\].,;!?\"']+$", "");
-            if (!out.contains(u)) out.add(u);
+            for (String e : expandPattern(u)) {
+                if (!out.contains(e)) out.add(e);
+            }
         }
         return out;
+    }
+
+    /** Desktop format::expand_pattern: [1-20], [08-12], [a-f]. Caps at 10_000. */
+    static List<String> expandPattern(String link) {
+        List<String> one = Collections.singletonList(link);
+        if (link == null) return one;
+        int open = link.indexOf('[');
+        int close = link.indexOf(']');
+        if (open < 0 || close <= open) return one;
+        String inner = link.substring(open + 1, close);
+        int dash = inner.indexOf('-');
+        if (dash < 0) return one;
+        String a = inner.substring(0, dash);
+        String b = inner.substring(dash + 1);
+        String head = link.substring(0, open);
+        String tail = link.substring(close + 1);
+        try {
+            long x = Long.parseLong(a);
+            long y = Long.parseLong(b);
+            int width = a.length() > 1 && a.startsWith("0") ? a.length() : 0;
+            long lo = Math.min(x, y);
+            long hi = Math.max(x, y);
+            List<String> out = new ArrayList<>();
+            long n = lo;
+            while (n <= hi && out.size() < 10_000) {
+                String num = width > 0
+                        ? String.format(Locale.US, "%0" + width + "d", n)
+                        : String.valueOf(n);
+                out.add(head + num + tail);
+                n++;
+            }
+            return out;
+        } catch (NumberFormatException ignored) {
+            // letter range below
+        }
+        if (a.length() == 1 && b.length() == 1) {
+            char x = a.charAt(0);
+            char y = b.charAt(0);
+            if (Character.isLetter(x) && Character.isLetter(y)
+                    && Character.isLowerCase(x) == Character.isLowerCase(y)) {
+                char lo = (char) Math.min(x, y);
+                char hi = (char) Math.max(x, y);
+                List<String> out = new ArrayList<>();
+                for (char c = lo; c <= hi; c++) out.add(head + c + tail);
+                return out;
+            }
+        }
+        return one;
     }
 
     private void setupWebView(WebView w) {
@@ -843,7 +1519,6 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (tabs.isEmpty()) {
             applyBrowserSettings();
-            findViewById(R.id.btnBrowserMedia).setOnClickListener(v -> showPageMedia());
         }
         w.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -851,6 +1526,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 if (view != webView || browserProgress == null) return;
                 if (newProgress >= 100) {
                     browserProgress.setVisibility(View.GONE);
+                    if (browserSwipe != null) browserSwipe.setRefreshing(false);
                 } else {
                     browserProgress.setVisibility(View.VISIBLE);
                     browserProgress.setProgress(newProgress);
@@ -915,6 +1591,21 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 if (url != null && view == webView) {
                     if (etBrowserUrl != null && !etBrowserUrl.hasFocus()) etBrowserUrl.setText(url);
                     new AppSettings(MainActivity.this).addHistory(view.getTitle(), url);
+                    if (browserSwipe != null) browserSwipe.setRefreshing(false);
+                    if (YoutubeHelper.isWatchUrl(url)) {
+                        view.evaluateJavascript(YoutubeHelper.EXTRACT_JS, value -> {
+                            List<YoutubeHelper.Format> formats =
+                                    YoutubeHelper.parsePlayerResponse(unwrapJsString(value), view.getTitle());
+                            boolean added = false;
+                            synchronized (pageMedia) {
+                                for (YoutubeHelper.Format f : formats) {
+                                    String kind = f.mime != null && f.mime.startsWith("audio/") ? "audio" : "video";
+                                    if (pageMedia.put(f.url, kind) == null) added = true;
+                                }
+                            }
+                            if (added) updateMediaButton();
+                        });
+                    }
                 }
             }
         });
@@ -1196,6 +1887,38 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     // prompting the user for a save path.
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        if (intent.getBooleanExtra("open_settings", false)) {
+            intent.putExtra("open_settings", false);
+            openSettings();
+            return;
+        }
+        if (intent.getBooleanExtra("open_search", false)) {
+            intent.putExtra("open_search", false);
+            String cat = intent.getStringExtra("search_category");
+            if (cat != null && cat.length() > 0) searchCategory = cat;
+            showSearchTab();
+            LinearLayout chips = findViewById(R.id.searchCategories);
+            if (chips != null) styleSearchChips(chips);
+            String q = intent.getStringExtra("search_query");
+            if (etTorrentQuery != null && q != null && q.trim().length() >= 2) {
+                etTorrentQuery.setText(q.trim());
+                runTorrentSearch();
+            }
+            return;
+        }
+        if (intent.getBooleanExtra("pause_all", false)) {
+            intent.putExtra("pause_all", false);
+            nativePauseAll();
+            TorrentEngine.get().pauseAll();
+            DirectFetch.get().pauseAll();
+            refreshDownloads();
+            return;
+        }
+        String extraUrl = intent.getStringExtra("download_url");
+        if (extraUrl != null && extraUrl.length() > 8) {
+            startDownloadFromUrl(extraUrl);
+            return;
+        }
         String pinned = intent.getStringExtra("open_url");
         if (pinned != null && pinned.startsWith("http")) {
             // A page pinned to the home screen.
@@ -1249,6 +1972,11 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
 
+        if (YoutubeHelper.isWatchUrl(url)) {
+            startYoutubeDownload(url);
+            return;
+        }
+
         if (HlsEngine.isStream(url)) {
             boolean dash = DashManifest.isDash(url);
             String stem = URLUtil.guessFileName(url, null, null);
@@ -1283,13 +2011,71 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             if (settings.renameDuplicates()) target = freeName(target);
             filename = target.getName();
             String destPath = target.getAbsolutePath();
-            nativeStartDownload(url, destPath, threads);
+            // Java HTTPS uses the system CA store. Native curl on this phone fails TLS.
+            DirectFetch.get().add(url, target, "1nternetDownloader/1.0", filename);
             store.upsert(url, destPath, filename, threads, false, 1);
             Toast.makeText(this, "Download added", Toast.LENGTH_SHORT).show();
         }
         DownloadService.ensureRunning(this);
         showDownloadsTab();
         refreshDownloads();
+    }
+
+    /** Resolve a YouTube watch URL the same way desktop uses yt-dlp: player JSON → progressive mp4. */
+    private void startYoutubeDownload(String watchUrl) {
+        Toast.makeText(this, "Resolving YouTube video…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<YoutubeHelper.Format> formats = YoutubeHelper.resolveFormats(watchUrl);
+            runOnUiThread(() -> finishYoutubeDownload(watchUrl, formats));
+        }, "yt-dl").start();
+    }
+
+    private void finishYoutubeDownload(String watchUrl, List<YoutubeHelper.Format> formats) {
+        YoutubeHelper.Format best = YoutubeHelper.bestProgressive(formats);
+        if (best == null || best.url == null || best.url.isEmpty()) {
+            Toast.makeText(this, "No direct YouTube file — pick a stream in Grabber", Toast.LENGTH_LONG).show();
+            showLinkGrabberDialog(watchUrl, false, formats);
+            return;
+        }
+        enqueueNamedDownload(best.url, best.displayName());
+    }
+
+    private void enqueueNamedDownload(String url, String filename) {
+        File destFolder = AppSettings.downloadDir(this);
+        if (destFolder == null) return;
+        AppSettings settings = new AppSettings(this);
+        if (filename == null || filename.isEmpty()) {
+            filename = URLUtil.guessFileName(url, null, null);
+        }
+        File target = new File(destFolder, filename);
+        if (settings.renameDuplicates()) target = freeName(target);
+        String destPath = target.getAbsolutePath();
+        if (url.contains("googlevideo.com")) {
+            DirectFetch.get().add(url, target, YoutubeHelper.ANDROID_UA, filename);
+        } else {
+            nativeStartDownload(url, destPath, settings.connections());
+        }
+        store.upsert(url, destPath, target.getName(), settings.connections(), false, 1);
+        Toast.makeText(this, "YouTube download added", Toast.LENGTH_SHORT).show();
+        DownloadService.ensureRunning(this);
+        showDownloadsTab();
+        refreshDownloads();
+    }
+
+    private static String unwrapJsString(String value) {
+        if (value == null || value.isEmpty() || "null".equals(value)) return "";
+        if (value.length() >= 2 && value.charAt(0) == '"') {
+            try {
+                return new JSONObject("{\"v\":" + value + "}").getString("v");
+            } catch (JSONException ignored) {
+                String raw = value.replace("\\n", "\n").replace("\\\"", "\"");
+                if (raw.startsWith("\"") && raw.endsWith("\"")) {
+                    raw = raw.substring(1, raw.length() - 1);
+                }
+                return raw;
+            }
+        }
+        return value;
     }
 
     @Override
@@ -1416,6 +2202,14 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 allItems.add(item);
             }
 
+            for (DirectFetch.Snapshot snap : DirectFetch.get().snapshots()) {
+                DownloadItem item = new DownloadItem(
+                        snap.id, snap.name, snap.url, snap.path,
+                        snap.downloaded, snap.total, snap.speed, snap.status,
+                        1, false);
+                allItems.add(item);
+            }
+
             int[] counts = new int[10];
             int activeCount = 0;
             double totalSpeed = 0;
@@ -1462,7 +2256,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             }
 
             adapter.updateList(list);
-            if (!browserVisible) {
+            if (!browserVisible && !searchVisible) {
                 layoutEmpty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
             }
         } catch (Exception e) {
@@ -1512,6 +2306,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         if (HlsEngine.owns(item.id)) {
             HlsEngine.get().pause(item.id);
             HlsEngine.get().resume(item.id);
+        } else if (DirectFetch.owns(item.id)) {
+            DirectFetch.get().pause(item.id);
+            DirectFetch.get().resume(item.id);
         } else if (item.isTorrent) {
             TorrentEngine.get().remove(item.id);
             startDownloadFromUrl(item.url, item.threads);
@@ -1721,8 +2518,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 File save = record.destination != null ? new File(record.destination) : destFolder;
                 TorrentEngine.get().add(record.url, save);
             } else if (record.status != 3) {
-                int id = nativeStartDownload(record.url, record.destination, record.threads > 0 ? record.threads : 4);
-                if (record.status == 2) nativePauseDownload(id);
+                File dest = record.destination != null ? new File(record.destination) : new File(destFolder, record.filename);
+                DirectFetch.get().add(record.url, dest, "1nternetDownloader/1.0",
+                        record.filename != null ? record.filename : dest.getName());
             }
         }
         restoring = false;
@@ -1731,6 +2529,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     @Override
     public void onPause(DownloadItem item) {
         if (HlsEngine.owns(item.id)) HlsEngine.get().pause(item.id);
+        else if (DirectFetch.owns(item.id)) DirectFetch.get().pause(item.id);
         else if (item.isTorrent) TorrentEngine.get().pause(item.id);
         else nativePauseDownload(item.id);
         refreshDownloads();
@@ -1739,6 +2538,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     @Override
     public void onResume(DownloadItem item) {
         if (HlsEngine.owns(item.id)) HlsEngine.get().resume(item.id);
+        else if (DirectFetch.owns(item.id)) DirectFetch.get().resume(item.id);
         else if (item.isTorrent) TorrentEngine.get().resume(item.id);
         else nativeResumeDownload(item.id);
         refreshDownloads();
@@ -1747,6 +2547,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     @Override
     public void onCancel(DownloadItem item) {
         if (HlsEngine.owns(item.id)) HlsEngine.get().remove(item.id, false);
+        else if (DirectFetch.owns(item.id)) DirectFetch.get().remove(item.id, false);
         else if (item.isTorrent) TorrentEngine.get().remove(item.id);
         else nativeRemoveDownload(item.id, false);
         store.delete(item.url);
