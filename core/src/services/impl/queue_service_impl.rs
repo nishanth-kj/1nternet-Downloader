@@ -179,6 +179,12 @@ impl QueueServiceImpl {
             DownloadItem::all(&mut conn_guard)
         };
 
+        let mirror_map = self
+            .conn
+            .lock()
+            .ok()
+            .and_then(|mut c| crate::model::MirrorItem::all_by_download(&mut c).ok())
+            .unwrap_or_default();
         if let Ok(items) = items_res {
             info!("Loaded {} items from database history", items.len());
             let mut tasks = self.tasks.write();
@@ -192,6 +198,9 @@ impl QueueServiceImpl {
                 let dest = PathBuf::from(&item.destination);
                 if let Ok(task) = DownloadServiceImpl::new(item.download_id, item.url, dest, settings.clone()) {
                     task.restore_state(item.status, item.downloaded_bytes.max(0) as u64, item.total_bytes.max(0) as u64);
+                    if let Some(m) = mirror_map.get(&item.download_id) {
+                        task.set_mirrors(m.clone());
+                    }
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
                     self.attach_listener(&task, item.status == DownloadStatus::Completed);
@@ -662,6 +671,18 @@ impl QueueServiceImpl {
             map.remove(&id);
         } else {
             map.insert(id, new_tags);
+        }
+    }
+
+    /// Saves other addresses for the same file and gives them to the running task.
+    pub fn set_mirrors(&self, id: DownloadId, urls: Vec<String>) {
+        if let Ok(mut c) = self.conn.lock() {
+            if let Err(e) = crate::model::MirrorItem::replace_for_download(&mut c, id, &urls) {
+                tracing::warn!("Download #{}: {}", id, e);
+            }
+        }
+        if let Some(m) = self.tasks.read().get(&id) {
+            m.task.set_mirrors(urls);
         }
     }
 

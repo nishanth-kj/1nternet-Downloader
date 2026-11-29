@@ -137,6 +137,8 @@ pub struct AddForm {
     pub category: Option<FileCategory>,
     /// Optional expected checksum (MD5, SHA-1 or SHA-256).
     pub checksum: String,
+    /// Other addresses for the same file, separated by spaces, commas or new lines.
+    pub mirrors: String,
     pub error: Option<String>,
 }
 
@@ -254,6 +256,7 @@ pub enum Message {
     PasteIntoAdd,
     AddUrlChanged(String),
     AddChecksum(String),
+    AddMirrors(String),
     ShowSha256(DownloadId),
     Sha256Ready(DownloadId, Result<String, String>),
     AddFilenameChanged(String),
@@ -1105,6 +1108,7 @@ impl IcedApp {
                 });
             }
             Message::AddChecksum(v) => self.add.checksum = v,
+            Message::AddMirrors(v) => self.add.mirrors = v,
             Message::ShowSha256(id) => {
                 if let Some(d) = self.find(id) {
                     let path = PathBuf::from(&d.destination);
@@ -1186,6 +1190,11 @@ impl IcedApp {
                     self.add.error = Some("The checksum must be an MD5 (32), SHA-1 (40) or SHA-256 (64) hex value.".into());
                     return Task::none();
                 }
+                let (mirrors, bad) = crate::model::MirrorItem::parse(&self.add.mirrors, &url);
+                if !bad.is_empty() {
+                    self.add.error = Some(format!("Mirrors must be http(s) addresses: {}", bad.join(", ")));
+                    return Task::none();
+                }
                 let dupe = self.downloads.iter().any(|d| d.url == url);
                 let qm = Arc::clone(&self.queue_manager);
                 let start = self.add.start_now;
@@ -1193,8 +1202,14 @@ impl IcedApp {
                 let url_for_task = url.clone();
                 crate::services::spawn(async move {
                     match qm.add_download_as(&url_for_task, Some(PathBuf::from(folder)), override_name, start).await {
-                        Ok(id) if !checksum.is_empty() => qm.set_expected_checksum(id, &checksum),
-                        Ok(_) => {}
+                        Ok(id) => {
+                            if !checksum.is_empty() {
+                                qm.set_expected_checksum(id, &checksum);
+                            }
+                            if !mirrors.is_empty() {
+                                qm.set_mirrors(id, mirrors);
+                            }
+                        }
                         Err(e) => tracing::warn!("Adding download {} failed: {}", url_for_task, e),
                     }
                 });
