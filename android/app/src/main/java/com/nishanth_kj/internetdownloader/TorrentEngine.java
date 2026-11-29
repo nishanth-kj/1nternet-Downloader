@@ -3,20 +3,23 @@ package com.nishanth_kj.internetdownloader;
 import android.util.Log;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import org.libtorrent4j.AnnounceEntry;
 import org.libtorrent4j.SessionManager;
 import org.libtorrent4j.SessionParams;
 import org.libtorrent4j.SettingsPack;
 import org.libtorrent4j.Sha1Hash;
+import org.libtorrent4j.swig.settings_pack;
+import org.libtorrent4j.swig.torrent_flags_t;
 import org.libtorrent4j.TorrentFlags;
 import org.libtorrent4j.TorrentHandle;
 import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
-import org.libtorrent4j.swig.settings_pack;
-import org.libtorrent4j.swig.torrent_flags_t;
 
 /**
  * Android BitTorrent engine. Independent from core/; wraps libtorrent4j
@@ -59,7 +62,7 @@ public final class TorrentEngine {
     /** Torrent options from Settings (applied on start and whenever they change). */
     private volatile boolean sequential;
     private volatile boolean keepSeeding = true;
-    private final java.util.Set<Integer> pausedWhenFinished = new java.util.HashSet<>();
+    private final Set<Integer> pausedWhenFinished = new HashSet<>();
     private SettingsPack pending;
 
     private TorrentEngine() {}
@@ -109,7 +112,7 @@ public final class TorrentEngine {
         if (task == null || task.hash == null) return false;
         TorrentHandle h = session.find(task.hash);
         if (h == null || !h.isValid()) return false;
-        h.addTracker(new org.libtorrent4j.AnnounceEntry(url.trim()));
+        h.addTracker(new AnnounceEntry(url.trim()));
         h.forceReannounce();
         return true;
     }

@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import java.io.File;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /** The user's settings (Settings screen), stored in SharedPreferences. */
 public final class AppSettings {
@@ -194,11 +197,11 @@ public final class AppSettings {
     }
 
     /** [{"url": ..., "words": ...}] */
-    public org.json.JSONArray rssFeeds() {
+    public JSONArray rssFeeds() {
         try {
-            return new org.json.JSONArray(prefs.getString(RSS_FEEDS, "[]"));
-        } catch (org.json.JSONException e) {
-            return new org.json.JSONArray();
+            return new JSONArray(prefs.getString(RSS_FEEDS, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
         }
     }
 
@@ -243,24 +246,24 @@ public final class AppSettings {
     }
 
     /** [{"title": ..., "url": ...}] */
-    public org.json.JSONArray bookmarks() {
+    public JSONArray bookmarks() {
         try {
-            return new org.json.JSONArray(prefs.getString(BOOKMARKS, "[]"));
-        } catch (org.json.JSONException e) {
-            return new org.json.JSONArray();
+            return new JSONArray(prefs.getString(BOOKMARKS, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
         }
     }
 
     /** The memory card's app folder when one is present. */
-    public static java.io.File sdCardDir(android.content.Context context) {
-        java.io.File[] dirs = context.getExternalFilesDirs(null);
+    public static File sdCardDir(Context context) {
+        File[] dirs = context.getExternalFilesDirs(null);
         return dirs.length > 1 && dirs[1] != null ? dirs[1] : null;
     }
 
     /** Where new downloads are saved: the phone, or the memory card (Settings › Storage). */
-    public static java.io.File downloadDir(android.content.Context context) {
+    public static File downloadDir(Context context) {
         if (new AppSettings(context).storageSd()) {
-            java.io.File sd = sdCardDir(context);
+            File sd = sdCardDir(context);
             if (sd != null) return sd;
         }
         return context.getExternalFilesDir(null);

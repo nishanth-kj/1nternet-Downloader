@@ -7,7 +7,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
+import android.webkit.URLUtil;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -21,6 +23,7 @@ import java.util.Set;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -97,7 +100,7 @@ public class RssReceiver extends BroadcastReceiver {
     static List<String[]> parse(String xml) throws Exception {
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
         f.setExpandEntityReferences(false);
-        org.w3c.dom.Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         List<String[]> out = new ArrayList<>();
         for (String tag : new String[] {"item", "entry"}) {
             NodeList list = doc.getElementsByTagName(tag);
@@ -145,7 +148,7 @@ public class RssReceiver extends BroadcastReceiver {
             if (TorrentEngine.get().add(link, dir) >= 0) store.upsert(link, dir.getAbsolutePath(), "torrent", 1, true, 1);
             return;
         }
-        String name = android.webkit.URLUtil.guessFileName(link, null, null);
+        String name = URLUtil.guessFileName(link, null, null);
         File target = new File(dir, name);
         for (int n = 1; target.exists(); n++) {
             int dot = name.lastIndexOf('.');
@@ -163,7 +166,7 @@ public class RssReceiver extends BroadcastReceiver {
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) 1nternet Downloader");
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-        try (InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream()) {
+        try (InputStream in = c.getInputStream(); ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
             byte[] b = new byte[32 * 1024];
             int n;
             while ((n = in.read(b)) > 0 && buf.size() < 5 * 1024 * 1024) buf.write(b, 0, n);
