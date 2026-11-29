@@ -43,6 +43,11 @@ public final class HlsEngine {
         return path.startsWith("http") && path.endsWith(".m3u8");
     }
 
+    /** HLS playlists and DASH manifests. */
+    public static boolean isStream(String url) {
+        return isHls(url) || DashManifest.isDash(url);
+    }
+
     public static boolean owns(int id) {
         return id > ID_BASE;
     }
@@ -135,6 +140,10 @@ public final class HlsEngine {
     // ---- download ------------------------------------------------------------------
 
     private void run(Job job) {
+        if (DashManifest.isDash(job.s.url)) {
+            runDash(job);
+            return;
+        }
         File out = new File(job.s.path);
         File temp = new File(job.s.path + ".part");
         try {
@@ -146,25 +155,7 @@ public final class HlsEngine {
                 text = new String(fetch(playlistUrl), "UTF-8");
             }
             List<String> urls = mediaSegments(playlistUrl, text);
-            ExecutorService pool = Executors.newFixedThreadPool(PARALLEL);
-            try (OutputStream os = new FileOutputStream(temp)) {
-                List<Future<byte[]>> pending = new ArrayList<>();
-                int next = 0;
-                for (int done = 0; done < urls.size(); done++) {
-                    while (next < urls.size() && pending.size() - done < PARALLEL) {
-                        final String u = urls.get(next++);
-                        pending.add(pool.submit(() -> fetchWithRetry(u)));
-                    }
-                    if (job.stop) return;
-                    byte[] data = pending.get(done).get();
-                    os.write(data);
-                    job.s.downloaded += data.length;
-                    job.s.total = job.s.downloaded / (done + 1) * urls.size();
-                }
-            } finally {
-                pool.shutdownNow();
-            }
-            if (job.stop) return;
+            if (!writeSegments(job, urls, temp, 0, urls.size())) return;
             //noinspection ResultOfMethodCallIgnored
             out.delete();
             if (!temp.renameTo(out)) throw new Exception("couldn't save " + out.getName());
@@ -177,6 +168,140 @@ public final class HlsEngine {
             job.s.status = 4;
             //noinspection ResultOfMethodCallIgnored
             temp.delete();
+        }
+    }
+
+    /**
+     * Fetches segments in parallel and writes them in order to `file`. `doneBefore` and
+     * `totalCount` let two tracks share one progress estimate. False when paused.
+     */
+    private boolean writeSegments(Job job, List<String> urls, File file, int doneBefore, int totalCount) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(PARALLEL);
+        try (OutputStream os = new FileOutputStream(file)) {
+            List<Future<byte[]>> pending = new ArrayList<>();
+            int next = 0;
+            for (int done = 0; done < urls.size(); done++) {
+                while (next < urls.size() && pending.size() - done < PARALLEL) {
+                    final String u = urls.get(next++);
+                    pending.add(pool.submit(() -> fetchWithRetry(u)));
+                }
+                if (job.stop) return false;
+                byte[] data = pending.get(done).get();
+                os.write(data);
+                job.s.downloaded += data.length;
+                int count = doneBefore + done + 1;
+                job.s.total = job.s.downloaded / count * Math.max(totalCount, count);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return !job.stop;
+    }
+
+    /**
+     * DASH: best video and audio track, each joined into one file, then put together into
+     * one .mp4 with MediaMuxer. If that fails the two files are kept (.video.mp4 / .audio.m4a).
+     */
+    private void runDash(Job job) {
+        File out = new File(job.s.path);
+        File videoPart = new File(job.s.path + ".video.part");
+        File audioPart = new File(job.s.path + ".audio.part");
+        try {
+            DashManifest plan = DashManifest.parse(job.s.url, new String(fetch(job.s.url), "UTF-8"));
+            int total = plan.video.size() + plan.audio.size();
+            if (!plan.video.isEmpty() && !writeSegments(job, plan.video, videoPart, 0, total)) return;
+            if (!plan.audio.isEmpty() && !writeSegments(job, plan.audio, audioPart, plan.video.size(), total)) return;
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+            if (plan.video.isEmpty() || plan.audio.isEmpty()) {
+                File only = plan.video.isEmpty() ? audioPart : videoPart;
+                if (!only.renameTo(out)) throw new Exception("couldn't save " + out.getName());
+            } else if (mux(videoPart, audioPart, out)) {
+                //noinspection ResultOfMethodCallIgnored
+                videoPart.delete();
+                //noinspection ResultOfMethodCallIgnored
+                audioPart.delete();
+            } else {
+                String stem = out.getName().replaceFirst("\\.[^.]+$", "");
+                File v = new File(out.getParentFile(), stem + ".video.mp4");
+                File a = new File(out.getParentFile(), stem + ".audio.m4a");
+                if (!videoPart.renameTo(v) || !audioPart.renameTo(a)) throw new Exception("couldn't save the video and audio files");
+                job.s.path = v.getAbsolutePath();
+                job.s.name = v.getName();
+            }
+            job.s.total = job.s.downloaded;
+            job.s.status = 3;
+        } catch (Exception e) {
+            if (job.stop) return;
+            Log.e(TAG, "DASH download failed", e);
+            job.s.error = e.getMessage();
+            job.s.status = 4;
+            //noinspection ResultOfMethodCallIgnored
+            videoPart.delete();
+            //noinspection ResultOfMethodCallIgnored
+            audioPart.delete();
+        }
+    }
+
+    /** Copies the video track of one file and the audio track of another into one MP4. */
+    static boolean mux(File video, File audio, File out) {
+        android.media.MediaExtractor v = new android.media.MediaExtractor();
+        android.media.MediaExtractor a = new android.media.MediaExtractor();
+        android.media.MediaMuxer muxer = null;
+        boolean started = false;
+        try {
+            v.setDataSource(video.getAbsolutePath());
+            a.setDataSource(audio.getAbsolutePath());
+            int vt = track(v, "video/");
+            int at = track(a, "audio/");
+            if (vt < 0 || at < 0) return false;
+            v.selectTrack(vt);
+            a.selectTrack(at);
+            muxer = new android.media.MediaMuxer(out.getAbsolutePath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int mv = muxer.addTrack(v.getTrackFormat(vt));
+            int ma = muxer.addTrack(a.getTrackFormat(at));
+            muxer.start();
+            started = true;
+            copySamples(v, muxer, mv);
+            copySamples(a, muxer, ma);
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Joining video and audio failed", e);
+            return false;
+        } finally {
+            try {
+                if (muxer != null) {
+                    if (started) muxer.stop();
+                    muxer.release();
+                }
+            } catch (Exception ignored) {
+                // a failed mux leaves a broken file; the caller keeps the parts
+            }
+            v.release();
+            a.release();
+        }
+    }
+
+    private static int track(android.media.MediaExtractor ex, String prefix) {
+        for (int i = 0; i < ex.getTrackCount(); i++) {
+            String mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(prefix)) return i;
+        }
+        return -1;
+    }
+
+    private static void copySamples(android.media.MediaExtractor ex, android.media.MediaMuxer muxer, int track) {
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
+        android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+        int size;
+        while ((size = ex.readSampleData(buf, 0)) >= 0) {
+            info.offset = 0;
+            info.size = size;
+            info.presentationTimeUs = ex.getSampleTime();
+            info.flags = (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                    ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            muxer.writeSampleData(track, buf, info);
+            ex.advance();
         }
     }
 
