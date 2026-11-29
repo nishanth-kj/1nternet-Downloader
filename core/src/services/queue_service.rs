@@ -18,6 +18,7 @@ pub trait QueueServiceTrait: Send + Sync {
     fn get_all_snapshots(&self) -> Vec<DownloadSnapshot>;
 }
 
+#[derive(Debug, Clone)]
 pub enum QueueCommand {
     Add {
         url: String,

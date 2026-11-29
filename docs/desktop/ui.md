@@ -90,6 +90,26 @@ value under `HKCU\…\Run`, not in `ui.json`.
 - **Export / import** (File menu): the download list (imported ones wait, already-listed
   addresses are skipped) and all settings in one JSON file (passwords stay in the keychain).
 
+## Web interface
+
+Options › Web interface (off by default) starts `WebUiServiceImpl`, a small HTTP server on
+Tokio (no web framework). The page (`services/impl/web_ui_page.html`, built into the
+binary) lists downloads, refreshes every 1.5 s, and can add a link or magnet, pause,
+resume, remove (the file is kept), pause all and resume all.
+
+- It listens on 127.0.0.1 unless "Allow other devices on my network" is on (then all
+  interfaces). The port defaults to 8780.
+- Every request needs HTTP Basic sign-in. The password (8+ characters) is in the OS
+  keychain (`SECRET_WEB_UI`) and compared in constant time; without one the server
+  doesn't start.
+- Commands are POSTs that must carry `X-IDR-Request: 1`, which other sites' pages can't
+  send without a CORS preflight (never answered). The Host header must be an IP address
+  or `localhost`, which stops DNS rebinding; open it by IP address.
+- Request headers are capped at 16 KB and bodies at 64 KB. There is no HTTPS: use it on
+  networks you trust.
+- API: `GET /api/downloads`, `POST /api/add` (`{"url": …}`), `/api/pause/{id}`,
+  `/api/resume/{id}`, `/api/remove/{id}`, `/api/pause-all`, `/api/resume-all`.
+
 ## Update check
 
 At start (Options › General, on by default) and from Help › Check for updates, the app

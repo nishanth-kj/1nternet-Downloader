@@ -93,7 +93,19 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // 8. Launch Native Iced Desktop UI
+    // 8. Web interface (Options › Web interface), if turned on
+    {
+        use idm_lib::services::{SecretServiceImpl, SecretServiceTrait, WebUiServiceImpl, WebUiServiceTrait};
+        let web = idm_lib::config::Config::load().get().web_ui;
+        if web.enabled {
+            let pw = SecretServiceImpl.get(idm_lib::config::SECRET_WEB_UI, web.username.trim());
+            if let Err(e) = WebUiServiceImpl::global().apply(Arc::clone(&queue_manager), &web, pw) {
+                tracing::warn!("Web interface not started: {}", e);
+            }
+        }
+    }
+
+    // 8b. Launch Native Iced Desktop UI
     info!("Launching Iced Native GUI");
     let qm_ui = Arc::clone(&queue_manager);
 
