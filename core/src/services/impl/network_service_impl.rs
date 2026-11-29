@@ -47,15 +47,22 @@ impl NetworkServiceImpl {
     pub fn with_settings(settings: &crate::config::Settings) -> Result<Self> {
         use crate::constants::ProxyMode;
         let to_err = |e: reqwest::Error| IdmException::Network(NetworkException::ConnectionFailed(e.to_string()));
+        // Options › Advanced: time to connect, and the longest pause between pieces of data
+        // (a whole-request limit would cut off big files).
         let mut builder = Client::builder()
-            .timeout(Duration::from_secs(30))
-            .connect_timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(settings.connect_timeout_secs.clamp(2, 300) as u64))
+            .read_timeout(Duration::from_secs(settings.read_timeout_secs.clamp(5, 3600) as u64))
             .pool_idle_timeout(Duration::from_secs(90))
             .pool_max_idle_per_host(16)
             .tcp_nodelay(true)
             // Cookies a site sets on the way (redirects, token pages) are sent back to it.
             .cookie_store(true);
 
+        builder = match settings.ip_version {
+            crate::constants::IpVersion::Ipv4 => builder.local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)),
+            crate::constants::IpVersion::Ipv6 => builder.local_address(std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)),
+            crate::constants::IpVersion::Auto => builder,
+        };
         let p = &settings.proxy;
         builder = match p.mode {
             ProxyMode::None => builder.no_proxy(),

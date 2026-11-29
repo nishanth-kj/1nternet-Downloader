@@ -949,6 +949,12 @@ impl IcedApp {
                 item("Rename…", "", (one && !can_pause).then_some(Message::OpenPrompt(crate::ui::app::PromptKind::Rename))),
                 item("Edit address…", "", (one && !first_done && !can_pause).then_some(Message::OpenPrompt(crate::ui::app::PromptKind::EditAddress))),
                 item("Extract now", "", (one && first_done).then_some(Message::ExtractNow)),
+                item("Comment…", "", one.then_some(Message::OpenPrompt(crate::ui::app::PromptKind::Comment))),
+                item("Reset (start over)", "", (any && !can_pause).then_some(Message::ResetSelected)),
+                item("Move up", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Up))),
+                item("Move down", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Down))),
+                item("Move to top", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Top))),
+                item("Move to bottom", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Bottom))),
                 Separator,
                 item("Resume", "Ctrl+R", can_resume.then_some(Message::ResumeSelected)),
                 item("Pause", "Ctrl+P", can_pause.then_some(Message::PauseSelected)),
@@ -996,6 +1002,7 @@ impl IcedApp {
                 v.push(Separator);
                 v.extend(vec![
                 item("Remove all completed…", "", Some(Message::RequestDeleteCompleted)),
+                item("Remove finished downloads whose files are gone", "", Some(Message::RemoveMissingFiles)),
                 Separator,
                 item("Find", "Ctrl+F", Some(Message::FocusSearch)),
                 item("Select all", "Ctrl+A", Some(Message::SelectAll)),

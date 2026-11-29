@@ -135,6 +135,8 @@ pub enum Dialog {
     AddSearchPlugin,
     /// Rename a download / change its address.
     Prompt(PromptKind, DownloadId),
+    /// Quit while files are downloading?
+    ConfirmExit,
     Grabber,
 }
 
@@ -174,6 +176,25 @@ pub enum SettingToggle {
     SilentMode,
     DeepExtraction,
     DeleteInfoFiles,
+    NotifyAdded,
+    NotifyFinished,
+    NotifyFailed,
+    ConfirmExit,
+    SplitByHost,
+    SearchPasswords,
+    ExtractLowPriority,
+    DebugLog,
+}
+
+/// Numbers edited on Options › Advanced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NumberSetting {
+    MinBattery,
+    BackupMinutes,
+    ConnectTimeout,
+    ReadTimeout,
+    VideoMaxHeight,
+    LogDays,
 }
 
 /// What a one-line prompt dialog changes.
@@ -181,6 +202,7 @@ pub enum SettingToggle {
 pub enum PromptKind {
     Rename,
     EditAddress,
+    Comment,
 }
 
 /// What the main area shows (tabs above the list).
@@ -419,6 +441,15 @@ pub enum Message {
     GetFfmpeg,
     GotFfmpeg(Result<String, String>),
     ToggleSetting(SettingToggle, bool),
+    SetNumber(NumberSetting, String),
+    SetIpVersion(crate::constants::IpVersion),
+    SetVideoFormat(crate::constants::VideoFormat),
+    SetExtractExists(crate::constants::ExtractExists),
+    MoveSelected(crate::constants::MoveTo),
+    ResetSelected,
+    RemoveMissingFiles,
+    BackupNow,
+    ExitNow,
     GetYtDlp,
     GotYtDlp(Result<String, String>),
     GrabUrl(String),
@@ -888,6 +919,21 @@ impl IcedApp {
             return;
         }
         let silent = self.settings.silent_mode;
+        if !silent {
+            let cfg = &self.settings;
+            let note = if is_new && cfg.notify_added {
+                Some(("Download added", s.filename.clone()))
+            } else if just_finished && cfg.notify_finished {
+                Some(("Download finished", s.filename.clone()))
+            } else if just_failed && cfg.notify_failed {
+                Some(("Download failed", s.filename.clone()))
+            } else {
+                None
+            };
+            if let Some((title, body)) = note {
+                PlatformServiceImpl.notify(title, &body);
+            }
+        }
         if is_new && !silent && self.prefs.show_progress_on_start && self.dialog.is_none() {
             self.selected = vec![s.id];
             self.anchor = Some(s.id);
@@ -998,7 +1044,12 @@ impl IcedApp {
             .filter(|d| self.filter.matches(d))
             .filter(|d| self.tag_filter.as_deref().is_none_or(|t| self.queue_manager.has_tag(d.id, t)))
             .filter(|d| self.category_filter.as_deref().is_none_or(|c| self.queue_manager.category_of(d.id).as_deref() == Some(c)))
-            .filter(|d| q.is_empty() || d.filename.to_lowercase().contains(&q) || d.url.to_lowercase().contains(&q))
+            .filter(|d| {
+                q.is_empty()
+                    || d.filename.to_lowercase().contains(&q)
+                    || d.url.to_lowercase().contains(&q)
+                    || self.queue_manager.comment(d.id).is_some_and(|c| c.to_lowercase().contains(&q))
+            })
             .collect();
 
         let meta = &self.meta;
@@ -1022,7 +1073,8 @@ impl IcedApp {
                     .unwrap_or(Ordering::Equal),
                 Column::Connections => a.segment_count.cmp(&b.segment_count),
                 Column::LastTry => tried(a).cmp(&tried(b)),
-                Column::Added => added(a).cmp(&added(b)),
+                // Added order is the queue order (Move up / down changes it).
+                Column::Added => self.queue_manager.order_key(a.id).cmp(&self.queue_manager.order_key(b.id)).then(added(a).cmp(&added(b))),
                 Column::SavePath => a.destination.cmp(&b.destination),
                 Column::Url => a.url.cmp(&b.url),
                 Column::Priority => self.queue_manager.priority(a.id).cmp(&self.queue_manager.priority(b.id)),
@@ -1215,6 +1267,15 @@ impl IcedApp {
                 }
                 self.link_grabber.busy = true;
                 self.link_grabber.error = None;
+                if !self.settings.link_grabber.skip_password_search {
+                    let found = format::find_passwords(&text);
+                    let new: Vec<String> = found.into_iter().filter(|p| !self.settings.extraction.passwords.contains(p)).collect();
+                    if !new.is_empty() {
+                        let n = new.len();
+                        self.edit_settings(|s| s.extraction.passwords.extend(new));
+                        self.set_note(format!("Saved {} archive password(s) found in the text", n));
+                    }
+                }
                 let rules = self.settings.link_grabber.clone();
                 return Task::perform(
                     async move { crate::services::LinkGrabberServiceImpl.check(links, &rules).await },
@@ -1224,7 +1285,11 @@ impl IcedApp {
             Message::LgChecked(found) => {
                 self.link_grabber.busy = false;
                 let mut dupes = 0;
-                for l in found {
+                let split = self.settings.link_grabber.split_by_host;
+                for mut l in found {
+                    if split && !l.host.is_empty() {
+                        l.package = format!("{} ({})", l.package, l.host);
+                    }
                     if !self.link_grabber.rows.iter().any(|(r, _)| r.url == l.url) {
                         // Already in the download list: shown, but not ticked.
                         let known = self.downloads.iter().any(|d| d.url == l.url);
@@ -1376,6 +1441,7 @@ impl IcedApp {
                     (d.id, match kind {
                         PromptKind::Rename => d.filename.clone(),
                         PromptKind::EditAddress => d.url.clone(),
+                        PromptKind::Comment => self.queue_manager.comment(d.id).unwrap_or_default(),
                     })
                 });
                 if let Some((id, value)) = found {
@@ -1389,6 +1455,10 @@ impl IcedApp {
                     let r = match kind {
                         PromptKind::Rename => self.queue_manager.rename(id, &self.prompt_input),
                         PromptKind::EditAddress => self.queue_manager.change_url(id, &self.prompt_input),
+                        PromptKind::Comment => {
+                            self.queue_manager.set_comment(id, &self.prompt_input);
+                            Ok(())
+                        }
                     };
                     match r {
                         Ok(()) => {
@@ -1396,6 +1466,7 @@ impl IcedApp {
                             self.set_note(match kind {
                                 PromptKind::Rename => "Renamed",
                                 PromptKind::EditAddress => "Address changed; Resume continues from where it stopped",
+                                PromptKind::Comment => "Comment saved",
                             });
                         }
                         Err(e) => self.set_note(format!("Not changed: {}", e)),
@@ -1487,7 +1558,55 @@ impl IcedApp {
                 SettingToggle::SilentMode => s.silent_mode = on,
                 SettingToggle::DeepExtraction => s.extraction.deep = on,
                 SettingToggle::DeleteInfoFiles => s.extraction.delete_info_files = on,
+                SettingToggle::NotifyAdded => s.notify_added = on,
+                SettingToggle::NotifyFinished => s.notify_finished = on,
+                SettingToggle::NotifyFailed => s.notify_failed = on,
+                SettingToggle::ConfirmExit => s.confirm_exit_downloading = on,
+                SettingToggle::SplitByHost => s.link_grabber.split_by_host = on,
+                SettingToggle::SearchPasswords => s.link_grabber.skip_password_search = !on,
+                SettingToggle::ExtractLowPriority => s.extraction.low_priority = on,
+                SettingToggle::DebugLog => s.debug_log = on,
             }),
+            Message::SetNumber(which, v) => {
+                let n: u32 = v.trim().parse().unwrap_or(0);
+                self.edit_settings(|s| match which {
+                    NumberSetting::MinBattery => s.min_battery_percent = n.min(100),
+                    NumberSetting::BackupMinutes => s.backup_minutes = n,
+                    NumberSetting::ConnectTimeout => s.connect_timeout_secs = n,
+                    NumberSetting::ReadTimeout => s.read_timeout_secs = n,
+                    NumberSetting::VideoMaxHeight => s.video_max_height = n,
+                    NumberSetting::LogDays => s.log_keep_days = n,
+                });
+            }
+            Message::SetIpVersion(v) => self.edit_settings(|s| s.ip_version = v),
+            Message::SetVideoFormat(v) => self.edit_settings(|s| s.video_format = v),
+            Message::SetExtractExists(v) => self.edit_settings(|s| s.extraction.if_exists = v),
+            Message::MoveSelected(to) => {
+                self.close_overlays();
+                let ids = self.selected.clone();
+                self.queue_manager.move_downloads(&ids, to);
+                self.prefs.sort = Column::Added;
+                self.prefs.sort_descending = false;
+            }
+            Message::ResetSelected => {
+                self.close_overlays();
+                for id in self.selected.clone() {
+                    if let Err(e) = self.queue_manager.reset(id) {
+                        self.set_note(format!("Not reset: {}", e));
+                        return Task::none();
+                    }
+                }
+                self.set_note("Reset: the download starts over when resumed");
+            }
+            Message::RemoveMissingFiles => {
+                self.close_overlays();
+                let n = self.queue_manager.remove_missing_files();
+                self.set_note(format!("Removed {} finished download(s) whose files are gone", n));
+            }
+            Message::BackupNow => match self.queue_manager.backup_list() {
+                Ok(p) => self.set_note(format!("List saved to {}", p.display())),
+                Err(e) => self.set_note(format!("Backup failed: {}", e)),
+            },
             Message::ReconnectNow => {
                 self.close_overlays();
                 let cmd = self.settings.reconnect_command.trim().to_string();
@@ -2947,6 +3066,16 @@ impl IcedApp {
                 return set_window_hidden(false);
             }
             Message::Exit => {
+                let busy = self.downloads.iter().any(|d| d.status == DownloadStatus::Downloading);
+                if busy && self.settings.confirm_exit_downloading && self.dialog != Some(Dialog::ConfirmExit) {
+                    self.close_overlays();
+                    self.dialog = Some(Dialog::ConfirmExit);
+                    // Bring the window back (exit can come from the tray).
+                    return self.update_inner(Message::ShowWindow);
+                }
+                return self.update_inner(Message::ExitNow);
+            }
+            Message::ExitNow => {
                 // Keep torrents' progress for the next start.
                 self.queue_manager.save_torrent_state();
                 return iced::exit();
