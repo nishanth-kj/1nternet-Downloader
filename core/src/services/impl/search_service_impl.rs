@@ -1,17 +1,10 @@
 use crate::config::SearchSource;
 use crate::services::{SearchResult, SearchServiceTrait};
+use super::rss_service_impl::child_text;
 use std::path::PathBuf;
 use std::time::Duration;
 
 pub struct SearchServiceImpl;
-
-fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
-    node.children()
-        .find(|c| c.is_element() && c.tag_name().name() == name)
-        .and_then(|c| c.text())
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-}
 
 impl SearchServiceTrait for SearchServiceImpl {
     fn query_url(&self, base_url: &str, api_key: &str, query: &str) -> String {

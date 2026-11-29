@@ -37,6 +37,7 @@ impl IcedApp {
             Dialog::Statistics => self.dialog_statistics(),
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
             Dialog::Search => self.dialog_search(),
+            Dialog::Grabber => self.dialog_grabber(),
         }
     }
 
@@ -1187,6 +1188,75 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
+    }
+
+    fn dialog_grabber(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let g = &self.grabber;
+        let depth_names = ["Only this page", "1 level of links", "2 levels", "3 levels"];
+        let mut depth_row = row![text("Follow links").size(12).width(Length::Fixed(100.0))].spacing(6).align_y(Alignment::Center);
+        for (i, name) in depth_names.iter().enumerate() {
+            depth_row = depth_row.push(
+                button(text(*name).size(11)).padding([3, 8]).on_press(Message::GrabDepth(i as u32)).style(flat_button(p, g.depth == i as u32)),
+            );
+        }
+        let mut body = column![
+            row![
+                text("Start page").size(12).width(Length::Fixed(100.0)),
+                text_input("https://example.com/downloads/", &g.url)
+                    .on_input(Message::GrabUrl)
+                    .on_submit(Message::RunGrab)
+                    .padding([6, 8])
+                    .size(12)
+                    .style(input_style(p)),
+                button(text(if g.busy { "Scanning…" } else { "Scan" }).size(12))
+                    .padding([6, 14])
+                    .on_press_maybe((!g.busy).then_some(Message::RunGrab))
+                    .style(primary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            depth_row,
+            row![
+                text("File types").size(12).width(Length::Fixed(100.0)),
+                text_input("zip pdf mp4", &g.extensions).on_input(Message::GrabExtensions).padding([5, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("Pages on the same site are followed (up to 300 pages). Files may be on other servers.").size(10.5).color(p.muted),
+        ]
+        .spacing(10);
+        if let Some(e) = &g.error {
+            body = body.push(text(e.clone()).size(11.5).color(p.danger));
+        }
+        let picked = g.found.iter().filter(|f| f.1).count();
+        if g.scanned {
+            body = body.push(horizontal_rule(1)).push(
+                row![
+                    text(format!("{} file(s) found, {} selected", g.found.len(), picked)).size(12),
+                    horizontal_space(),
+                    button(text("Select all").size(11)).padding([2, 8]).on_press(Message::GrabAll(true)).style(secondary_button(p)),
+                    button(text("Select none").size(11)).padding([2, 8]).on_press(Message::GrabAll(false)).style(secondary_button(p)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+            let mut list = column![].spacing(2);
+            for (i, (url, on)) in g.found.iter().enumerate().take(1000) {
+                list = list.push(checkbox(url.clone(), *on).on_toggle(move |b| Message::GrabToggle(i, b)).size(14).text_size(11.5));
+            }
+            body = body.push(scrollable(list).height(Length::Fixed(300.0)));
+        }
+        let footer = row![
+            horizontal_space(),
+            button(text(format!("Download {} file(s)", picked)).size(12))
+                .padding([6, 14])
+                .on_press_maybe((picked > 0).then_some(Message::GrabDownload))
+                .style(primary_button(p)),
+            button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
+        ]
+        .spacing(8);
+        self.dialog_frame_icon("\u{E774}", "Site grabber".into(), 760.0, body.into(), footer.into())
     }
 
     fn dialog_search(&self) -> Element<'_, Message> {
