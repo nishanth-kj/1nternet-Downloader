@@ -1,5 +1,6 @@
 #include "torrent_c_api.h"
 #include "manager.h"
+#include <algorithm>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -362,6 +363,23 @@ int32_t idr_torrent_flags(int32_t id) {
         return t ? t->GetFlags() : -1;
     } catch (...) {
         return -1;
+    }
+}
+
+int32_t idr_torrent_web_seeds(int32_t id, char* buf, int32_t buf_len) {
+    try {
+        auto t = Find(id);
+        if (!t) return 0;
+        std::string all;
+        for (const auto& s : t->WebSeeds()) all += s + "\n";
+        if (buf && buf_len > 0) {
+            const auto n = std::min<size_t>(all.size(), static_cast<size_t>(buf_len - 1));
+            std::memcpy(buf, all.data(), n);
+            buf[n] = '\0';
+        }
+        return static_cast<int32_t>(all.size());
+    } catch (...) {
+        return 0;
     }
 }
 

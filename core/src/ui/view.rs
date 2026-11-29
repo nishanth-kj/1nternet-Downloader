@@ -363,6 +363,9 @@ impl IcedApp {
             for c in FileCategory::ALL {
                 tree = tree.push(item(22, c.glyph(), c.label().into(), Filter::Category(c)));
             }
+            tree = tree
+                .push(item(22, "\u{E8AB}", "Torrents".into(), Filter::Torrents))
+                .push(item(40, "\u{E898}", "Seeding".into(), Filter::Seeding));
         }
         tree = tree
             .push(item(0, "\u{E823}", "Unfinished".into(), Filter::Unfinished))
@@ -372,12 +375,7 @@ impl IcedApp {
             .push(item(0, "\u{E916}", "Queued".into(), Filter::Queued))
             .push(item(0, "\u{E769}", "Paused".into(), Filter::Paused))
             .push(item(0, "\u{E783}", "Failed".into(), Filter::Failed))
-            .push(heading("PROTOCOL"))
-            .push(item(0, "\u{E8AB}", "Torrents".into(), Filter::Torrents))
-            .push(item(16, "\u{E898}", "Seeding".into(), Filter::Seeding))
-            .push(heading("ACTIVITY"))
-            .push(item(0, "\u{E9D2}", "Active".into(), Filter::Active))
-            .push(item(0, "\u{E769}", "Inactive".into(), Filter::Inactive));
+;
         let cats = self.queue_manager.torrent_settings().categories;
         if !cats.is_empty() {
             tree = tree.push(heading("CATEGORIES"));
@@ -562,75 +560,159 @@ impl IcedApp {
 
     fn view_details(&self) -> Element<'_, Message> {
         let p = self.palette;
-        let tab = |label: &'static str, t: DetailsTab| {
-            button(text(label).size(11.5))
-                .padding([3, 12])
-                .on_press(Message::SetDetailsTab(t))
-                .style(flat_button(p, self.details_tab == t))
-        };
         let selected = self.selected_snaps();
-        let torrent = matches!(selected.as_slice(), [d] if d.is_torrent);
-        let tabs = if torrent {
-            row![
-                tab("General", DetailsTab::General),
-                tab("Trackers", DetailsTab::Trackers),
-                tab("Peers", DetailsTab::Peers),
-                tab("Files", DetailsTab::Files),
-                tab("Pieces", DetailsTab::Pieces),
-            ]
-            .spacing(2)
-        } else {
-            row![tab("General", DetailsTab::General), tab("Connections", DetailsTab::Connections)].spacing(2)
+        let one = match selected.as_slice() {
+            [d] => Some(*d),
+            _ => None,
         };
+        let torrent = one.is_some_and(|d| d.is_torrent);
+        // Framed tab buttons with icons, along the bottom (torrent-client style).
+        let tab = |glyph: &'static str, label: &'static str, t: DetailsTab| {
+            let active = self.details_tab == t;
+            button(
+                row![icon(glyph, 12.0, if active { p.accent } else { p.muted }), text(label).size(11.5)]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            )
+            .padding([4, 12])
+            .on_press(Message::SetDetailsTab(t))
+            .style(move |_t: &iced::Theme, status| {
+                let hover = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+                iced::widget::button::Style {
+                    background: Some(iced::Background::Color(if active { p.selection } else if hover { p.hover } else { p.toolbar })),
+                    text_color: p.text,
+                    border: iced::Border { color: if active { p.accent } else { p.border }, width: 1.0, radius: 3.0.into() },
+                    ..Default::default()
+                }
+            })
+        };
+        let mut tabs = row![tab("\u{E946}", "General", DetailsTab::General)].spacing(6).align_y(Alignment::Center);
+        if torrent {
+            tabs = tabs
+                .push(tab("\u{E707}", "Trackers", DetailsTab::Trackers))
+                .push(tab("\u{E716}", "Peers", DetailsTab::Peers))
+                .push(tab("\u{E774}", "HTTP Sources", DetailsTab::HttpSources))
+                .push(tab("\u{E8B7}", "Content", DetailsTab::Content));
+        } else {
+            tabs = tabs
+                .push(tab("\u{E703}", "Connections", DetailsTab::Peers))
+                .push(tab("\u{E774}", "HTTP Sources", DetailsTab::HttpSources));
+        }
+        let tabs = tabs.push(horizontal_space()).push(tab("\u{E9D9}", "Speed", DetailsTab::Speed));
 
-        let content: Element<'_, Message> = match selected.as_slice() {
-            [] => text("Select a download to see its details. Double-click a row for all properties.")
-                .size(11.5)
-                .color(p.muted)
-                .into(),
-            [d] if d.is_torrent => {
-                let id = d.id;
-                match self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, t)| t) {
-                    None => text("Loading torrent details… (a magnet link shows them once its metadata arrives)").size(11.5).color(p.muted).into(),
-                    Some(t) => match self.details_tab {
-                        DetailsTab::Trackers => self.torrent_trackers(t),
-                        DetailsTab::Peers => self.torrent_peers(t),
-                        DetailsTab::Files => self.torrent_files(t),
-                        DetailsTab::Pieces => self.torrent_pieces(t),
-                        _ => self.torrent_general(id, t),
-                    },
+        let content: Element<'_, Message> = if self.details_tab == DetailsTab::Speed {
+            self.view_speed()
+        } else {
+            match (selected.as_slice(), one) {
+                ([], _) => text("Select a download to see its details. Double-click a row for all properties.")
+                    .size(11.5)
+                    .color(p.muted)
+                    .into(),
+                (_, Some(d)) if d.is_torrent => {
+                    let id = d.id;
+                    match self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, t)| t) {
+                        None => text("Loading torrent details… (a magnet link shows them once its metadata arrives)").size(11.5).color(p.muted).into(),
+                        Some(t) => match self.details_tab {
+                            DetailsTab::Trackers => self.torrent_trackers(t),
+                            DetailsTab::Peers => self.torrent_peers(t),
+                            DetailsTab::Content => self.torrent_files(t),
+                            DetailsTab::HttpSources => self.view_http_sources(id, true),
+                            _ => column![self.torrent_general(id, t), self.torrent_pieces(t)].spacing(10).into(),
+                        },
+                    }
+                }
+                (_, Some(d)) => match self.details_tab {
+                    DetailsTab::Peers => self.view_connections(d),
+                    DetailsTab::HttpSources => self.view_http_sources(d.id, false),
+                    _ => self.view_general(d),
+                },
+                (many, None) => {
+                    let total: u64 = many.iter().map(|d| d.total_bytes).sum();
+                    let done: u64 = many.iter().map(|d| d.downloaded_bytes).sum();
+                    let speed: f64 = many.iter().map(|d| d.speed_bytes_per_sec).sum();
+                    column![
+                        text(format!("{} downloads selected", many.len())).size(12),
+                        text(format!(
+                            "{} of {} downloaded · {}",
+                            format::bytes(done),
+                            format::bytes(total),
+                            if speed > 0.0 { format::rate(speed) } else { "idle".into() }
+                        ))
+                        .size(11.5)
+                        .color(p.muted),
+                    ]
+                    .spacing(4)
+                    .into()
                 }
             }
-            [d] => match self.details_tab {
-                DetailsTab::Connections => self.view_connections(d),
-                _ => self.view_general(d),
-            },
-            many => {
-                let total: u64 = many.iter().map(|d| d.total_bytes).sum();
-                let done: u64 = many.iter().map(|d| d.downloaded_bytes).sum();
-                let speed: f64 = many.iter().map(|d| d.speed_bytes_per_sec).sum();
-                column![
-                    text(format!("{} downloads selected", many.len())).size(12),
-                    text(format!(
-                        "{} of {} downloaded · {}",
-                        format::bytes(done),
-                        format::bytes(total),
-                        if speed > 0.0 { format::rate(speed) } else { "idle".into() }
-                    ))
-                    .size(11.5)
-                    .color(p.muted),
-                ]
-                .spacing(4)
-                .into()
-            }
         };
 
-        container(column![tabs, horizontal_rule(1), scrollable(container(content).padding([6, 2])).height(Length::Fill)].spacing(4))
-            .padding([6, 10])
-            .width(Length::Fill)
-            .height(Length::Fixed(if torrent { 240.0 } else { 180.0 }))
-            .style(panel(p, p.panel))
-            .into()
+        container(
+            column![
+                scrollable(container(content).padding([6, 4])).height(Length::Fill),
+                horizontal_rule(1),
+                container(tabs).padding([5, 2]),
+            ]
+            .spacing(2),
+        )
+        .padding([4, 10])
+        .width(Length::Fill)
+        .height(Length::Fixed(if torrent { 260.0 } else { 210.0 }))
+        .style(panel(p, p.panel))
+        .into()
+    }
+
+    /// HTTP Sources: a torrent's web seeds, or a file's address and its mirrors.
+    fn view_http_sources(&self, id: crate::model::DownloadId, torrent: bool) -> Element<'_, Message> {
+        let p = self.palette;
+        let sources = self.queue_manager.http_sources(id);
+        if sources.is_empty() {
+            return text(if torrent { "This torrent has no HTTP sources (web seeds)." } else { "No address." })
+                .size(11.5)
+                .color(p.muted)
+                .into();
+        }
+        let mut col = column![text(if torrent { "Web seeds" } else { "Address and mirrors (Add dialog › Mirrors)" }).size(11).color(p.muted)].spacing(4);
+        for (i, s) in sources.into_iter().enumerate() {
+            let label = if torrent { "Web seed" } else if i == 0 { "Main" } else { "Mirror" };
+            col = col.push(
+                row![
+                    text(label).size(11).color(p.muted).width(Length::Fixed(70.0)),
+                    text(s).size(11.5).wrapping(Wrapping::Glyph),
+                ]
+                .spacing(8),
+            );
+        }
+        col.into()
+    }
+
+    /// Speed: the whole app's download speed and the selected item's, last five minutes.
+    fn view_speed(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let total = self.speed_total.back().copied().unwrap_or(0.0);
+        let sel = self.speed_selected.back().copied().unwrap_or(0.0);
+        let graph = crate::ui::speed_graph::SpeedGraph {
+            total: self.speed_total.iter().copied().collect(),
+            selected: if self.speed_selected_id.is_some() { self.speed_selected.iter().copied().collect() } else { Vec::new() },
+            total_color: p.accent,
+            selected_color: p.warning,
+            grid_color: p.border,
+            text_color: p.muted,
+        };
+        column![
+            row![
+                icon("\u{E9D9}", 11.0, p.accent),
+                text(format!("All downloads {}", format::rate(total))).size(11.5),
+                Space::with_width(Length::Fixed(16.0)),
+                icon("\u{E9D9}", 11.0, p.warning),
+                text(if self.speed_selected_id.is_some() { format!("Selected {}", format::rate(sel)) } else { "Select a download to add its line".into() }).size(11.5).color(p.muted),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            iced::widget::canvas(graph).width(Length::Fill).height(Length::Fixed(128.0)),
+        ]
+        .spacing(6)
+        .into()
     }
 
     /// The segment map: one bar per connection, sized by its share of the file.

@@ -1021,6 +1021,17 @@ impl QueueServiceImpl {
         }
     }
 
+/// HTTP sources of a download: a torrent's web seeds, or a file's address and mirrors.
+    pub fn http_sources(&self, id: DownloadId) -> Vec<String> {
+        if let Some(lt) = self.live_torrent(id) {
+            return TorrentServiceImpl::web_seeds(lt);
+        }
+        match self.tasks.read().get(&id) {
+            Some(m) => std::iter::once(m.task.url.clone()).chain(m.task.mirrors()).collect(),
+            None => Vec::new(),
+        }
+    }
+
     pub fn torrent_connect_peer(&self, id: DownloadId, ip: &str, port: u16) -> bool {
         self.live_torrent(id).is_some_and(|lt| TorrentServiceImpl::connect_peer(lt, ip, port))
     }

@@ -118,11 +118,21 @@ version numbers, drafts and prereleases are ignored, and "no release yet" (404) 
 up to date. When a newer version exists, the status bar says so and Help › Download
 version X opens the release page. Nothing is downloaded or installed automatically.
 
-## Torrent panel
+## Bottom panel and sidebar
 
-With one torrent selected, the panel under the list shows General, Trackers, Peers, Files
-and Pieces (the same views as Torrent details), refreshed about once a second. Peers has
-the Add a peer box and Ban buttons; Files has the priorities.
+The panel under the list has framed tabs with icons along its bottom edge, like a torrent
+client:
+
+- Torrent selected: General (details and the pieces map), Trackers, Peers (add / ban),
+  HTTP Sources (the torrent's web seeds, read through `idr_torrent_web_seeds`) and Content
+  (files and priorities). Refreshed about once a second.
+- File selected: General, Connections and HTTP Sources (the address and any mirrors).
+- Speed (right-hand side, always available): a live graph of the last five minutes, one
+  sample a second: all downloads, plus the selected download as a second line
+  (`ui/speed_graph.rs`, drawn on an Iced canvas).
+
+Sidebar: Torrents and Seeding are part of the All Downloads tree (no separate Protocol or
+Activity sections).
 
 ## Site grabber
 

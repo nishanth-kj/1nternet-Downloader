@@ -419,6 +419,13 @@ int TorrentTask::GetFlags() const {
     return out;
 }
 
+std::vector<std::string> TorrentTask::WebSeeds() const {
+    std::vector<std::string> out;
+    if (!m_impl || !m_impl->handle.is_valid()) return out;
+    for (const auto& s : m_impl->handle.url_seeds()) out.push_back(s);
+    return out;
+}
+
 bool TorrentTask::ConnectPeer(const std::string& ip, int port) {
     if (!m_impl || !m_impl->handle.is_valid() || port <= 0 || port > 65535) return false;
     lt::error_code ec;
