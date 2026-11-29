@@ -1,6 +1,7 @@
 //! Main window layout: menu bar, toolbar, category tree, download list, details and status bar.
 
 use crate::model::DownloadStatus;
+use crate::ui::i18n::tr;
 use crate::services::DownloadSnapshot;
 use crate::ui::app::{MainTab, search_input_id, DetailsTab, Dialog, Filter, IcedApp, MenuKind, Message};
 use crate::ui::format::{self, CategoryGlyph, FileCategory};
@@ -197,7 +198,7 @@ impl IcedApp {
                 + MenuKind::ALL
                     .iter()
                     .take_while(|k| **k != kind)
-                    .map(|k| menu_title_width(k.label()))
+                    .map(|k| menu_title_width(&tr(k.label())))
                     .sum::<f32>();
             layers = layers.push(self.click_away());
             layers = layers.push(
@@ -244,8 +245,8 @@ impl IcedApp {
         let mut bar = row![].spacing(0).padding([0, 6]).align_y(Alignment::Center);
         for kind in MenuKind::ALL {
             bar = bar.push(
-                button(container(text(kind.label()).size(12)).center_x(Length::Fill))
-                    .width(Length::Fixed(menu_title_width(kind.label())))
+                button(container(text(tr(kind.label())).shaping(crate::ui::i18n::shaping()).size(12)).center_x(Length::Fill))
+                    .width(Length::Fixed(menu_title_width(&tr(kind.label()))))
                     .padding([2, 0])
                     .on_press(Message::OpenMenu(kind))
                     .style(flat_button(p, self.menu == Some(kind))),
@@ -274,13 +275,14 @@ impl IcedApp {
             let b = button(
                 column![
                     icon(glyph, 18.0, if msg.is_some() { p.text } else { p.muted }),
-                    text(label).size(10.5),
+                    text(tr(label).replace(' ', " ")).size(10.5).wrapping(Wrapping::None).shaping(crate::ui::i18n::shaping()),
                 ]
                 .align_x(Alignment::Center)
                 .spacing(1),
             )
-            .width(Length::Fixed(68.0))
-            .padding([4, 2])
+            // Translated labels are often longer: let the button fit its label.
+            .width(if crate::ui::i18n::active() { Length::Shrink } else { Length::Fixed(68.0) })
+            .padding(if crate::ui::i18n::active() { [4, 6] } else { [4, 2] })
             .on_press_maybe(msg)
             .style(flat_button(p, false));
             // Tooltips draw above everything, so hide them while a dialog or menu is open.
@@ -342,7 +344,7 @@ impl IcedApp {
                 row![
                     Space::with_width(Length::Fixed(indent as f32)),
                     icon(glyph, 12.0, if active { p.text } else { p.muted }).width(Length::Fixed(20.0)),
-                    text(label).size(12).wrapping(Wrapping::None),
+                    text(tr(&label)).size(12).wrapping(Wrapping::None).shaping(crate::ui::i18n::shaping()),
                     horizontal_space(),
                     text(if n > 0 { n.to_string() } else { String::new() }).size(10.5).color(p.muted),
                 ]
@@ -353,7 +355,7 @@ impl IcedApp {
             .on_press(Message::SelectFilter(f))
             .style(flat_button(p, active))
         };
-        let heading = |s: &'static str| container(text(s).size(10.5).color(p.muted)).padding(Padding { top: 10.0, bottom: 2.0, left: 10.0, right: 0.0 });
+        let heading = |s: &'static str| container(text(tr(s)).size(10.5).color(p.muted).shaping(crate::ui::i18n::shaping())).padding(Padding { top: 10.0, bottom: 2.0, left: 10.0, right: 0.0 });
 
         let mut tree = column![
             row![
@@ -449,7 +451,21 @@ impl IcedApp {
             };
             header = header.push(
                 button(
-                    row![text(c.label()).size(11.5).wrapping(Wrapping::None), icon(arrow, 9.0, p.muted)]
+                    {
+                        // Give the label room so it never wraps; the cell clips what doesn't fit.
+                        let label = text(tr(c.label())).shaping(crate::ui::i18n::shaping()).size(11.5).wrapping(Wrapping::None);
+                        if crate::ui::i18n::active() {
+                            row![
+                                icon(arrow, 9.0, p.muted),
+                                // Unlimited width (no wrapping); the cell shows what fits.
+                                iced::widget::scrollable(label).direction(iced::widget::scrollable::Direction::Horizontal(
+                                    iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0).margin(0),
+                                )),
+                            ]
+                        } else {
+                            row![label, icon(arrow, 9.0, p.muted)]
+                        }
+                    }
                         .spacing(6)
                         .align_y(Alignment::Center),
                 )
@@ -468,12 +484,12 @@ impl IcedApp {
 
         let rows = self.visible();
         let body: Element<'_, Message> = if rows.is_empty() {
-            let msg = if self.downloads.is_empty() {
+            let msg = tr(if self.downloads.is_empty() {
                 "No downloads yet. Click “Add URL” (Ctrl+N), paste a link, or send one from your browser."
             } else {
                 "Nothing matches this category or search."
-            };
-            container(text(msg).size(12).color(p.muted)).padding(24).center_x(Length::Fill).into()
+            });
+            container(text(msg).size(12).color(p.muted).shaping(crate::ui::i18n::shaping())).padding(24).center_x(Length::Fill).into()
         } else {
             let mut list = column![];
             for (i, d) in rows.iter().enumerate() {
@@ -497,8 +513,18 @@ impl IcedApp {
             let el: Element<'a, Message> = match c {
                 Column::FileName => {
                     let cat = FileCategory::from_filename(&d.filename);
+                    let site_icon = self
+                        .prefs
+                        .show_site_icons
+                        .then(|| url::Url::parse(&d.url).ok().and_then(|u| u.host_str().map(str::to_string)))
+                        .flatten()
+                        .and_then(|h| self.site_icons.get(&h).cloned().flatten());
+                    let lead: Element<'a, Message> = match site_icon {
+                        Some(h) => iced::widget::image(h).width(Length::Fixed(13.0)).height(Length::Fixed(13.0)).into(),
+                        None => icon(cat.glyph(), 12.0, p.muted).into(),
+                    };
                     container(row![
-                        container(icon(cat.glyph(), 12.0, p.muted))
+                        container(lead)
                             .width(Length::Fixed(20.0))
                             .padding(Padding { top: 2.0, ..Padding::ZERO }),
                         text(&d.filename).size(11.5).wrapping(Wrapping::Glyph),
@@ -570,7 +596,7 @@ impl IcedApp {
         let p = self.palette;
         let tab = |glyph: &'static str, label: String, t: MainTab| {
             let active = self.main_tab == t;
-            button(row![icon(glyph, 13.0, if active { p.text } else { p.muted }), text(label).size(12.5)].spacing(7).align_y(Alignment::Center))
+            button(row![icon(glyph, 13.0, if active { p.text } else { p.muted }), text(label).size(12.5).shaping(crate::ui::i18n::shaping())].spacing(7).align_y(Alignment::Center))
                 .padding([6, 16])
                 .on_press(Message::SetMainTab(t))
                 .style(move |_t: &iced::Theme, status| {
@@ -586,9 +612,9 @@ impl IcedApp {
         let waiting = self.link_grabber.rows.len();
         container(
             row![
-                tab("\u{E896}", format!("Downloads ({})", self.downloads.len()), MainTab::Downloads),
-                tab("\u{E71B}", if waiting > 0 { format!("Link Grabber ({})", waiting) } else { "Link Grabber".into() }, MainTab::LinkGrabber),
-                tab("\u{E721}", "Search".into(), MainTab::Search),
+                tab("\u{E896}", format!("{} ({})", tr("Downloads"), self.downloads.len()), MainTab::Downloads),
+                tab("\u{E71B}", if waiting > 0 { format!("{} ({})", tr("Link Grabber"), waiting) } else { tr("Link Grabber") }, MainTab::LinkGrabber),
+                tab("\u{E721}", tr("Search"), MainTab::Search),
             ]
             .spacing(4),
         )
@@ -610,7 +636,7 @@ impl IcedApp {
         let tab = |glyph: &'static str, label: &'static str, t: DetailsTab| {
             let active = self.details_tab == t;
             button(
-                row![icon(glyph, 12.0, if active { p.text } else { p.muted }), text(label).size(11.5)]
+                row![icon(glyph, 12.0, if active { p.text } else { p.muted }), text(tr(label)).size(11.5).shaping(crate::ui::i18n::shaping())]
                     .spacing(6)
                     .align_y(Alignment::Center),
             )
@@ -644,14 +670,14 @@ impl IcedApp {
             self.view_speed()
         } else {
             match (selected.as_slice(), one) {
-                ([], _) => text("Select a download to see its details. Double-click a row for all properties.")
+                ([], _) => text(tr("Select a download to see its details. Double-click a row for all properties.")).shaping(crate::ui::i18n::shaping())
                     .size(11.5)
                     .color(p.muted)
                     .into(),
                 (_, Some(d)) if d.is_torrent => {
                     let id = d.id;
                     match self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, t)| t) {
-                        None => text("Loading torrent details… (a magnet link shows them once its metadata arrives)").size(11.5).color(p.muted).into(),
+                        None => text(tr("Loading torrent details… (a magnet link shows them once its metadata arrives)")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).into(),
                         Some(t) => match self.details_tab {
                             DetailsTab::Trackers => self.torrent_trackers(t),
                             DetailsTab::Peers => self.torrent_peers(t),
@@ -832,7 +858,7 @@ impl IcedApp {
     pub(super) fn view_connections<'a>(&'a self, d: &'a DownloadSnapshot) -> Element<'a, Message> {
         let p = self.palette;
         if d.segments.is_empty() {
-            return text("This download uses a single connection (no segment data yet, or the server doesn't support ranges).")
+            return text(tr("This download uses a single connection (no segment data yet, or the server doesn't support ranges).")).shaping(crate::ui::i18n::shaping())
                 .size(11.5)
                 .color(p.muted)
                 .into();
@@ -880,21 +906,21 @@ impl IcedApp {
         let p = self.palette;
         let active = self.count(Filter::Downloading);
         let speed: f64 = self.downloads.iter().map(|d| d.speed_bytes_per_sec).sum();
-        let note = self.status_note.clone().unwrap_or_else(|| "Ready".into());
+        let note = self.status_note.clone().unwrap_or_else(|| tr("Ready"));
         let sep = || container(vertical_rule(1)).height(Length::Fixed(14.0));
         container(
             row![
-                text(note).size(11.5),
+                text(note).size(11.5).shaping(crate::ui::i18n::shaping()),
                 horizontal_space(),
-                text(format!("{} items", self.downloads.len())).size(11.5).color(p.muted),
+                text(format!("{} {}", self.downloads.len(), tr("items"))).size(11.5).color(p.muted).shaping(crate::ui::i18n::shaping()),
                 sep(),
-                text(format!("{} active", active)).size(11.5).color(p.muted),
+                text(format!("{} {}", active, tr("active"))).size(11.5).color(p.muted).shaping(crate::ui::i18n::shaping()),
                 sep(),
                 text(match self.settings.effective_limit_bytes() {
-                    0 => "No speed limit".to_string(),
-                    b => format!("Limit {}/s", format::bytes(b)),
+                    0 => tr("No speed limit"),
+                    b => format!("{} {}/s", tr("Limit"), format::bytes(b)),
                 })
-                .size(11.5)
+                .size(11.5).shaping(crate::ui::i18n::shaping())
                 .color(p.muted),
                 sep(),
                 row![
@@ -904,7 +930,7 @@ impl IcedApp {
                 .spacing(4)
                 .align_y(Alignment::Center),
                 sep(),
-                text(format!("Folder: {}", self.settings.download_dir)).size(11.5).color(p.muted).wrapping(Wrapping::None),
+                text(format!("{}: {}", tr("Folder"), self.settings.download_dir)).size(11.5).shaping(crate::ui::i18n::shaping()).color(p.muted).wrapping(Wrapping::None),
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -1110,7 +1136,7 @@ impl IcedApp {
         for e in entries {
             col = col.push(match e {
                 MenuEntry::Separator => Element::from(container(horizontal_rule(1)).padding([3, 6])),
-                MenuEntry::Heading(h) => container(text(h).size(10.5).color(p.muted)).padding([4, 12]).into(),
+                MenuEntry::Heading(h) => container(text(h).size(10.5).color(p.muted).shaping(crate::ui::i18n::shaping())).padding([4, 12]).into(),
                 MenuEntry::Item { label, shortcut, msg, checked } => {
                     let enabled = msg.is_some();
                     let mark = match checked {
@@ -1120,7 +1146,7 @@ impl IcedApp {
                     button(
                         row![
                             icon(mark, 11.0, p.text).width(Length::Fixed(20.0)),
-                            text(label).size(12).color(if enabled { p.text } else { p.muted }),
+                            text(label).size(12).color(if enabled { p.text } else { p.muted }).shaping(crate::ui::i18n::shaping()),
                             horizontal_space(),
                             text(shortcut).size(10.5).color(p.muted),
                         ]
