@@ -1,68 +1,65 @@
-NON-COMMERCIAL LICENSE
+# 1nternet Downloader License
 
 Copyright (c) 2026 Nishanth K J
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to use,
-copy, modify, and distribute the Software solely for personal,
-educational, research, and other non-commercial purposes, subject to the
-following conditions:
+This license covers 1nternet Downloader ("the Software"): the desktop app, the
+Android app, the browser extension and the website in this repository. There are
+two licenses. Which one applies depends on who uses the Software.
 
-1. NON-COMMERCIAL USE ONLY
+## Free License
 
-The Software may not be used, directly or indirectly, for any commercial
-purpose without prior written permission from the copyright holder.
+You may use, copy, modify, run and redistribute the Software free of charge if
+you are:
 
-Commercial use includes, but is not limited to:
+- an individual using it for yourself, including for your own work;
+- a non-profit organization, charity or open-source project;
+- a school, university or other educational or research institution, or a
+  student or teacher using it for learning or teaching;
+- a for-profit company or other organization with 3 or fewer people
+  (employees and contractors together); or
+- anyone evaluating the Software for up to 30 days before buying a Company
+  License.
 
-- Using the Software in a commercial product or service.
-- Using the Software in a business or organization for commercial purposes.
-- Selling the Software or modified versions of the Software.
-- Selling products or services that substantially rely on the Software.
-- Using the Software to provide paid services.
-- Including the Software in proprietary commercial software.
-- Using the Software for commercial advertising, monetization, or revenue
-  generation.
+## Company License (paid)
 
-2. PERSONAL AND EDUCATIONAL USE
+A for-profit company or organization with 4 or more people (employees and
+contractors together) needs a Company License to use the Software, to use it
+inside its business, to include it in a product or service, or to offer services
+that rely on it.
 
-You may freely use, copy, modify, study, and run the Software for:
+You get a Company License by sponsoring the project on GitHub at a company tier:
+<https://github.com/sponsors/nishanth-kj>
 
-- Personal projects.
-- Educational purposes.
-- Academic research.
-- Non-commercial experimentation.
-- Non-commercial open-source projects.
+The license lasts while the sponsorship stays active, for the number of people
+the chosen tier covers. Other terms (one-time payment, more people, support,
+custom terms) can be agreed in writing with Nishanth K J, through the same
+GitHub account.
 
-3. REDISTRIBUTION
+## Conditions for both licenses
 
-You may redistribute the Software or modified versions for non-commercial
-purposes provided that:
+- Keep this license and the copyright notice with every copy, changed or not.
+- Changed versions must say clearly that they were changed.
+- You may not sell the Software itself, or changed versions of it, as your own
+  product, or remove or hide the attribution to Nishanth K J.
+- You may not use the name "1nternet Downloader" or "1IDM" for a changed
+  version without written permission.
 
-- This license is included with the Software.
-- The original copyright notice is retained.
-- Proper attribution to Nishanth K J is maintained.
-- Modified versions clearly indicate that modifications were made.
+## Third-party components
 
-4. COMMERCIAL LICENSE
+Parts that come from other projects keep their own licenses, which this
+license does not change. Among them: libtorrent (BSD), Boost (Boost Software
+License), OpenSSL (Apache-2.0), FFmpeg (LGPL-2.1 or later, shared build with its
+LICENSE.txt), libcurl (curl license) and libtorrent4j (MIT).
 
-Commercial use is permitted only with explicit written permission from
-Nishanth K J.
-
-A separate commercial license may be granted by the copyright holder under
-terms agreed upon by both parties.
-
-5. NO WARRANTY
+## No warranty
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+FROM THE USE OF THE SOFTWARE.
 
-IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR
-OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+## Copyright
 
-6. COPYRIGHT
-
-Copyright (c) 2026 Nishanth K J.
-All rights reserved except for the permissions expressly granted by this
-license.
+Copyright (c) 2026 Nishanth K J. All rights reserved except for the
+permissions this license grants.
