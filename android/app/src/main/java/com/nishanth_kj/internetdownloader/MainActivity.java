@@ -144,6 +144,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             refreshDownloads();
         });
         findViewById(R.id.menuClearCompleted).setOnClickListener(v -> { closeMenu(); clearCompleted(); });
+        findViewById(R.id.menuExportLinks).setOnClickListener(v -> { closeMenu(); exportLinks(); });
         findViewById(R.id.menuAbout).setOnClickListener(v -> { closeMenu(); showAbout(); });
         findViewById(R.id.menuBackup).setOnClickListener(v -> {
             closeMenu();
@@ -370,10 +371,19 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             labels.add((t == webView ? "● " : "") + (title != null && !title.isEmpty() ? title : url != null ? url : "New tab"));
         }
         labels.add("+ New tab");
+        labels.add("+ New private tab");
+        labels.add("★ Bookmark this page");
+        labels.add("Bookmarks…");
+        labels.add("Add this page to the home screen");
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Tabs (" + tabs.size() + ")")
                 .setItems(labels.toArray(new String[0]), (dlg, which) -> {
-                    if (which == tabs.size()) newTab();
+                    int extra = which - tabs.size();
+                    if (extra == 0) newTab(false);
+                    else if (extra == 1) newTab(true);
+                    else if (extra == 2) addBookmark();
+                    else if (extra == 3) showBookmarks();
+                    else if (extra == 4) addHomeShortcut();
                     else switchTab(tabs.get(which));
                 })
                 .setNeutralButton("Close this tab", (dlg, w) -> closeTab(webView))
@@ -381,9 +391,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .show();
     }
 
-    private void newTab() {
+    /** Private tabs keep no cache, form data or history and are wiped when closed. */
+    private final java.util.Set<WebView> privateTabs = new java.util.HashSet<>();
+
+    private void newTab(boolean isPrivate) {
         WebView w = new WebView(this);
         setupWebView(w);
+        if (isPrivate) {
+            privateTabs.add(w);
+            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_NO_CACHE);
+            w.getSettings().setSaveFormData(false);
+            Toast.makeText(this, "Private tab: nothing is cached or kept after it closes (cookies are shared with other tabs)", Toast.LENGTH_LONG).show();
+        }
         w.getSettings().setUserAgentString(webView.getSettings().getUserAgentString());
         tabs.add(w);
         switchTab(w);
@@ -415,8 +434,121 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         int i = tabs.indexOf(w);
         tabs.remove(w);
         switchTab(tabs.get(Math.max(0, i - 1)));
+        if (privateTabs.remove(w)) {
+            w.clearHistory();
+            w.clearCache(true);
+            w.clearFormData();
+        }
         w.destroy();
         updateTabsButton();
+    }
+
+    private void addBookmark() {
+        String url = webView.getUrl();
+        if (url == null || !url.startsWith("http")) return;
+        try {
+            AppSettings s = new AppSettings(this);
+            org.json.JSONArray all = s.bookmarks();
+            String title = webView.getTitle();
+            all.put(new org.json.JSONObject().put("title", title == null || title.isEmpty() ? url : title).put("url", url));
+            s.raw().edit().putString(AppSettings.BOOKMARKS, all.toString()).apply();
+            Toast.makeText(this, "Bookmarked", Toast.LENGTH_SHORT).show();
+        } catch (org.json.JSONException ignored) {
+            // nothing saved
+        }
+    }
+
+    private void showBookmarks() {
+        AppSettings s = new AppSettings(this);
+        org.json.JSONArray all = s.bookmarks();
+        if (all.length() == 0) {
+            Toast.makeText(this, "No bookmarks yet (Tabs › Bookmark this page)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] titles = new String[all.length()];
+        for (int i = 0; i < all.length(); i++) titles[i] = all.optJSONObject(i).optString("title");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Bookmarks")
+                .setItems(titles, (dlg, which) -> webView.loadUrl(all.optJSONObject(which).optString("url")))
+                .setNeutralButton("Delete…", (dlg, w) -> new MaterialAlertDialogBuilder(this)
+                        .setTitle("Delete a bookmark")
+                        .setItems(titles, (d2, which) -> {
+                            all.remove(which);
+                            s.raw().edit().putString(AppSettings.BOOKMARKS, all.toString()).apply();
+                        })
+                        .show())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** Pins the current page to the launcher; it opens in the built-in browser. */
+    private void addHomeShortcut() {
+        String url = webView.getUrl();
+        if (url == null || !url.startsWith("http")) return;
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(this, "Home screen shortcuts need Android 8 or newer", Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            Toast.makeText(this, "Your launcher doesn't accept shortcuts", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent open = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("open_url", url);
+        String title = webView.getTitle() == null || webView.getTitle().isEmpty() ? url : webView.getTitle();
+        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "page-" + url.hashCode())
+                .setShortLabel(title.length() > 24 ? title.substring(0, 24) : title)
+                .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setIntent(open)
+                .build();
+        sm.requestPinShortcut(info, null);
+    }
+
+    /** Shares every download address in the list as text. */
+    private void exportLinks() {
+        StringBuilder sb = new StringBuilder();
+        for (DownloadStore.Record rec : store.loadAll()) sb.append(rec.url).append('\n');
+        if (sb.length() == 0) {
+            Toast.makeText(this, "The list is empty", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, sb.toString());
+        startActivity(Intent.createChooser(send, "Export download links"));
+    }
+
+    /** Unpacks a .zip next to it, into a folder with the same name (paths outside it are skipped). */
+    private void extractZip(File zip) {
+        Toast.makeText(this, "Extracting " + zip.getName() + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            File dir = new File(zip.getParentFile(), zip.getName().replaceFirst("(?i)\\.zip$", ""));
+            int count = 0;
+            String error = null;
+            try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.FileInputStream(zip))) {
+                String root = dir.getCanonicalPath() + File.separator;
+                java.util.zip.ZipEntry e;
+                byte[] buf = new byte[256 * 1024];
+                while ((e = in.getNextEntry()) != null) {
+                    File out = new File(dir, e.getName());
+                    if (!out.getCanonicalPath().startsWith(root)) continue; // "zip slip"
+                    if (e.isDirectory()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        out.mkdirs();
+                        continue;
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    out.getParentFile().mkdirs();
+                    try (java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    count++;
+                }
+            } catch (Exception ex) {
+                error = ex.getMessage();
+            }
+            final String msg = error == null ? "Extracted " + count + " file(s) to " + dir.getName() : "Couldn't extract: " + error;
+            runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+        }, "unzip").start();
     }
 
     private void updateTabsButton() {
@@ -443,6 +575,12 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             return;
         }
         if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("magnet:")) {
+            if (url.contains(" ") || !url.contains(".")) {
+                // Not an address: search for it.
+                String prefix = AppSettings.SEARCH_ENGINES[new AppSettings(this).searchEngine()][1];
+                webView.loadUrl(prefix + android.net.Uri.encode(url));
+                return;
+            }
             url = "https://" + url;
         }
         if (shouldGrabUrl(url) && (url.toLowerCase(Locale.US).startsWith("magnet:") || looksLikeDirectFile(url))) {
@@ -474,6 +612,13 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     // prompting the user for a save path.
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        String pinned = intent.getStringExtra("open_url");
+        if (pinned != null && pinned.startsWith("http")) {
+            // A page pinned to the home screen.
+            showBrowserTab();
+            webView.loadUrl(pinned);
+            return;
+        }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             String shared = firstLink(intent.getStringExtra(Intent.EXTRA_TEXT));
             if (shared == null) {
@@ -512,7 +657,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void startDownloadFromUrl(String url, int threads) {
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         if (destFolder == null) return;
         AppSettings settings = new AppSettings(this);
         if (settings.wifiOnly() && AppSettings.onMobileData(this)) {
@@ -725,7 +870,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     String url = etUrl.getText() != null ? etUrl.getText().toString().trim() : "";
                     if (!url.isEmpty()) {
                         int threads = (int) sliderThreads.getValue();
-                        File destFolder = getExternalFilesDir(null);
+                        File destFolder = AppSettings.downloadDir(this);
                         String destPath = new File(destFolder, "download_" + System.currentTimeMillis()).getAbsolutePath();
                         startDownloadFromUrl(url, threads);
                     }
@@ -794,7 +939,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void openDownloadsFolder() {
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         if (destFolder == null) return;
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(Uri.parse(destFolder.getAbsolutePath()), "resource/folder");
@@ -995,7 +1140,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
 
     private void restorePersistedDownloads() {
         restoring = true;
-        File destFolder = getExternalFilesDir(null);
+        File destFolder = AppSettings.downloadDir(this);
         for (DownloadStore.Record record : store.loadAll()) {
             if (record.torrent) {
                 File save = record.destination != null ? new File(record.destination) : destFolder;
@@ -1036,23 +1181,52 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     @Override
     public void onOpen(DownloadItem item) {
         File f = new File(item.destination);
-        if (item.isTorrent || !f.isFile()) {
+        if (item.isTorrent) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(item.filename)
+                    .setItems(new String[] {"Open folder", "Add a tracker…"}, (d, which) -> {
+                        if (which == 0) openFile(item);
+                        else askTracker(item.id);
+                    })
+                    .show();
+            return;
+        }
+        if (!f.isFile()) {
             openFile(item);
             return;
         }
         java.util.List<String> options = new java.util.ArrayList<>(java.util.Arrays.asList("Open", "Verify checksum…"));
         if (FileTools.canMoveToDownloads()) options.add("Move to Download/" + FileTools.PUBLIC_FOLDER);
+        final boolean zip = f.getName().toLowerCase(Locale.US).endsWith(".zip");
+        if (zip) options.add("Extract here");
         new MaterialAlertDialogBuilder(this)
                 .setTitle(item.filename)
                 .setItems(options.toArray(new String[0]), (d, which) -> {
                     if (which == 0) openFile(item);
                     else if (which == 1) askChecksum(f);
+                    else if (zip && which == options.size() - 1) extractZip(f);
                     else new Thread(() -> {
                         android.net.Uri moved = FileTools.moveToDownloads(this, f);
                         runOnUiThread(() -> Toast.makeText(this, moved != null
                                 ? "Moved to Download/" + FileTools.PUBLIC_FOLDER : "Couldn't move the file", Toast.LENGTH_LONG).show());
                     }, "move").start();
                 })
+                .show();
+    }
+
+    private void askTracker(int id) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("udp://tracker.example.org:1337/announce");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Add a tracker")
+                .setView(input)
+                .setPositiveButton("Add", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    boolean ok = (url.startsWith("udp://") || url.startsWith("http://") || url.startsWith("https://"))
+                            && TorrentEngine.get().addTracker(id, url);
+                    Toast.makeText(this, ok ? "Tracker added" : "Couldn't add it (needs udp://, http:// or https://)", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 

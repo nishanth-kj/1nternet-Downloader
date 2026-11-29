@@ -51,6 +51,12 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.RENAME_DUPLICATES, "Save with a new name if the file exists",
                 "Otherwise the old file is replaced", settings.renameDuplicates());
         number(AppSettings.SPEED_KBPS, "Speed limit for all downloads (KB/s, 0 = none)", settings.speedLimitKbps());
+        number(AppSettings.MAX_ACTIVE, "Downloads at once (0 = no limit; others wait)", settings.maxActive());
+        toggle(AppSettings.AUTO_RETRY, "Retry failed downloads", "Up to 3 times, 15 seconds apart", settings.autoRetry());
+        toggle(AppSettings.KEEP_AWAKE, "Keep the phone awake while downloading", "Stops Android from pausing downloads when the screen is off", settings.keepAwake());
+        if (AppSettings.sdCardDir(this) != null) {
+            toggle(AppSettings.STORAGE_SD, "Save new downloads on the memory card", "Otherwise they are saved on the phone", settings.storageSd());
+        }
 
         heading("Appearance");
         android.widget.RadioGroup theme = new android.widget.RadioGroup(this);
@@ -101,6 +107,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.T_PORT_MAPPING, "Port mapping (UPnP / NAT-PMP)", "Lets other peers connect to you", settings.torrentPortMapping());
         toggle(AppSettings.T_RANDOM_PORT, "Random port each start", "", settings.torrentRandomPort());
         toggle(AppSettings.T_SEQUENTIAL, "Download in order (sequential)", "Lets you play a video while it downloads", settings.torrentSequential());
+        toggle(AppSettings.T_UTP, "µTP (uTP)", "Lighter connections that give way to other traffic", settings.torrentUtp());
+        toggle(AppSettings.T_ANONYMOUS, "Anonymous mode", "Don't tell peers and trackers which app this is", settings.torrentAnonymous());
+        choice(AppSettings.T_ENCRYPTION, "Encryption", new String[] {"Prefer encryption", "Require encryption", "No encryption"}, settings.torrentEncryption());
         toggle(AppSettings.T_KEEP_SEEDING, "Keep sharing after downloading", "Off: pause each torrent when it finishes", settings.torrentKeepSeeding());
         number(AppSettings.T_DOWN_KBPS, "Download limit (KB/s, 0 = none)", settings.torrentDownKbps());
         number(AppSettings.T_UP_KBPS, "Upload limit (KB/s, 0 = none)", settings.torrentUpKbps());
@@ -110,6 +119,9 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(AppSettings.PAUSE_LOW_BATTERY, "Pause downloads when the battery is low", "", settings.pauseOnLowBattery());
         heading("Browser");
         toggle(AppSettings.BLOCK_ADS, "Block ads and trackers", "Well-known ad and tracking domains", settings.blockAds());
+        String[] engines = new String[AppSettings.SEARCH_ENGINES.length];
+        for (int i = 0; i < engines.length; i++) engines[i] = AppSettings.SEARCH_ENGINES[i][0];
+        choice(AppSettings.SEARCH_ENGINE, "Search with", engines, settings.searchEngine());
         toggle(AppSettings.DESKTOP_SITE, "Desktop site", "Ask pages for their desktop version", settings.desktopSite());
 
         heading("Scheduler");
@@ -216,6 +228,22 @@ public class SettingsActivity extends AppCompatActivity {
             row.addView(remove);
             rssList.addView(row);
         }
+    }
+
+    /** One option out of several (radio buttons), stored as its index. */
+    private void choice(String key, String title, String[] options, int selected) {
+        label(title);
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        for (int i = 0; i < options.length; i++) {
+            android.widget.RadioButton b = new android.widget.RadioButton(this);
+            b.setId(android.view.View.generateViewId());
+            b.setText(options[i]);
+            b.setTag(i);
+            g.addView(b);
+            if (i == selected) b.setChecked(true);
+        }
+        g.setOnCheckedChangeListener((group, id) -> settings.raw().edit().putInt(key, (int) group.findViewById(id).getTag()).apply());
+        list.addView(g);
     }
 
     private void text(String key, String title, String value) {

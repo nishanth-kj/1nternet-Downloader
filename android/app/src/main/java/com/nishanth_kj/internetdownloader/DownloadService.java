@@ -12,7 +12,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import androidx.core.app.NotificationCompat;
-import java.util.HashSet;
+import java.util.;
 import java.util.Locale;
 import java.util.Set;
 import org.json.JSONArray;
@@ -34,6 +34,11 @@ public class DownloadService extends Service {
     private boolean firstPass = true;
     private AppSettings settings;
     private FloatingBubble bubble;
+    /** Downloads this service paused to respect "downloads at once"; it resumes them. */
+    private final java.util.TreeSet<Integer> waiting = new java.util.TreeSet<>();
+    /** Retries per failed download, and when the last one was. */
+    private final java.util.Map<Integer, long[]> retries = new java.util.HashMap<>();
+    private android.os.PowerManager.WakeLock wakeLock;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -111,6 +116,7 @@ public class DownloadService extends Service {
         }
         handler.removeCallbacks(tick);
         if (bubble != null) bubble.hide();
+        keepAwake(false);
         super.onDestroy();
     }
 
@@ -126,6 +132,7 @@ public class DownloadService extends Service {
         double speed = 0;
         try {
             JSONArray arr = new JSONArray(NativeEngine.getAllDownloads());
+            manageQueue(arr);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 int status = o.getInt("status");
@@ -161,6 +168,7 @@ public class DownloadService extends Service {
         }
         firstPass = false;
         bubble.update(settings.floatingWindow(), active, rate(speed));
+        keepAwake(active > 0 && settings.keepAwake());
 
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -172,6 +180,57 @@ public class DownloadService extends Service {
         String text = total > 0 ? bytes(done) + " of " + bytes(total) : null;
         int pct = total > 0 ? (int) (done * 100 / total) : 0;
         manager.notify(ONGOING_ID, build(title, text, pct, active));
+    }
+
+    /**
+     * Settings › Downloads: at most N downloads run at once (extra ones are paused here and
+     * resumed in order), and failed downloads are retried up to 3 times, 15 s apart.
+     */
+    private void manageQueue(JSONArray arr) throws org.json.JSONException {
+        int max = settings.maxActive();
+        java.util.List<Integer> running = new java.util.ArrayList<>();
+        java.util.Set<Integer> paused = new java.util.HashSet<>();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            int id = o.getInt("id"), status = o.getInt("status");
+            if (status == 1) running.add(id);
+            else if (status == 2) paused.add(id);
+            else if (status == 4 && settings.autoRetry()) {
+                long[] r = retries.get(id);
+                if (r == null) retries.put(id, r = new long[] {0, now});
+                if (r[0] < 3 && now - r[1] >= 15_000) {
+                    r[0]++;
+                    r[1] = now;
+                    NativeEngine.resume(id);
+                }
+            } else if (status == 3) {
+                retries.remove(id);
+            }
+        }
+        waiting.retainAll(paused); // removed, finished or resumed by hand
+        java.util.Collections.sort(running);
+        if (max > 0 && running.size() > max) {
+            for (int id : running.subList(max, running.size())) {
+                NativeEngine.pause(id);
+                waiting.add(id);
+            }
+        } else if (max == 0 || running.size() < max) {
+            int free = max == 0 ? waiting.size() : max - running.size();
+            while (free-- > 0 && !waiting.isEmpty()) NativeEngine.resume(waiting.pollFirst());
+        }
+    }
+
+    private void keepAwake(boolean on) {
+        if (on && wakeLock == null) {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            if (pm == null) return;
+            wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "idr:downloads");
+            wakeLock.acquire(6 * 60 * 60 * 1000L);
+        } else if (!on && wakeLock != null) {
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock = null;
+        }
     }
 
     /** One "finished" notification per download that finished while the app ran. */
