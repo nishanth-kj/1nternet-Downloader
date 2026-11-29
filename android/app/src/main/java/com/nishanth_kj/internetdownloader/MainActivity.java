@@ -100,6 +100,7 @@ import java.util.HashMap;
 
 import java.net.HttpURLConnection;
 import java.net.URL;
+import android.text.InputType;
 
 public class MainActivity extends AppCompatActivity implements DownloadAdapter.OnDownloadActionListener {
 
@@ -2594,6 +2595,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         popup.getMenu().add(0, 5, 2, "Segment & connection details");
         popup.getMenu().add(0, 6, 3, "Copy URL");
         popup.getMenu().add(0, 8, 4, comments.containsKey(item.url) ? "Edit comment…" : "Comment…");
+        if (!item.isTorrent) popup.getMenu().add(0, 12, 5, "Speed limit for this download…");
         popup.getMenu().add(0, 9, 5, "Move up");
         popup.getMenu().add(0, 10, 6, "Move down");
         if (item.status == 3 && !item.isTorrent) popup.getMenu().add(0, 11, 7, "Check for a newer version");
@@ -2611,6 +2613,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 9: moveItem(item, -1); return true;
                 case 10: moveItem(item, 1); return true;
                 case 11: checkNewer(item); return true;
+                case 12: askItemSpeedLimit(item); return true;
                 default: return false;
             }
         });
@@ -2629,6 +2632,34 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                     store.setComment(item.url, text);
                     if (text.isEmpty()) comments.remove(item.url); else comments.put(item.url, text);
                     refreshDownloads();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** A speed limit for one download (KB/s); new connections use it, so pause/resume applies it now. */
+    private void askItemSpeedLimit(DownloadItem item) {
+        AppSettings st = new AppSettings(this);
+        JSONArray current = st.urlLimits().optJSONArray(item.url);
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint("KB/s, 0 = no limit");
+        if (current != null) input.setText(String.valueOf(current.optInt(0)));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Speed limit for this download")
+                .setMessage("Takes effect on new connections: pause and resume to apply it now.")
+                .setView(input)
+                .setPositiveButton("Set", (d, w) -> {
+                    int kbps;
+                    try {
+                        kbps = Integer.parseInt(input.getText().toString().trim());
+                    } catch (NumberFormatException e) {
+                        kbps = 0;
+                    }
+                    int conns = Math.max(1, item.threads);
+                    st.setUrlLimit(item.url, kbps, conns);
+                    NativeEngine.setUrlSpeedLimit(item.url, kbps * 1024L / conns);
+                    Toast.makeText(this, kbps > 0 ? "Limited to " + kbps + " KB/s" : "No limit for this download", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

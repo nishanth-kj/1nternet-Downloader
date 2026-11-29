@@ -73,6 +73,8 @@ namespace idr_android
         };
         NetOptions g_net;
         std::map<std::string, std::pair<std::string, std::string>> g_urlHeaders;
+        // Per-download speed limit, bytes/s for each connection of that link (0 = none).
+        std::map<std::string, int64_t> g_urlLimit;
         std::mutex g_netMutex;
 
         struct HeaderList
@@ -95,6 +97,9 @@ namespace idr_android
                 auto it = g_urlHeaders.find(url);
                 if (it != g_urlHeaders.end())
                     req = it->second;
+                auto lim = g_urlLimit.find(url);
+                if (lim != g_urlLimit.end() && lim->second > 0)
+                    curl_easy_setopt(curl, CURLOPT_MAX_RECV_SPEED_LARGE, static_cast<curl_off_t>(lim->second));
             }
             curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, o.connectTimeout > 0 ? o.connectTimeout : 15L);
             // libcurl copies string options, so the locals may go away after this.
@@ -945,6 +950,17 @@ extern "C"
         idr_android::net::g_net.userAgent = JavaString(env, userAgent);
         idr_android::net::g_net.headers = JavaString(env, headers);
         idr_android::net::g_net.connectTimeout = connectTimeout > 0 ? connectTimeout : 15;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setUrlSpeedLimit(JNIEnv *env, jclass /* cls */, jstring url, jlong bytesPerConnection)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        std::string key = JavaString(env, url);
+        if (bytesPerConnection > 0)
+            idr_android::net::g_urlLimit[key] = static_cast<int64_t>(bytesPerConnection);
+        else
+            idr_android::net::g_urlLimit.erase(key);
     }
 
     JNIEXPORT void JNICALL

@@ -20,6 +20,9 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import org.json.JSONObject;
+import org.json.JSONArray;
+import java.util.Iterator;
 
 /**
  * Process-wide setup: theme, download speed limit and the app lock.
@@ -71,6 +74,12 @@ public class App extends Application {
         NativeEngine.setSpeedLimit(settings.speedLimitKbps() * 1024L);
         NativeEngine.setNetworkOptions(settings.proxy(), settings.userAgent(), settings.connectTimeout(),
                 settings.extraHeaders().replace("|", "\n"));
+        JSONObject limits = settings.urlLimits();
+        for (Iterator<String> it = limits.keys(); it.hasNext(); ) {
+            String url = it.next();
+            JSONArray v = limits.optJSONArray(url);
+            if (v != null) NativeEngine.setUrlSpeedLimit(url, v.optLong(0) * 1024L / Math.max(1, v.optInt(1, 1)));
+        }
     }
 
     /** True when this device can show the lock prompt (a screen lock or biometric is set up). */

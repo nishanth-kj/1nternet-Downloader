@@ -50,6 +50,7 @@ public final class AppSettings {
     public static final String CONNECT_TIMEOUT = "connect_timeout";
     public static final String EXTRA_HEADERS = "extra_headers";
     public static final String WIFI_LOCK = "wifi_lock";
+    public static final String URL_LIMITS = "url_limits";
     public static final String CLIP_SKIP_TYPES = "clip_skip_types";
     public static final String AUTO_RETRY = "auto_retry";
     public static final String STORAGE_SD = "storage_sd";
@@ -256,6 +257,25 @@ public final class AppSettings {
     /** Extra request headers, "Name: value" separated by | . */
     public String extraHeaders() {
         return prefs.getString(EXTRA_HEADERS, "").trim();
+    }
+
+    /** Per-download limits: {"url": [kbps, connections]}. */
+    public JSONObject urlLimits() {
+        try {
+            return new JSONObject(prefs.getString(URL_LIMITS, "{}"));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    public void setUrlLimit(String url, int kbps, int connections) {
+        JSONObject all = urlLimits();
+        try {
+            if (kbps <= 0) all.remove(url);
+            else all.put(url, new JSONArray().put(kbps).put(Math.max(1, connections)));
+        } catch (Exception ignored) {
+        }
+        prefs.edit().putString(URL_LIMITS, all.toString()).apply();
     }
 
     public boolean wifiLock() {
