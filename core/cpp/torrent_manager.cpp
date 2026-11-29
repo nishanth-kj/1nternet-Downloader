@@ -41,6 +41,8 @@ namespace {
 std::mutex g_settingsMutex;
 TorrentSessionSettings g_settings;
 
+std::vector<lt::address> g_banned; // guarded by g_settingsMutex
+
 TorrentSessionSettings CurrentSettings() {
     std::lock_guard<std::mutex> lock(g_settingsMutex);
     return g_settings;
@@ -464,7 +466,12 @@ struct TorrentManager::Impl {
 
     static void ApplyIpFilter(lt::session& s, const TorrentSessionSettings& settings) {
         int rules = 0;
-        s.set_ip_filter(settings.ipFilterFile.empty() ? lt::ip_filter() : LoadIpFilter(settings.ipFilterFile, rules));
+        lt::ip_filter f = settings.ipFilterFile.empty() ? lt::ip_filter() : LoadIpFilter(settings.ipFilterFile, rules);
+        {
+            std::lock_guard<std::mutex> lock(g_settingsMutex);
+            for (const auto& a : g_banned) f.add_rule(a, a, lt::ip_filter::blocked);
+        }
+        s.set_ip_filter(f);
     }
 };
 
@@ -484,6 +491,24 @@ void TorrentManager::ApplySettings(const TorrentSessionSettings& settings) {
         live->m_impl->session.apply_settings(BuildSettingsPack(settings));
         Impl::ApplyIpFilter(live->m_impl->session, settings);
     }
+}
+
+int TorrentManager::SetBanned(const std::vector<std::string>& addresses) {
+    std::vector<lt::address> parsed;
+    for (const auto& text : addresses) {
+        lt::error_code ec;
+        const auto a = lt::make_address(text, ec);
+        if (!ec) parsed.push_back(a);
+    }
+    const int count = static_cast<int>(parsed.size());
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        g_banned = std::move(parsed);
+    }
+    if (TorrentManager* live = g_liveManager.load()) {
+        Impl::ApplyIpFilter(live->m_impl->session, CurrentSettings());
+    }
+    return count;
 }
 
 TorrentManager& TorrentManager::GetInstance() {

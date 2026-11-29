@@ -67,4 +67,7 @@ peers views, and speed limits. See the stages in the [roadmap](../roadmap.md).
 - **IP filter**: a `.dat` (eMule) or `.p2p` file; listed ranges can't connect.
 - **Details › General**: this torrent's download/upload limits, first and last pieces
   first (preview), super seeding, force start, move files to another folder.
-- **Details › Peers**: connect to a peer by `address:port`.
+- **Details › Peers**: connect to a peer by `address:port`. **Ban** on a peer row blocks that address
+  for every torrent (kept in `banned_peers` in the torrent settings, added to the IP
+  filter by `idr_torrent_set_banned`; current connections from it are dropped). Banned
+  addresses are listed above the peers with a button to unban.

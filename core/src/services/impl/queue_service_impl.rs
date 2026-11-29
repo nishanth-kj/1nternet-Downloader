@@ -970,6 +970,22 @@ impl QueueServiceImpl {
         self.torrent_settings.read().clone()
     }
 
+    /// Bans a peer address (the port, if any, is dropped) and saves it. False if invalid.
+    pub fn ban_peer(&self, address: &str) -> bool {
+        let Some(ip) = peer_ip(address) else { return false };
+        let mut s = self.torrent_settings();
+        if !s.banned_peers.contains(&ip) {
+            s.banned_peers.push(ip);
+        }
+        self.update_torrent_settings(s).is_ok()
+    }
+
+    pub fn unban_peer(&self, ip: &str) {
+        let mut s = self.torrent_settings();
+        s.banned_peers.retain(|b| b != ip);
+        let _ = self.update_torrent_settings(s);
+    }
+
     /// Saves and applies new torrent options to the running session.
     pub fn update_torrent_settings(&self, settings: TorrentSettings) -> std::result::Result<(), String> {
         settings.save()?;
@@ -1285,4 +1301,26 @@ fn run_on_finish(a: &crate::config::AutomationSettings, path: &str, name: &str, 
             tracing::warn!("Couldn't run {}: {}", program, e);
         }
     });
+}
+
+/// "203.0.113.5:6881", "[2001:db8::1]:6881" or a bare address -> the address text.
+pub(crate) fn peer_ip(address: &str) -> Option<String> {
+    let a = address.trim();
+    if let Ok(sa) = a.parse::<std::net::SocketAddr>() {
+        return Some(sa.ip().to_string());
+    }
+    a.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().ok().map(|ip| ip.to_string())
+}
+
+#[cfg(test)]
+mod peer_ip_tests {
+    use super::peer_ip;
+
+    #[test]
+    fn reads_peer_addresses() {
+        assert_eq!(peer_ip("203.0.113.5:6881").as_deref(), Some("203.0.113.5"));
+        assert_eq!(peer_ip("[2001:db8::1]:6881").as_deref(), Some("2001:db8::1"));
+        assert_eq!(peer_ip(" 198.51.100.7 ").as_deref(), Some("198.51.100.7"));
+        assert_eq!(peer_ip("not an ip"), None);
+    }
 }
