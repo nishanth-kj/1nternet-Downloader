@@ -680,6 +680,37 @@ impl IcedApp {
         .into()
     }
 
+    fn speed_window_section(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.options.scheduler;
+        let on = s.speed_enabled;
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let mut days = row![].spacing(10);
+        for (i, n) in names.iter().enumerate() {
+            let cb = checkbox(*n, s.speed_days[i]).size(14).text_size(12);
+            days = days.push(if on { cb.on_toggle(move |b| Message::SchedSpeedDay(i, b)) } else { cb });
+        }
+        let time = |v: &str, f: fn(String) -> Message| {
+            text_input("HH:MM", v).on_input_maybe(on.then_some(f)).padding([4, 8]).size(12).width(Length::Fixed(80.0)).style(input_style(p))
+        };
+        column![
+            checkbox("Use a different speed at set times", on).on_toggle(Message::SchedSpeedEnabled).size(14).text_size(12),
+            row![
+                text("From").size(12),
+                time(&s.speed_from, Message::SchedSpeedFrom),
+                text("to").size(12),
+                time(&s.speed_to, Message::SchedSpeedTo),
+                pick_list(&crate::constants::SpeedMode::ALL[..], Some(s.speed_mode), Message::SchedSpeedMode).text_size(12),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            days,
+            text("Outside these hours the normal speed mode applies. A window like 22:00–06:00 runs overnight.").size(10.5).color(p.muted),
+        ]
+        .spacing(8)
+        .into()
+    }
+
     fn options_rss_page(&self) -> Element<'_, Message> {
         let p = self.palette;
         let o = &self.options;
@@ -765,6 +796,8 @@ impl IcedApp {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
+            horizontal_rule(1),
+            self.speed_window_section(),
             text("The start time resumes every paused or queued download. The finished action runs once, after a scheduled start, when nothing is downloading or waiting. Shut down waits 60 seconds (run \"shutdown /a\" to cancel on Windows).")
                 .size(10.5)
                 .color(p.muted),

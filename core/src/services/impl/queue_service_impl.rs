@@ -720,6 +720,8 @@ impl QueueServiceImpl {
     /// "when done" action.
     fn scheduler_tick(self: &Arc<Self>, last_fired: &mut String, armed: &mut bool) {
         use chrono::{Datelike, Timelike};
+        // The speed window (Options › Scheduler) can change the limit at any minute.
+        RateLimiterServiceImpl::global().set_limit(self.settings.read().effective_limit_bytes());
         let sch = self.settings.read().scheduler.clone();
         if !sch.enabled {
             *armed = false;
