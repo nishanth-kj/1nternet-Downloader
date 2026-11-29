@@ -1,15 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dark theme: same names as values/colors.xml, so layouts need no changes. -->
 <resources>
-    <color name="classic_blue">#3D7BC4</color>
-    <color name="classic_blue_dark">#121417</color>
-    <color name="classic_chrome">#23262B</color>
-    <color name="classic_panel">#181A1E</color>
-    <color name="classic_border">#4A4F57</color>
-    <color name="classic_text">#E6E8EB</color>
-    <color name="classic_muted">#A3A9B2</color>
+    <color name="classic_blue">#0073EF</color>
+    <color name="classic_blue_dark">#0057C2</color>
+    <color name="classic_chrome">#22252A</color>
+    <color name="classic_panel">#121212</color>
+    <color name="classic_border">#323740</color>
+    <color name="classic_text">#ECEEF2</color>
+    <color name="classic_muted">#9CA3AF</color>
     <color name="classic_white">#FFFFFF</color>
-    <color name="classic_row">#1F2226</color>
-    <color name="classic_selected">#2A3B52</color>
-    <color name="classic_danger">#E06C6C</color>
+    <color name="classic_row">#1E1E1E</color>
+    <color name="classic_selected">#330073EF</color>
+    <color name="classic_danger">#F28B82</color>
+
+    <color name="idm_accent">#1A86F0</color>
+    <color name="idm_tab_indicator">#FFD54F</color>
+    <color name="idm_tab_unselected">#B0FFFFFF</color>
+    <color name="idm_success">#8CA638</color>
+    <color name="idm_orange">#F46C36</color>
+    <color name="idm_teal">#5C7CFF</color>
+    <color name="idm_drawer_bg">#1E1E1E</color>
+    <color name="idm_drawer_header_bg">#0057C2</color>
+    <color name="idm_drawer_selected">#330073EF</color>
+    <color name="idm_divider">#1FFFFFFF</color>
+    <color name="idm_icon_badge_bg">#1A2A3D</color>
+    <color name="idm_fab_label_bg">#2E333D</color>
+    <color name="idm_fab_scrim">#88000000</color>
+    <color name="idm_progress_track">#424242</color>
 </resources>

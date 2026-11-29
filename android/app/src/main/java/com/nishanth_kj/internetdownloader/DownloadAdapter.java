@@ -1,16 +1,18 @@
 package com.nishanth_kj.internetdownloader;
 
-import android.graphics.Color;
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHolder> {
 
@@ -19,6 +21,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         void onResume(DownloadItem item);
         void onCancel(DownloadItem item);
         void onOpen(DownloadItem item);
+        void onRowMenu(View anchor, DownloadItem item);
     }
 
     private List<DownloadItem> items = new ArrayList<>();
@@ -63,39 +66,75 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         DownloadItem item = items.get(position);
+        Context ctx = holder.itemView.getContext();
 
         holder.tvFilename.setText(item.filename);
         holder.tvTag.setText(item.isTorrent
-                ? ("Torrent  " + item.seeds + " seeds")
-                : item.threads + " Threads");
+                ? ("Torrent · " + item.seeds + " seeds")
+                : (item.threads + " threads"));
         holder.progressBar.setProgress(item.getProgressPercent());
 
-        String progressText = item.getFormattedDownloaded() + " / " + item.getFormattedTotal() + " (" + item.getProgressPercent() + "%)";
+        String progressText = item.getFormattedDownloaded() + " / " + item.getFormattedTotal()
+                + " (" + item.getProgressPercent() + "%)";
         holder.tvProgress.setText(progressText);
+
+        bindCategoryIcon(holder.ivFileIcon, item);
+
+        int accentColor = ctx.getColor(R.color.idm_accent);
+        int successColor = ctx.getColor(R.color.idm_success);
+        int dangerColor = ctx.getColor(R.color.classic_danger);
+        int mutedColor = ctx.getColor(R.color.classic_muted);
 
         if (item.status == 1) {
             holder.tvSpeed.setText(item.getFormattedSpeed());
-            holder.btnPauseResume.setText("Pause");
+            holder.tvSpeed.setTextColor(accentColor);
+            holder.progressBar.setIndicatorColor(accentColor);
+            holder.btnPauseResume.setImageResource(R.drawable.ic_pause);
+            holder.btnPauseResume.setColorFilter(accentColor);
+            holder.btnPauseResume.setContentDescription("Pause");
         } else if (item.status == 2) {
             holder.tvSpeed.setText("Paused");
-            holder.btnPauseResume.setText("Resume");
+            holder.tvSpeed.setTextColor(mutedColor);
+            holder.progressBar.setIndicatorColor(mutedColor);
+            holder.btnPauseResume.setImageResource(R.drawable.ic_play);
+            holder.btnPauseResume.setColorFilter(accentColor);
+            holder.btnPauseResume.setContentDescription("Resume");
         } else if (item.status == 3) {
             holder.tvSpeed.setText("Completed");
-            holder.btnPauseResume.setText("Open");
+            holder.tvSpeed.setTextColor(successColor);
+            holder.progressBar.setIndicatorColor(successColor);
+            holder.btnPauseResume.setImageResource(R.drawable.ic_open_in_new);
+            holder.btnPauseResume.setColorFilter(successColor);
+            holder.btnPauseResume.setContentDescription("Open");
         } else if (item.status == 4) {
             holder.tvSpeed.setText("Error");
-            holder.btnPauseResume.setText("Resume");
+            holder.tvSpeed.setTextColor(dangerColor);
+            holder.progressBar.setIndicatorColor(dangerColor);
+            holder.btnPauseResume.setImageResource(R.drawable.ic_play);
+            holder.btnPauseResume.setColorFilter(dangerColor);
+            holder.btnPauseResume.setContentDescription("Retry");
         } else {
             holder.tvSpeed.setText("Queued");
-            holder.btnPauseResume.setText("Start");
+            holder.tvSpeed.setTextColor(mutedColor);
+            holder.progressBar.setIndicatorColor(accentColor);
+            holder.btnPauseResume.setImageResource(R.drawable.ic_play);
+            holder.btnPauseResume.setColorFilter(accentColor);
+            holder.btnPauseResume.setContentDescription("Start");
         }
 
-        holder.itemView.setBackgroundColor(holder.itemView.getContext().getColor(
+        holder.itemView.setBackgroundColor(ctx.getColor(
                 item.id == selectedId ? R.color.classic_selected : R.color.classic_row));
 
         holder.itemView.setOnClickListener(v -> {
             selectedId = item.id;
             notifyDataSetChanged();
+        });
+
+        holder.itemView.setOnLongClickListener(v -> {
+            selectedId = item.id;
+            notifyDataSetChanged();
+            listener.onRowMenu(holder.btnRowMore, item);
+            return true;
         });
 
         holder.btnPauseResume.setOnClickListener(v -> {
@@ -109,10 +148,40 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             }
         });
 
-        holder.btnCancel.setOnClickListener(v -> {
+        holder.btnRowMore.setOnClickListener(v -> {
             selectedId = item.id;
-            listener.onCancel(item);
+            notifyDataSetChanged();
+            listener.onRowMenu(v, item);
         });
+    }
+
+    private void bindCategoryIcon(ImageView iv, DownloadItem item) {
+        if (item.isTorrent) {
+            iv.setImageResource(R.drawable.ic_torrent);
+            return;
+        }
+        String fname = item.filename == null ? "" : item.filename.toLowerCase(Locale.US);
+        if (fname.endsWith(".mp4") || fname.endsWith(".mkv") || fname.endsWith(".avi")
+                || fname.endsWith(".webm") || fname.endsWith(".mov") || fname.endsWith(".ts")) {
+            iv.setImageResource(R.drawable.ic_video);
+        } else if (fname.endsWith(".mp3") || fname.endsWith(".flac") || fname.endsWith(".aac")
+                || fname.endsWith(".ogg") || fname.endsWith(".wav") || fname.endsWith(".m4a")) {
+            iv.setImageResource(R.drawable.ic_music);
+        } else if (fname.endsWith(".jpg") || fname.endsWith(".jpeg") || fname.endsWith(".png")
+                || fname.endsWith(".webp") || fname.endsWith(".gif")) {
+            iv.setImageResource(R.drawable.ic_image);
+        } else if (fname.endsWith(".zip") || fname.endsWith(".rar") || fname.endsWith(".7z")
+                || fname.endsWith(".tar") || fname.endsWith(".gz")) {
+            iv.setImageResource(R.drawable.ic_archive);
+        } else if (fname.endsWith(".apk") || fname.endsWith(".exe") || fname.endsWith(".msi")
+                || fname.endsWith(".iso")) {
+            iv.setImageResource(R.drawable.ic_apps);
+        } else if (fname.endsWith(".pdf") || fname.endsWith(".doc") || fname.endsWith(".docx")
+                || fname.endsWith(".txt") || fname.endsWith(".epub")) {
+            iv.setImageResource(R.drawable.ic_doc);
+        } else {
+            iv.setImageResource(R.drawable.ic_download);
+        }
     }
 
     @Override
@@ -121,19 +190,21 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
+        ImageView ivFileIcon;
         TextView tvFilename, tvTag, tvProgress, tvSpeed;
         LinearProgressIndicator progressBar;
-        MaterialButton btnPauseResume, btnCancel;
+        ImageButton btnPauseResume, btnRowMore;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
+            ivFileIcon = itemView.findViewById(R.id.ivFileIcon);
             tvFilename = itemView.findViewById(R.id.tvFilename);
             tvTag = itemView.findViewById(R.id.tvTag);
             tvProgress = itemView.findViewById(R.id.tvProgress);
             tvSpeed = itemView.findViewById(R.id.tvSpeed);
             progressBar = itemView.findViewById(R.id.progressBar);
             btnPauseResume = itemView.findViewById(R.id.btnPauseResume);
-            btnCancel = itemView.findViewById(R.id.btnCancel);
+            btnRowMore = itemView.findViewById(R.id.btnRowMore);
         }
     }
 }

@@ -28,7 +28,8 @@ public final class BrowserGuard {
     private static final String[] MEDIA_EXTENSIONS = {
             ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".flv", ".3gp",
             ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav",
-            ".m3u8", ".mpd"
+            ".m3u8", ".mpd",
+            ".jpg", ".jpeg", ".png", ".gif", ".webp"
     };
 
     /** True for requests to a listed ad/tracking domain or one of its subdomains. */
@@ -49,13 +50,17 @@ public final class BrowserGuard {
         String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.US);
         for (String ext : MEDIA_EXTENSIONS) {
             if (path.endsWith(ext)) {
-                return ext.equals(".m3u8") || ext.equals(".mpd") ? "stream" : (isAudio(ext) ? "audio" : "video");
+                if (ext.equals(".m3u8") || ext.equals(".mpd")) return "stream";
+                if (isAudio(ext)) return "audio";
+                if (isImage(ext)) return "image";
+                return "video";
             }
         }
         if (acceptOrType != null) {
             String t = acceptOrType.toLowerCase(Locale.US);
             if (t.startsWith("video/")) return "video";
             if (t.startsWith("audio/")) return "audio";
+            if (t.startsWith("image/")) return "image";
         }
         return null;
     }
@@ -63,6 +68,11 @@ public final class BrowserGuard {
     private static boolean isAudio(String ext) {
         return ext.equals(".mp3") || ext.equals(".m4a") || ext.equals(".aac") || ext.equals(".ogg")
                 || ext.equals(".opus") || ext.equals(".flac") || ext.equals(".wav");
+    }
+
+    private static boolean isImage(String ext) {
+        return ext.equals(".jpg") || ext.equals(".jpeg") || ext.equals(".png")
+                || ext.equals(".gif") || ext.equals(".webp");
     }
 
     /** Desktop Chrome user agent for "Desktop site". */
