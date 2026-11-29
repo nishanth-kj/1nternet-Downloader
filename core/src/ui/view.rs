@@ -201,7 +201,7 @@ impl IcedApp {
                     .sum::<f32>();
             layers = layers.push(self.click_away());
             layers = layers.push(
-                container(opaque(self.view_menu_popup(self.menu_entries(kind))))
+                container(opaque(self.view_menu_popup(self.localize_menu(self.menu_entries(kind)))))
                     .padding(Padding { top: MENU_BAR_HEIGHT, left, ..Padding::ZERO }),
             );
         } else if self.torrent_dropdown {
@@ -220,7 +220,7 @@ impl IcedApp {
         } else if let Some(pos) = self.context_menu {
             layers = layers.push(self.click_away());
             layers = layers.push(
-                container(opaque(self.view_menu_popup(self.menu_entries(MenuKind::File))))
+                container(opaque(self.view_menu_popup(self.localize_menu(self.menu_entries(MenuKind::File)))))
                     .padding(Padding { top: pos.y, left: pos.x, ..Padding::ZERO }),
             );
         }
@@ -917,6 +917,20 @@ impl IcedApp {
 
     // ---- menus ------------------------------------------------------------------------
 
+    /// Hidden items (Options › Advanced) go; labels in the chosen language.
+    fn localize_menu(&self, entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
+        let hidden = &self.prefs.hidden_menu_items;
+        entries
+            .into_iter()
+            .filter(|e| !matches!(e, MenuEntry::Item { label, .. } if hidden.iter().any(|h| !h.is_empty() && h.eq_ignore_ascii_case(label))))
+            .map(|e| match e {
+                MenuEntry::Item { label, shortcut, msg, checked } => MenuEntry::Item { label: crate::ui::i18n::tr(&label), shortcut, msg, checked },
+                MenuEntry::Heading(h) => MenuEntry::Heading(crate::ui::i18n::tr(&h)),
+                other => other,
+            })
+            .collect()
+    }
+
     fn menu_entries(&self, kind: MenuKind) -> Vec<MenuEntry> {
         use MenuEntry::*;
         let sel = self.selected_snaps();
@@ -937,6 +951,8 @@ impl IcedApp {
                 item("Add links from clipboard", "", Some(Message::BatchFromClipboard)),
                 item("Link grabber…", "Ctrl+L", Some(Message::OpenLinkGrabber)),
                 item("Site grabber…", "", Some(Message::OpenGrabber)),
+                item("Create portable version…", "", Some(Message::CreatePortable)),
+                item("Open another computer's 1IDM…", "", Some(Message::OpenRemote)),
                 Separator,
                 item("Exit", "", Some(Message::Exit)),
             ],
@@ -950,6 +966,9 @@ impl IcedApp {
                 item("Edit address…", "", (one && !first_done && !can_pause).then_some(Message::OpenPrompt(crate::ui::app::PromptKind::EditAddress))),
                 item("Extract now", "", (one && first_done).then_some(Message::ExtractNow)),
                 item("Comment…", "", one.then_some(Message::OpenPrompt(crate::ui::app::PromptKind::Comment))),
+                item("Show archive contents", "", one.then_some(Message::ShowArchiveContents)),
+                item("Convert to MP3", "", (one && first_done).then_some(Message::ConvertMp3)),
+                item("Check for a newer version", "", (one && first_done).then_some(Message::CheckNewer)),
                 item("Reset (start over)", "", (any && !can_pause).then_some(Message::ResetSelected)),
                 item("Move up", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Up))),
                 item("Move down", "", any.then_some(Message::MoveSelected(crate::constants::MoveTo::Down))),
@@ -1061,6 +1080,9 @@ impl IcedApp {
                     Separator,
                     // Theme and colours live in Options › Appearance.
                     item("Theme and colours…", "", Some(Message::OpenAppearance)),
+                    item("Zoom in", "Ctrl+=", Some(Message::Zoom(1))),
+                    item("Zoom out", "Ctrl+-", Some(Message::Zoom(-1))),
+                    item("Actual size", "Ctrl+0", Some(Message::Zoom(0))),
                     Separator,
                     Heading("Columns".into()),
                 ];

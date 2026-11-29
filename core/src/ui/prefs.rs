@@ -117,6 +117,16 @@ pub struct UiPrefs {
     pub start_minimized: bool,
     /// Look for a newer version when the app starts.
     pub check_updates: bool,
+    /// Download folders used lately (newest first).
+    pub recent_folders: Vec<String>,
+    /// Whole-window zoom (0.75 – 2.0).
+    pub ui_scale: f32,
+    /// Ctrl + letter per action (see ui::app::SHORTCUT_ACTIONS).
+    pub shortcuts: std::collections::HashMap<String, String>,
+    /// Menu items to hide (their labels).
+    pub hidden_menu_items: Vec<String>,
+    /// Language file code ("en" = English).
+    pub language: String,
 }
 
 impl Default for UiPrefs {
@@ -147,6 +157,11 @@ impl Default for UiPrefs {
             monitor_clipboard: false,
             close_to_tray: true,
             start_minimized: false,
+            recent_folders: Vec::new(),
+            ui_scale: 1.0,
+            shortcuts: std::collections::HashMap::new(),
+            hidden_menu_items: Vec::new(),
+            language: "en".into(),
             check_updates: true,
         }
     }

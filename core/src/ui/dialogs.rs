@@ -42,6 +42,7 @@ impl IcedApp {
             Dialog::Category(ids) => self.dialog_category(ids),
             Dialog::Prompt(kind, _) => self.dialog_prompt(*kind),
             Dialog::ConfirmExit => self.dialog_confirm_exit(),
+            Dialog::TextView(title, body) => self.dialog_text_view(title, body),
         }
     }
 
@@ -212,6 +213,7 @@ impl IcedApp {
                     .padding([6, 8])
                     .size(12)
                     .style(input_style(p)),
+                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::AddFolderChanged).placeholder("Recent").text_size(11.5).padding([4, 8]),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -298,6 +300,21 @@ impl IcedApp {
                     .text_size(11.5),
             ]
             .align_y(Alignment::Center),
+            row![
+                text("Name").size(11.5).width(Length::Fixed(48.0)),
+                text_input("prefix", &self.batch_prefix).on_input(Message::BatchPrefix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)),
+                text_input("suffix", &self.batch_suffix).on_input(Message::BatchSuffix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)),
+                checkbox("Number 01, 02…", self.batch_numbered).on_toggle(Message::BatchNumbered).size(13).text_size(11.5),
+                checkbox("Keep the original name", self.batch_keep_name).on_toggle(Message::BatchKeepName).size(13).text_size(11.5),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(match links.first().and_then(|l| format::batch_name(l, 1, links.len().to_string().len().max(2), &self.batch_prefix, &self.batch_suffix, self.batch_numbered, self.batch_keep_name)) {
+                Some(n) => format!("First file: {}", n),
+                None => "Names come from the addresses (or the server).".into(),
+            })
+            .size(10.5)
+            .color(p.muted),
             text(format!("Files go to {}", self.settings.download_dir)).size(10.5).color(p.muted),
         ]
         .spacing(8);
@@ -314,7 +331,7 @@ impl IcedApp {
         let p = self.palette;
         let o = &self.options;
         let tab = |label: &'static str, t: OptionsTab| {
-            button(text(label).size(12))
+            button(text(crate::ui::i18n::tr(label)).size(12))
                 .width(Length::Fill)
                 .padding([6, 12])
                 .on_press(Message::SetOptionsTab(t))
@@ -1326,6 +1343,7 @@ impl IcedApp {
             row![
                 text("Save to").size(12),
                 text_input("folder", &g.folder).on_input(Message::LgFolder).padding([4, 8]).size(12).style(input_style(p)),
+                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::LgFolder).placeholder("Recent").text_size(11.5).padding([3, 8]),
                 text("\\<package>").size(11).color(p.muted),
             ]
             .spacing(8)
@@ -1362,6 +1380,8 @@ impl IcedApp {
             crate::ui::app::PromptKind::Rename => ("Rename", "New file name"),
             crate::ui::app::PromptKind::EditAddress => ("Edit address", "New address (the same file from another link)"),
             crate::ui::app::PromptKind::Comment => ("Comment", "A note for this download (search finds it)"),
+            crate::ui::app::PromptKind::ArchivePassword => ("Archive password", "None of the saved passwords opened this archive. Password:"),
+            crate::ui::app::PromptKind::RemoteAddress => ("Another computer's 1IDM", "Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)"),
         };
         let body = column![
             text(label).size(12).color(p.muted),
@@ -1369,6 +1389,12 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame(title.into(), 520.0, body.into(), self.footer("OK", Some(Message::PromptOk), false))
+    }
+
+    fn dialog_text_view<'a>(&'a self, title: &'a str, body: &'a str) -> Element<'a, Message> {
+        let p = self.palette;
+        let content = scrollable(text(body).size(11.5).font(iced::Font::MONOSPACE).color(p.text)).height(Length::Fixed(380.0));
+        self.dialog_frame(title.to_string(), 720.0, column![content].into(), self.footer("Close", Some(Message::CloseDialog), false))
     }
 
     fn dialog_confirm_exit(&self) -> Element<'_, Message> {
@@ -1461,6 +1487,15 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             numb("Highest resolution", s.video_max_height, "pixels high, e.g. 1080 (0 = best)", N::VideoMaxHeight),
+            numb("Convert to MP3 at", s.mp3_bitrate_kbps, "kbit/s", N::Mp3Bitrate),
+            horizontal_rule(1),
+            text("More downloads, reconnect, silent mode").size(12.5),
+            numb("Start more downloads while the total is below", s.extra_when_below_kbps, "KB/s (0 = off)", N::ExtraBelowKbps),
+            numb("… at most this many more", s.extra_downloads, "", N::ExtraDownloads),
+            toggle("Reconnect (new IP) when a server says \"too many requests\", then retry", s.auto_reconnect, T::AutoReconnect),
+            toggle("Silent mode while the window is hidden in the tray", s.silent_when_hidden, T::SilentWhenHidden),
+            toggle("Ask for the password when no saved one opens an archive", s.ask_archive_password, T::AskArchivePassword),
+            text("Link filter: start a pattern with ! to always keep matching links (an exception).").size(10.5).color(p.muted),
             horizontal_rule(1),
             toggle("Link grabber: one package per site", s.link_grabber.split_by_host, T::SplitByHost),
             toggle("Link grabber: save archive passwords found in pasted text (\"Password: …\")", !s.link_grabber.skip_password_search, T::SearchPasswords),
@@ -1472,6 +1507,87 @@ impl IcedApp {
             .align_y(Alignment::Center),
             toggle("Extract at low priority (keeps the computer responsive)", s.extraction.low_priority, T::ExtractLowPriority),
             text("Folders can use %server%, %date%, %year%, %month%, %day% and %content_type%.").size(10.5).color(p.muted),
+            horizontal_rule(1),
+            text("Site rules (own user agent and proxy per site)").size(12.5),
+            {
+                let mut c = column![].spacing(4);
+                for (i, r) in s.site_rules.iter().enumerate() {
+                    c = c.push(row![small(r.pattern.clone()).width(Length::Fixed(160.0)), small(format!("agent: {}  proxy: {}", if r.user_agent.is_empty() { "normal" } else { &r.user_agent }, if r.proxy.is_empty() { "normal" } else { &r.proxy })).width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::SiteRuleRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+                }
+                c
+            },
+            row![
+                text_input("*.example.com", &self.site_from).on_input(Message::SiteFrom).padding([4, 8]).size(12).width(Length::Fixed(150.0)).style(input_style(p)),
+                text_input("user agent (optional)", &self.site_ua).on_input(Message::SiteUa).padding([4, 8]).size(12).style(input_style(p)),
+                text_input("proxy: socks5://h:1080, direct", &self.site_proxy).on_input(Message::SiteProxy).padding([4, 8]).size(12).width(Length::Fixed(190.0)).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::SiteRuleAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Crawler rules (Link Grabber)").size(12.5),
+            {
+                let mut c = column![].spacing(4);
+                for (i, r) in s.link_grabber.crawler_rules.iter().enumerate() {
+                    c = c.push(row![small(r.pattern.clone()).width(Length::Fixed(220.0)), small(format!("{}{}", r.action, if r.file_types.is_empty() { String::new() } else { format!(" ({})", r.file_types) })).width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::CrawlRuleRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+                }
+                c
+            },
+            row![
+                text_input("https://site.example/album/*", &self.crawl_from).on_input(Message::CrawlFrom).padding([4, 8]).size(12).style(input_style(p)),
+                pick_list(&crate::constants::CrawlAction::ALL[..], Some(self.crawl_action), Message::CrawlActionPicked).text_size(11.5),
+                text_input("types: zip mp4", &self.crawl_types).on_input(Message::CrawlTypes).padding([4, 8]).size(12).width(Length::Fixed(110.0)).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::CrawlRuleAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Site grabber projects (scanned again, new files added)").size(12.5),
+            {
+                let mut c = column![].spacing(4);
+                for (i, pr) in s.grabber_projects.iter().enumerate() {
+                    c = c.push(row![small(format!("{}  (depth {}, every {} h)", pr.url, pr.depth, pr.every_hours)).width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::ProjectRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+                }
+                if s.grabber_projects.is_empty() {
+                    c = c.push(text("None yet: Site grabber › Save as project.").size(10.5).color(p.muted));
+                }
+                c
+            },
+            horizontal_rule(1),
+            row![
+                text("Reconnect: type upnp as the reconnect command to use the router's UPnP.").size(11.5).color(p.muted).width(Length::Fill),
+                button(text("Find router").size(11)).padding([3, 10]).on_press(Message::FindRouter).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            text("Keyboard shortcuts (Ctrl + letter)").size(12.5),
+            {
+                let mut c = column![].spacing(4);
+                for (id, label, default) in crate::ui::app::SHORTCUT_ACTIONS {
+                    let cur = self.prefs.shortcuts.get(id).cloned().unwrap_or_else(|| default.to_string());
+                    c = c.push(row![text(label).size(12).width(Length::Fixed(230.0)), text("Ctrl +").size(11.5).color(p.muted),
+                        text_input("", &cur).on_input(move |v| Message::SetShortcut(id, v)).padding([3, 6]).size(12).width(Length::Fixed(44.0)).style(input_style(p))].spacing(8).align_y(Alignment::Center));
+                }
+                c
+            },
+            row![
+                text("Hide menu items").size(12).width(Length::Fixed(230.0)),
+                text_input("labels, separated by commas", &self.prefs.hidden_menu_items.join(", ")).on_input(Message::SetHiddenMenu).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Language").size(12).width(Length::Fixed(230.0)),
+                pick_list(crate::ui::i18n::languages(), Some(self.prefs.language.clone()), Message::SetLanguage).text_size(12),
+                button(text("Export language template").size(11)).padding([3, 10]).on_press(Message::ExportLanguageTemplate).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(format!("Zoom {}% (View › Zoom, Ctrl + = / - / 0)", (self.prefs.ui_scale * 100.0).round())).size(10.5).color(p.muted),
             horizontal_rule(1),
             text("Logs").size(12.5),
             numb("Delete log files older than", s.log_keep_days, "days", N::LogDays),
@@ -1538,7 +1654,7 @@ impl IcedApp {
         let mut rules = column![text("Packagizer: files whose name matches go to that folder (first match wins).").size(11.5).color(p.muted)].spacing(4);
         for (i, r) in s.link_grabber.packagizer.iter().enumerate() {
             rules = rules.push(
-                row![small(r.pattern.clone()).width(Length::Fixed(160.0)), small(format!("→ {}", r.folder)).width(Length::Fill),
+                row![small(r.pattern.clone()).width(Length::Fixed(160.0)), small(format!("→ {}{}{}", r.folder, if r.host.is_empty() { String::new() } else { format!("  (only {})", r.host) }, if r.rename.is_empty() { String::new() } else { format!("  rename {}", r.rename) })).width(Length::Fill),
                     button(text("Remove").size(11)).padding([2, 8]).on_press(Message::RuleRemove(i)).style(secondary_button(p))]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -1548,6 +1664,8 @@ impl IcedApp {
             row![
                 text_input("*.iso", &self.rule_pattern).on_input(Message::RulePattern).padding([4, 8]).size(12).width(Length::Fixed(160.0)).style(input_style(p)),
                 text_input("D:\\ISOs", &self.rule_folder).on_input(Message::RuleFolder).on_submit(Message::RuleAdd).padding([4, 8]).size(12).style(input_style(p)),
+                text_input("only site (optional)", &self.rule_host).on_input(Message::RuleHost).padding([4, 8]).size(12).width(Length::Fixed(130.0)).style(input_style(p)),
+                text_input("rename {name}.{ext}", &self.rule_rename).on_input(Message::RuleRename).padding([4, 8]).size(12).width(Length::Fixed(140.0)).style(input_style(p)),
                 button(text("Add").size(12)).padding([4, 12]).on_press(Message::RuleAdd).style(secondary_button(p)),
             ]
             .spacing(6)
@@ -1684,6 +1802,7 @@ impl IcedApp {
                 .padding([6, 14])
                 .on_press_maybe((picked > 0).then_some(Message::GrabDownload))
                 .style(primary_button(p)),
+            button(text("Save as project (every 24 h)").size(12)).padding([6, 12]).on_press_maybe((!g.url.trim().is_empty()).then_some(Message::GrabSaveProject)).style(secondary_button(p)),
             button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .spacing(8);

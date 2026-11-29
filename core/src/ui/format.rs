@@ -207,3 +207,43 @@ mod password_tests {
         assert!(find_passwords("no password here").is_empty());
     }
 }
+
+/// Batch download file name: prefix + [number] + [original name] + suffix + extension.
+/// None keeps the name from the server / address.
+pub fn batch_name(link: &str, n: usize, width: usize, prefix: &str, suffix: &str, numbered: bool, keep_name: bool) -> Option<String> {
+    if prefix.trim().is_empty() && suffix.trim().is_empty() && !numbered && keep_name {
+        return None;
+    }
+    let original = crate::services::NetworkServiceImpl::extract_filename_from_url(link);
+    let (stem, ext) = match original.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && e.len() <= 5 => (s.to_string(), format!(".{}", e)),
+        _ => (original.clone(), String::new()),
+    };
+    let mut name = prefix.to_string();
+    if numbered {
+        name.push_str(&format!("{:0w$}", n, w = width));
+    }
+    if keep_name || !numbered {
+        if numbered {
+            name.push('_');
+        }
+        name.push_str(&stem);
+    }
+    name.push_str(suffix);
+    name.push_str(&ext);
+    let clean: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    Some(clean)
+}
+
+#[cfg(test)]
+mod batch_name_tests {
+    use super::batch_name;
+
+    #[test]
+    fn names_batch_files() {
+        assert_eq!(batch_name("https://x/a/photo.jpg", 3, 3, "", "", false, true), None);
+        assert_eq!(batch_name("https://x/a/photo.jpg", 3, 3, "trip_", "_hd", false, true).as_deref(), Some("trip_photo_hd.jpg"));
+        assert_eq!(batch_name("https://x/a/photo.jpg", 3, 3, "img", "", true, false).as_deref(), Some("img003.jpg"));
+        assert_eq!(batch_name("https://x/a/photo.jpg", 12, 2, "", "-v2", true, true).as_deref(), Some("12_photo-v2.jpg"));
+    }
+}
