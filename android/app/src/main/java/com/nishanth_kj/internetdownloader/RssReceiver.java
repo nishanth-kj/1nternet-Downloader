@@ -133,7 +133,7 @@ public class RssReceiver extends BroadcastReceiver {
     }
 
     private static void start(Context context, String link) {
-        File dir = context.getExternalFilesDir(null);
+        File dir = AppSettings.downloadDir(context);
         if (dir == null) return;
         DownloadStore store = new DownloadStore(context);
         try {

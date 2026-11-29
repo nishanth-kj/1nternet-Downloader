@@ -115,3 +115,19 @@ appear in the list (ids above 200000) and in the notification.
 - **Browser tabs**: the number button next to Go lists tabs, opens a new one or closes the current one.
 - **Floating window** (Settings › Floating window): a draggable bubble over other apps with the
   active count and speed (needs "Display over other apps").
+
+## Queue, retry, storage, torrent and browser options
+
+- Settings › Downloads: downloads at once (others are paused and resumed in turn by
+  `DownloadService.manageQueue`), retry failed downloads (3 times, 15 s apart), keep the phone
+  awake while downloading (partial wake lock), save on the memory card when one is present.
+- Settings › Torrents: µTP, anonymous mode, encryption (prefer / require / off). Tapping a torrent
+  offers Add a tracker.
+- Browser: the tabs button also has private tabs (no cache, form data or history; wiped when
+  closed; cookies are shared with other tabs), bookmarks, and Add to home screen (opens the page
+  in the built-in browser). Text that isn't an address is searched with the engine chosen in
+  Settings › Browser.
+- HLS streams encrypted with AES-128 are decrypted (key from the playlist, IV from the playlist
+  or the sequence number). Other encryption (DRM) is still refused.
+- Tapping a finished .zip offers Extract here (paths that would leave the folder are skipped).
+- Menu › Export download links shares every address in the list as text.

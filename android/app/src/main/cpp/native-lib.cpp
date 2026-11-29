@@ -836,6 +836,18 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pause(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().PauseDownload(id);
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resume(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().ResumeDownload(id);
+    }
+
+    JNIEXPORT void JNICALL
     Java_com_nishanth_1kj_internetdownloader_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
     {
         idr_android::NativeDownloadEngine::GetInstance().PauseAll();
