@@ -60,6 +60,19 @@ pub struct Settings {
     pub rss: RssSettings,
     #[serde(default)]
     pub web_ui: WebUiSettings,
+    #[serde(default)]
+    pub link_grabber: LinkGrabberSettings,
+    #[serde(default)]
+    pub extraction: ExtractionSettings,
+    /// Accept links from websites' Click'n'Load buttons (127.0.0.1:9666).
+    #[serde(default = "default_true")]
+    pub click_n_load: bool,
+    /// Keep the computer from sleeping while downloads run.
+    #[serde(default = "default_true")]
+    pub prevent_sleep: bool,
+    /// Command that makes the router get a new address (Downloads › Reconnect now).
+    #[serde(default)]
+    pub reconnect_command: String,
 }
 
 /// Remote control in a web browser (Options › Web interface). The password is kept in
@@ -78,6 +91,49 @@ impl Default for WebUiSettings {
     fn default() -> Self {
         Self { enabled: false, port: 8780, allow_lan: false, username: "admin".into() }
     }
+}
+
+/// Link Grabber rules (Options › Link grabber).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LinkGrabberSettings {
+    /// Links matching any of these wildcard patterns are left out.
+    pub link_filter: Vec<String>,
+    /// First matching rule sets a file's folder and package.
+    pub packagizer: Vec<PackagizerRule>,
+}
+
+/// "*.iso -> D:\ISOs": files whose name matches go to that folder (and package).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PackagizerRule {
+    pub pattern: String,
+    pub folder: String,
+    pub package: String,
+}
+
+/// Unpacking finished archives (Options › Link grabber).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExtractionSettings {
+    pub enabled: bool,
+    /// Tried in order after "no password".
+    pub passwords: Vec<String>,
+    pub delete_after: bool,
+    /// Extract into a folder named after the archive.
+    pub into_subfolder: bool,
+    /// 7-Zip's 7z.exe; empty = look in the usual places.
+    pub seven_zip_path: String,
+}
+
+impl Default for ExtractionSettings {
+    fn default() -> Self {
+        Self { enabled: true, passwords: Vec::new(), delete_after: false, into_subfolder: true, seven_zip_path: String::new() }
+    }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// RSS / Atom feeds checked for new downloads (Options › RSS).
@@ -403,6 +459,11 @@ impl Default for Settings {
             automation: AutomationSettings::default(),
             rss: RssSettings::default(),
             web_ui: WebUiSettings::default(),
+            link_grabber: LinkGrabberSettings::default(),
+            extraction: ExtractionSettings::default(),
+            click_n_load: true,
+            prevent_sleep: true,
+            reconnect_command: String::new(),
         }
     }
 }

@@ -105,6 +105,7 @@ pub enum OptionsTab {
     Scheduler,
     Rss,
     WebUi,
+    LinkRules,
     Files,
     Notifications,
     Torrent,
@@ -127,7 +128,6 @@ pub enum Dialog {
     EditTags(Vec<DownloadId>),
     /// Torrent category for the selected downloads.
     Category(Vec<DownloadId>),
-    Search,
     Grabber,
 }
 
@@ -156,6 +156,25 @@ impl Default for GrabberState {
             scanned: false,
         }
     }
+}
+
+/// What the main area shows (tabs above the list).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MainTab {
+    #[default]
+    Downloads,
+    LinkGrabber,
+    Search,
+}
+
+/// The Link Grabber window: links waiting to be checked and added.
+#[derive(Debug, Default)]
+pub struct LinkGrabberState {
+    pub input: text_editor::Content,
+    pub rows: Vec<(crate::services::GrabbedLink, bool)>,
+    pub busy: bool,
+    pub folder: String,
+    pub error: Option<String>,
 }
 
 /// The torrent search window.
@@ -305,6 +324,36 @@ pub enum Message {
     CatRemove(String),
     SelectCategory(String),
     OpenGrabber,
+    OpenLinkGrabber,
+    SetMainTab(MainTab),
+    LgAction(text_editor::Action),
+    LgCheck,
+    LgChecked(Vec<crate::services::GrabbedLink>),
+    LgToggle(usize, bool),
+    LgAll(bool),
+    LgFolder(String),
+    LgAdd(bool),
+    LgImport,
+    LgImported(Option<String>),
+    LgClear,
+    RulePattern(String),
+    RuleFolder(String),
+    RuleAdd,
+    RuleRemove(usize),
+    FilterInput(String),
+    FilterAdd,
+    FilterRemove(usize),
+    PasswordInput(String),
+    PasswordAdd,
+    PasswordRemove(usize),
+    ExtractEnabled(bool),
+    ExtractDelete(bool),
+    ExtractSubfolder(bool),
+    SevenZipPath(String),
+    ClickNLoad(bool),
+    PreventSleep(bool),
+    ReconnectCommand(String),
+    ReconnectNow,
     GrabUrl(String),
     GrabDepth(u32),
     GrabExtensions(String),
@@ -579,6 +628,15 @@ pub struct IcedApp {
     pub(super) update: Option<crate::services::ReleaseInfo>,
     pub(super) tsearch: SearchState,
     pub(super) grabber: GrabberState,
+    pub(super) link_grabber: LinkGrabberState,
+    pub(super) main_tab: MainTab,
+    /// Options › Link grabber: new rule / filter / password being typed.
+    pub(super) rule_pattern: String,
+    pub(super) rule_folder: String,
+    pub(super) filter_input: String,
+    pub(super) password_input: String,
+    /// Windows: the "keep awake" request is active.
+    pub(super) awake_requested: bool,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -664,6 +722,13 @@ impl IcedApp {
             update: None,
             tsearch: SearchState::default(),
             grabber: GrabberState::default(),
+            link_grabber: LinkGrabberState::default(),
+            main_tab: MainTab::Downloads,
+            rule_pattern: String::new(),
+            rule_folder: String::new(),
+            filter_input: String::new(),
+            password_input: String::new(),
+            awake_requested: false,
             tray: None,
             window_hidden: false,
         };
@@ -761,6 +826,32 @@ impl IcedApp {
             if self.prefs.open_folder_when_done {
                 open_path(&s.destination, true);
             }
+        }
+    }
+
+    /// Changes a setting and saves it at once (Options › Link grabber edits live).
+    fn edit_settings(&mut self, f: impl FnOnce(&mut Settings)) {
+        f(&mut self.settings);
+        let to_save = self.settings.clone();
+        if let Err(e) = Config::load().update(|s| *s = to_save) {
+            self.set_note(format!("Couldn't save settings: {}", e));
+        }
+        self.queue_manager.update_settings(self.settings.clone());
+    }
+
+    /// Keeps the computer awake while something is downloading (Windows: per-thread request
+    /// on the UI thread; macOS / Linux: not implemented yet).
+    fn update_sleep_block(&mut self) {
+        let busy = self.settings.prevent_sleep && self.downloads.iter().any(|d| d.status == DownloadStatus::Downloading);
+        if busy == self.awake_requested {
+            return;
+        }
+        self.awake_requested = busy;
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            // SAFETY: plain flags; no pointers.
+            unsafe { SetThreadExecutionState(if busy { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
         }
     }
 
@@ -934,6 +1025,22 @@ impl IcedApp {
                 self.ticks = self.ticks.wrapping_add(1);
                 if self.ticks % 4 == 0 {
                     self.sample_speed();
+                    self.update_sleep_block();
+                    // Links from websites' Click'n'Load buttons go to the Link Grabber.
+                    let incoming = crate::services::ClickNLoadServiceTrait::take_links(crate::services::ClickNLoadServiceImpl::global());
+                    if !incoming.is_empty() {
+                        let mut text = self.link_grabber.input.text();
+                        for l in incoming {
+                            text.push_str(&l);
+                            text.push('\n');
+                        }
+                        self.link_grabber.input = text_editor::Content::with_text(text.trim_start());
+                        if self.link_grabber.folder.is_empty() {
+                            self.link_grabber.folder = self.settings.download_dir.clone();
+                        }
+                        self.main_tab = MainTab::LinkGrabber;
+                        return Task::batch([self.update_inner(Message::LgCheck), self.update_inner(Message::ShowWindow)]);
+                    }
                 }
                 if self.prefs.theme == ThemeMode::System && self.ticks % 20 == 0 {
                     self.apply_theme();
@@ -980,6 +1087,177 @@ impl IcedApp {
             Message::ModifiersChanged(m) => self.modifiers = m,
             Message::KeyPressed(key, mods) => return self.on_key(key, mods),
 
+            Message::OpenLinkGrabber => {
+                self.close_overlays();
+                if self.link_grabber.folder.is_empty() {
+                    self.link_grabber.folder = self.settings.download_dir.clone();
+                }
+                self.main_tab = MainTab::LinkGrabber;
+            }
+            Message::SetMainTab(t) => {
+                self.close_overlays();
+                if t == MainTab::LinkGrabber && self.link_grabber.folder.is_empty() {
+                    self.link_grabber.folder = self.settings.download_dir.clone();
+                }
+                if t == MainTab::Search && self.queue_manager.torrent_settings().search_sources.is_empty() {
+                    self.tsearch.show_sources = true;
+                }
+                self.main_tab = t;
+            }
+            Message::LgAction(action) => self.link_grabber.input.perform(action),
+            Message::LgClear => {
+                self.link_grabber.rows.clear();
+                self.link_grabber.input = text_editor::Content::new();
+            }
+            Message::LgCheck => {
+                let text = self.link_grabber.input.text();
+                let links: Vec<String> = format::extract_links(&text).iter().flat_map(|l| format::expand_pattern(l)).collect();
+                if links.is_empty() || self.link_grabber.busy {
+                    self.link_grabber.error = links.is_empty().then(|| "Paste some links first (http, https or magnet).".to_string());
+                    return Task::none();
+                }
+                self.link_grabber.busy = true;
+                self.link_grabber.error = None;
+                let rules = self.settings.link_grabber.clone();
+                return Task::perform(
+                    async move { crate::services::LinkGrabberServiceImpl.check(links, &rules).await },
+                    Message::LgChecked,
+                );
+            }
+            Message::LgChecked(found) => {
+                self.link_grabber.busy = false;
+                for l in found {
+                    if !self.link_grabber.rows.iter().any(|(r, _)| r.url == l.url) {
+                        let pick = l.state != crate::constants::LinkState::Offline;
+                        self.link_grabber.rows.push((l, pick));
+                    }
+                }
+                self.link_grabber.input = text_editor::Content::new();
+            }
+            Message::LgToggle(i, on) => {
+                if let Some(r) = self.link_grabber.rows.get_mut(i) {
+                    r.1 = on;
+                }
+            }
+            Message::LgAll(on) => self.link_grabber.rows.iter_mut().for_each(|r| r.1 = on),
+            Message::LgFolder(v) => self.link_grabber.folder = v,
+            Message::LgImport => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("Link lists", &["crawljob", "txt", "lst"]).pick_file().await?;
+                        tokio::fs::read_to_string(f.path()).await.ok()
+                    },
+                    Message::LgImported,
+                );
+            }
+            Message::LgImported(Some(text)) => {
+                let links = crate::services::LinkGrabberServiceTrait::parse_container(&crate::services::LinkGrabberServiceImpl, &text);
+                self.link_grabber.input = text_editor::Content::with_text(&links.join("\n"));
+                return self.update_inner(Message::LgCheck);
+            }
+            Message::LgImported(None) => {}
+            Message::LgAdd(start) => {
+                let base = PathBuf::from(self.link_grabber.folder.trim());
+                let picked: Vec<crate::services::GrabbedLink> = self.link_grabber.rows.iter().filter(|r| r.1).map(|r| r.0.clone()).collect();
+                if picked.is_empty() {
+                    return Task::none();
+                }
+                self.link_grabber.rows.retain(|r| !r.1);
+                let qm = Arc::clone(&self.queue_manager);
+                let n = picked.len();
+                crate::services::spawn(async move {
+                    for l in picked {
+                        // Rule folder, else <chosen folder>\<package>; the package also becomes a tag.
+                        let dir = if l.folder.is_empty() { base.join(&l.package) } else { PathBuf::from(&l.folder) };
+                        let _ = std::fs::create_dir_all(&dir);
+                        match qm.add_download_as(&l.url, Some(dir), Some(l.filename.clone()), start).await {
+                            Ok(id) => qm.set_tags(id, vec![l.package.clone()]),
+                            Err(e) => tracing::warn!("Link grabber: adding {} failed: {}", l.url, e),
+                        }
+                    }
+                });
+                self.set_note(format!("Added {} link(s) from the Link Grabber{}", n, if start { "" } else { " (waiting)" }));
+                if self.link_grabber.rows.is_empty() {
+                    self.main_tab = MainTab::Downloads;
+                }
+            }
+            Message::RulePattern(v) => self.rule_pattern = v,
+            Message::RuleFolder(v) => self.rule_folder = v,
+            Message::RuleAdd => {
+                if !self.rule_pattern.trim().is_empty() {
+                    let rule = crate::config::PackagizerRule { pattern: self.rule_pattern.trim().into(), folder: self.rule_folder.trim().into(), package: String::new() };
+                    self.edit_settings(|s| s.link_grabber.packagizer.push(rule));
+                    self.rule_pattern.clear();
+                    self.rule_folder.clear();
+                }
+            }
+            Message::RuleRemove(i) => self.edit_settings(|s| {
+                if i < s.link_grabber.packagizer.len() {
+                    s.link_grabber.packagizer.remove(i);
+                }
+            }),
+            Message::FilterInput(v) => self.filter_input = v,
+            Message::FilterAdd => {
+                let f = self.filter_input.trim().to_string();
+                if !f.is_empty() {
+                    self.edit_settings(|s| s.link_grabber.link_filter.push(f));
+                    self.filter_input.clear();
+                }
+            }
+            Message::FilterRemove(i) => self.edit_settings(|s| {
+                if i < s.link_grabber.link_filter.len() {
+                    s.link_grabber.link_filter.remove(i);
+                }
+            }),
+            Message::PasswordInput(v) => self.password_input = v,
+            Message::PasswordAdd => {
+                let pw = self.password_input.clone();
+                if !pw.is_empty() {
+                    self.edit_settings(|s| s.extraction.passwords.push(pw));
+                    self.password_input.clear();
+                }
+            }
+            Message::PasswordRemove(i) => self.edit_settings(|s| {
+                if i < s.extraction.passwords.len() {
+                    s.extraction.passwords.remove(i);
+                }
+            }),
+            Message::ExtractEnabled(b) => self.edit_settings(|s| s.extraction.enabled = b),
+            Message::ExtractDelete(b) => self.edit_settings(|s| s.extraction.delete_after = b),
+            Message::ExtractSubfolder(b) => self.edit_settings(|s| s.extraction.into_subfolder = b),
+            Message::SevenZipPath(v) => self.edit_settings(|s| s.extraction.seven_zip_path = v),
+            Message::ClickNLoad(b) => {
+                self.edit_settings(|s| s.click_n_load = b);
+                crate::services::ClickNLoadServiceTrait::set_enabled(crate::services::ClickNLoadServiceImpl::global(), b);
+            }
+            Message::PreventSleep(b) => self.edit_settings(|s| s.prevent_sleep = b),
+            Message::ReconnectCommand(v) => self.edit_settings(|s| s.reconnect_command = v),
+            Message::ReconnectNow => {
+                self.close_overlays();
+                let cmd = self.settings.reconnect_command.trim().to_string();
+                if cmd.is_empty() {
+                    self.set_note("Set a reconnect command first (Options › Link grabber)");
+                    return Task::none();
+                }
+                self.set_note("Reconnecting…");
+                crate::services::spawn(async move {
+                    let ok = tokio::task::spawn_blocking(move || {
+                        let mut c = if cfg!(windows) {
+                            let mut c = std::process::Command::new("cmd");
+                            c.arg("/C").arg(&cmd);
+                            c
+                        } else {
+                            let mut c = std::process::Command::new("sh");
+                            c.arg("-c").arg(&cmd);
+                            c
+                        };
+                        c.status().map(|s| s.success()).unwrap_or(false)
+                    })
+                    .await
+                    .unwrap_or(false);
+                    tracing::info!("Reconnect command {}", if ok { "finished" } else { "failed" });
+                });
+            }
             Message::OpenGrabber => {
                 self.close_overlays();
                 self.dialog = Some(Dialog::Grabber);
@@ -1089,7 +1367,7 @@ impl IcedApp {
             Message::OpenSearch => {
                 self.close_overlays();
                 self.tsearch.show_sources = self.queue_manager.torrent_settings().search_sources.is_empty();
-                self.dialog = Some(Dialog::Search);
+                self.main_tab = MainTab::Search;
             }
             Message::SearchQuery(q) => self.tsearch.query = q,
             Message::RunSearch => {
@@ -2548,6 +2826,7 @@ impl IcedApp {
             Key::Character(c) if mods.command() => match c.to_ascii_lowercase().as_str() {
                 "n" => self.update(Message::OpenAddDialog),
                 "b" => self.update(Message::OpenBatchDialog),
+                "l" => self.update(Message::OpenLinkGrabber),
                 "f" => self.update(Message::FocusSearch),
                 "o" => self.update(Message::OpenOptions),
                 "p" => self.update(Message::PauseSelected),

@@ -36,7 +36,6 @@ impl IcedApp {
             Dialog::About => self.dialog_about(),
             Dialog::Statistics => self.dialog_statistics(),
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
-            Dialog::Search => self.dialog_search(),
             Dialog::Grabber => self.dialog_grabber(),
             Dialog::Category(ids) => self.dialog_category(ids),
         }
@@ -456,6 +455,7 @@ impl IcedApp {
             OptionsTab::Scheduler => self.options_scheduler_page(),
             OptionsTab::Rss => self.options_rss_page(),
             OptionsTab::WebUi => self.options_web_page(),
+            OptionsTab::LinkRules => self.options_link_rules_page(),
             OptionsTab::Files => self.options_files_page(),
             OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
@@ -490,6 +490,7 @@ impl IcedApp {
                 tab("Scheduler", OptionsTab::Scheduler),
                 tab("RSS", OptionsTab::Rss),
                 tab("Web interface", OptionsTab::WebUi),
+                tab("Link grabber", OptionsTab::LinkRules),
                 tab("Files", OptionsTab::Files),
                 tab("Notifications", OptionsTab::Notifications),
                 tab("Torrent", OptionsTab::Torrent),
@@ -1245,6 +1246,164 @@ impl IcedApp {
         self.dialog_frame_icon("\u{E8B7}", "Category".into(), 560.0, body.into(), footer.into())
     }
 
+    /// The Link Grabber tab of the main window.
+    pub(super) fn link_grabber_panel(&self) -> Element<'_, Message> {
+        use crate::constants::LinkState;
+        let p = self.palette;
+        let g = &self.link_grabber;
+        let mut body = column![
+            text("Paste links (or use Import for .crawljob / link lists). Websites' Click'n'Load buttons also land here.").size(11.5).color(p.muted),
+            text_editor(&g.input)
+                .placeholder("https://example.com/file.part1.rar\nhttps://example.com/file.part2.rar")
+                .on_action(Message::LgAction)
+                .height(Length::Fixed(80.0))
+                .size(11.5),
+            row![
+                button(text(if g.busy { "Checking…" } else { "Check links" }).size(12)).padding([5, 14]).on_press_maybe((!g.busy).then_some(Message::LgCheck)).style(primary_button(p)),
+                button(text("Import…").size(12)).padding([5, 12]).on_press(Message::LgImport).style(secondary_button(p)),
+                button(text("Clear").size(12)).padding([5, 12]).on_press(Message::LgClear).style(secondary_button(p)),
+                horizontal_space(),
+                text(format!("{} link(s)", g.rows.len())).size(11.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8);
+        if let Some(e) = &g.error {
+            body = body.push(text(e.clone()).size(11.5).color(p.danger));
+        }
+        // Rows grouped by package.
+        let mut packages: Vec<String> = Vec::new();
+        for (l, _) in &g.rows {
+            if !packages.contains(&l.package) {
+                packages.push(l.package.clone());
+            }
+        }
+        let mut list = column![].spacing(2);
+        for pkg in &packages {
+            let n = g.rows.iter().filter(|(l, _)| &l.package == pkg).count();
+            list = list.push(row![icon("\u{E8B7}", 12.0, p.accent), text(format!("{}  ({} file(s))", pkg, n)).size(12)].spacing(6).align_y(Alignment::Center));
+            for (i, (l, on)) in g.rows.iter().enumerate().filter(|(_, (l, _))| &l.package == pkg) {
+                let (state, color) = match l.state {
+                    LinkState::Online => ("online", p.accent),
+                    LinkState::Offline => ("offline", p.danger),
+                    LinkState::Unknown => ("not checked", p.muted),
+                };
+                list = list.push(
+                    row![
+                        Space::with_width(Length::Fixed(18.0)),
+                        checkbox("", *on).on_toggle(move |b| Message::LgToggle(i, b)).size(14),
+                        text(l.filename.clone()).size(11.5).width(Length::Fill).wrapping(Wrapping::Glyph),
+                        text(l.size.map(format::bytes).unwrap_or_else(|| "–".into())).size(11.5).width(Length::Fixed(80.0)),
+                        text(l.host.clone()).size(11).color(p.muted).width(Length::Fixed(130.0)),
+                        text(state).size(11).color(color).width(Length::Fixed(70.0)),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+                if !l.folder.is_empty() {
+                    list = list.push(row![Space::with_width(Length::Fixed(40.0)), text(format!("rule folder: {}", l.folder)).size(10.5).color(p.muted)]);
+                }
+            }
+        }
+        body = body.push(horizontal_rule(1)).push(scrollable(list).height(Length::Fill)).push(
+            row![
+                text("Save to").size(12),
+                text_input("folder", &g.folder).on_input(Message::LgFolder).padding([4, 8]).size(12).style(input_style(p)),
+                text("\\<package>").size(11).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+        let picked = g.rows.iter().filter(|r| r.1).count();
+        let footer = row![
+            button(text("Select all").size(11)).padding([4, 10]).on_press(Message::LgAll(true)).style(secondary_button(p)),
+            button(text("None").size(11)).padding([4, 10]).on_press(Message::LgAll(false)).style(secondary_button(p)),
+            horizontal_space(),
+            button(text(format!("Add {} (later)", picked)).size(12)).padding([6, 12]).on_press_maybe((picked > 0).then_some(Message::LgAdd(false))).style(secondary_button(p)),
+            button(text(format!("Start {}", picked)).size(12)).padding([6, 14]).on_press_maybe((picked > 0).then_some(Message::LgAdd(true))).style(primary_button(p)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        container(column![body.height(Length::Fill), horizontal_rule(1), footer].spacing(8)).padding([10, 14]).height(Length::Fill).into()
+    }
+
+    fn options_link_rules_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.settings;
+        let small = |t: String| text(t).size(12);
+        let mut rules = column![text("Packagizer: files whose name matches go to that folder (first match wins).").size(11.5).color(p.muted)].spacing(4);
+        for (i, r) in s.link_grabber.packagizer.iter().enumerate() {
+            rules = rules.push(
+                row![small(r.pattern.clone()).width(Length::Fixed(160.0)), small(format!("→ {}", r.folder)).width(Length::Fill),
+                    button(text("Remove").size(11)).padding([2, 8]).on_press(Message::RuleRemove(i)).style(secondary_button(p))]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        rules = rules.push(
+            row![
+                text_input("*.iso", &self.rule_pattern).on_input(Message::RulePattern).padding([4, 8]).size(12).width(Length::Fixed(160.0)).style(input_style(p)),
+                text_input("D:\\ISOs", &self.rule_folder).on_input(Message::RuleFolder).on_submit(Message::RuleAdd).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::RuleAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+        let mut filters = column![text("Link filter: links matching these patterns are left out (e.g. */ads/*).").size(11.5).color(p.muted)].spacing(4);
+        for (i, f) in s.link_grabber.link_filter.iter().enumerate() {
+            filters = filters.push(row![small(f.clone()).width(Length::Fill), button(text("Remove").size(11)).padding([2, 8]).on_press(Message::FilterRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+        }
+        filters = filters.push(
+            row![
+                text_input("*/ads/*", &self.filter_input).on_input(Message::FilterInput).on_submit(Message::FilterAdd).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::FilterAdd).style(secondary_button(p)),
+            ]
+            .spacing(6),
+        );
+        let mut pws = column![].spacing(4);
+        for (i, _) in s.extraction.passwords.iter().enumerate() {
+            pws = pws.push(row![small(format!("Password {}  ••••••", i + 1)).width(Length::Fill), button(text("Remove").size(11)).padding([2, 8]).on_press(Message::PasswordRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+        }
+        let seven = crate::services::ExtractServiceImpl::seven_zip(&s.extraction);
+        column![
+            rules,
+            horizontal_rule(1),
+            filters,
+            horizontal_rule(1),
+            text("Archives").size(12.5),
+            checkbox("Extract archives when they finish (zip, rar, 7z, tar; multi-part too)", s.extraction.enabled).on_toggle(Message::ExtractEnabled).size(14).text_size(12),
+            checkbox("Into a folder named after the archive", s.extraction.into_subfolder).on_toggle(Message::ExtractSubfolder).size(14).text_size(12),
+            checkbox("Delete the archive (all parts) after extracting", s.extraction.delete_after).on_toggle(Message::ExtractDelete).size(14).text_size(12),
+            row![
+                text("7-Zip").size(12).width(Length::Fixed(60.0)),
+                text_input("found automatically", &s.extraction.seven_zip_path).on_input(Message::SevenZipPath).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(match seven { Some(p7) => format!("Using {}", p7.display()), None => "7-Zip not found: only .zip files can be extracted".into() }).size(10.5).color(p.muted),
+            text("Archive passwords (tried in order)").size(11.5).color(p.muted),
+            pws,
+            row![
+                text_input("password", &self.password_input).on_input(Message::PasswordInput).on_submit(Message::PasswordAdd).secure(true).padding([4, 8]).size(12).style(input_style(p)),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::PasswordAdd).style(secondary_button(p)),
+            ]
+            .spacing(6),
+            horizontal_rule(1),
+            checkbox("Click'n'Load: accept links from websites' download buttons (127.0.0.1:9666)", s.click_n_load).on_toggle(Message::ClickNLoad).size(14).text_size(12),
+            checkbox("Keep the computer awake while downloading", s.prevent_sleep).on_toggle(Message::PreventSleep).size(14).text_size(12),
+            row![
+                text("Reconnect").size(12).width(Length::Fixed(80.0)),
+                text_input("command that gets a new IP from your router", &s.reconnect_command).on_input(Message::ReconnectCommand).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("Changes on this page are saved right away.").size(10.5).color(p.muted),
+        ]
+        .spacing(10)
+        .into()
+    }
+
     fn dialog_grabber(&self) -> Element<'_, Message> {
         let p = self.palette;
         let g = &self.grabber;
@@ -1314,7 +1473,8 @@ impl IcedApp {
         self.dialog_frame_icon("\u{E774}", "Site grabber".into(), 760.0, body.into(), footer.into())
     }
 
-    fn dialog_search(&self) -> Element<'_, Message> {
+    /// The Search tab of the main window.
+    pub(super) fn search_panel(&self) -> Element<'_, Message> {
         let p = self.palette;
         let s = &self.tsearch;
         let sources = self.queue_manager.torrent_settings().search_sources;
@@ -1395,14 +1555,13 @@ impl IcedApp {
                 .align_y(Alignment::Center),
             );
         }
-        body = body.push(scrollable(rows).height(Length::Fixed(360.0)));
+        body = body.push(scrollable(rows).height(Length::Fill));
         let footer = row![
             text("Only download what you have the right to.").size(10.5).color(p.muted),
             horizontal_space(),
-            button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .align_y(Alignment::Center);
-        self.dialog_frame_icon("\u{E721}", "Search torrents".into(), 820.0, body.into(), footer.into())
+        container(column![body.height(Length::Fill), horizontal_rule(1), footer].spacing(8)).padding([10, 14]).height(Length::Fill).into()
     }
 
     fn dialog_edit_tags(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {
