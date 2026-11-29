@@ -492,6 +492,7 @@ pub enum Message {
     CreatePortable,
     PortableCreated(Option<Result<String, String>>),
     Zoom(i32),
+    AbortExtraction,
     TestArchive,
     ArchiveTested(Result<String, String>),
     SetRowHeight(String),
@@ -2007,6 +2008,11 @@ impl IcedApp {
                 0 => s.extraction.flatten_single = on,
                 _ => s.extraction.to_recycle_bin = on,
             }),
+            Message::AbortExtraction => {
+                self.close_overlays();
+                crate::services::r#impl::extract_service_impl::abort_extractions();
+                self.set_note("Extraction stopped (files already extracted stay)");
+            }
             Message::Zoom(step) => {
                 self.prefs.ui_scale = if step == 0 { 1.0 } else { (self.prefs.ui_scale + step as f32 * 0.1).clamp(0.75, 2.0) };
                 self.prefs.save();

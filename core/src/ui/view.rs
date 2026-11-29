@@ -986,7 +986,11 @@ impl IcedApp {
         let p = self.palette;
         let active = self.count(Filter::Downloading);
         let speed: f64 = self.downloads.iter().map(|d| d.speed_bytes_per_sec).sum();
-        let note = self.status_note.clone().unwrap_or_else(|| tr("Ready"));
+        let extracting = crate::services::r#impl::extract_service_impl::extraction_progress();
+        let note = match extracting.first() {
+            Some((name, pct)) => format!("{} {}: {}%", tr("Extracting"), name, pct),
+            None => self.status_note.clone().unwrap_or_else(|| tr("Ready")),
+        };
         let sep = || -> Element<'_, Message> { container(vertical_rule(1)).height(Length::Fixed(14.0)).into() };
         container(
             i18n::row(vec![
@@ -1132,6 +1136,11 @@ impl IcedApp {
                 v.extend(vec![
                 item("Remove all completed…", "", Some(Message::RequestDeleteCompleted)),
                 item("Remove finished downloads whose files are gone", "", Some(Message::RemoveMissingFiles)),
+                item(
+                    "Abort extraction",
+                    "",
+                    (!crate::services::r#impl::extract_service_impl::extraction_progress().is_empty()).then_some(Message::AbortExtraction),
+                ),
                 Separator,
                 item("Find", "Ctrl+F", Some(Message::FocusSearch)),
                 item("Select all", "Ctrl+A", Some(Message::SelectAll)),

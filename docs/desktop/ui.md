@@ -348,3 +348,8 @@ static build on Linux) and puts it next to `1idm.exe` when that folder is writab
   Options › Advanced turns them off.
 - Proxy script (PAC): Options › Advanced; on Windows WinHTTP evaluates the script (or WPAD with
   `auto`) for each download. Site rules come first.
+
+## Extraction progress and Abort
+
+7-Zip runs with `-bsp1`; its percentage shows in the status bar ("Extracting name: 42%").
+Downloads › **Abort extraction** kills the running 7-Zip (files already extracted stay).

@@ -132,9 +132,9 @@ impl ExtractServiceImpl {
                 for skip in settings.skip_patterns.iter().filter(|s| !s.trim().is_empty()) {
                     cmd.arg(format!("-xr!{}", skip.trim()));
                 }
-                cmd.arg(archive);
+                cmd.arg("-bsp1").arg(archive);
                 quiet(&mut cmd);
-                cmd.output().map(|o| o.status.success()).unwrap_or(false)
+                run_tracked(cmd, archive)
             })
         } else if lower_name(archive).ends_with(".zip") {
             // No 7-Zip: plain .zip files with the system's own tools.
@@ -234,6 +234,81 @@ impl ExtractServiceImpl {
         }
         Err("damaged, incomplete or protected by an unknown password".into())
     }
+}
+
+/// Running extractions: archive file name -> (percent done, abort requested).
+static RUNNING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (u8, bool)>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Extractions in progress as (archive name, percent).
+pub fn extraction_progress() -> Vec<(String, u8)> {
+    RUNNING.lock().map(|m| m.iter().map(|(k, v)| (k.clone(), v.0)).collect()).unwrap_or_default()
+}
+
+/// Stops every running extraction (7-Zip is killed; the partly extracted files stay).
+pub fn abort_extractions() {
+    if let Ok(mut m) = RUNNING.lock() {
+        for v in m.values_mut() {
+            v.1 = true;
+        }
+    }
+}
+
+/// Runs 7-Zip with -bsp1, records its percentage and kills it when Abort is asked for.
+fn run_tracked(mut cmd: Command, archive: &Path) -> bool {
+    use std::io::Read;
+    let name = lower_name(archive);
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let Ok(mut child) = cmd.spawn() else { return false };
+    if let Ok(mut m) = RUNNING.lock() {
+        m.insert(name.clone(), (0, false));
+    }
+    let mut out = child.stdout.take();
+    let name2 = name.clone();
+    // 7-Zip rewrites " 42% 3 - file" with backspaces; take the last number before '%'.
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut tail = String::new();
+        while let Some(o) = out.as_mut() {
+            let Ok(n) = o.read(&mut buf) else { break };
+            if n == 0 {
+                break;
+            }
+            tail.push_str(&String::from_utf8_lossy(&buf[..n]));
+            if let Some(p) = tail.rfind('%') {
+                let digits: String = tail[..p].chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+                if let Ok(pct) = digits.parse::<u8>() {
+                    if let Ok(mut m) = RUNNING.lock() {
+                        if let Some(v) = m.get_mut(&name2) {
+                            v.0 = pct.min(100);
+                        }
+                    }
+                }
+            }
+            if tail.len() > 256 {
+                tail = tail[tail.len() - 64..].to_string();
+            }
+        }
+    });
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) => {}
+            Err(_) => break false,
+        }
+        let abort = RUNNING.lock().map(|m| m.get(&name).is_some_and(|v| v.1)).unwrap_or(false);
+        if abort {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    let _ = reader.join();
+    if let Ok(mut m) = RUNNING.lock() {
+        m.remove(&name);
+    }
+    ok
 }
 
 /// Files under `dir`, up to `depth` folders down.
