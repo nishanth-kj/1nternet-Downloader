@@ -462,7 +462,20 @@ impl TorrentServiceImpl {
         }
     }
 
+    /// Blocks these peer addresses (one list replaces the last).
+    pub fn set_banned(addresses: &[String]) {
+        #[cfg(idr_libtorrent)]
+        {
+            let Ok(list) = std::ffi::CString::new(addresses.join("\n")) else { return };
+            // SAFETY: NUL-terminated string, valid for the call.
+            unsafe { ffi2::idr_torrent_set_banned(list.as_ptr()) };
+        }
+        #[cfg(not(idr_libtorrent))]
+        let _ = addresses;
+    }
+
     pub fn apply_settings(s: &crate::config::TorrentSettings) {
+        Self::set_banned(&s.banned_peers);
         #[cfg(idr_libtorrent)]
         {
             let mut ua = [0 as c_char; 128];
@@ -710,6 +723,7 @@ pub(crate) mod ffi2 {
         pub fn idr_torrent_set_first_last(id: i32, on: i32);
         pub fn idr_torrent_flags(id: i32) -> i32;
         pub fn idr_torrent_connect_peer(id: i32, ip: *const c_char, port: i32) -> i32;
+        pub fn idr_torrent_set_banned(addresses: *const c_char) -> i32;
         pub fn idr_torrent_move_storage(id: i32, new_dir: *const c_char);
         pub fn idr_torrent_create(
             source_path: *const c_char,
