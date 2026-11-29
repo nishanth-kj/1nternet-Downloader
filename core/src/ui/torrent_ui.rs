@@ -1,14 +1,14 @@
 //! Torrent screens: the details window, "Create torrent" and the Options › Torrent page.
 
 use crate::config::{TorrentEncryption, TorrentSettings};
-use crate::ui::i18n::tr;
+use crate::ui::i18n::{self, tr};
 use crate::services::{TorrentDetails, TrackerState};
 use crate::ui::app::{IcedApp, Message};
 use crate::ui::format;
 use crate::ui::view::{flat_button, input_style, primary_button, secondary_button};
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    button, checkbox, column, container, horizontal_rule, horizontal_space, pick_list, progress_bar, row, scrollable,
+    button, column, container, horizontal_rule, horizontal_space, pick_list, progress_bar, scrollable,
     text, text_editor, text_input,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length};
@@ -335,18 +335,18 @@ impl IcedApp {
         let p = self.palette;
         let t = &self.torrent_draft;
         let check = |label: &'static str, on: bool, f: fn(bool) -> TorrentOpt| {
-            checkbox(label, on).on_toggle(move |b| Message::OptTorrent(f(b))).size(14).text_size(11.5)
+            i18n::check(tr(label), on, move |b| Message::OptTorrent(f(b)), 14.0, 11.5)
         };
         let field = |label: &'static str, input: Element<'static, Message>, hint: &'static str| {
-            row![
-                text(label).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+            i18n::row(vec![
+                text(tr(label)).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
                 input,
-                text(hint).size(10.5).color(p.muted),
-            ]
+                text(hint).size(10.5).color(p.muted).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center)
         };
-        let heading = |s: &'static str| text(s).size(12).color(p.text);
+        let heading = |s: &'static str| text(tr(s)).shaping(i18n::shaping()).size(12).color(p.text).align_x(i18n::align_x());
         let inp = |v: &str, f: fn(String) -> TorrentOpt, w: f32| -> Element<'static, Message> {
             text_input("", v)
                 .on_input(move |s| Message::OptTorrent(f(s)))
@@ -363,23 +363,26 @@ impl IcedApp {
             check("Use a random port each start", t.s.random_port, TorrentOpt::RandomPort),
             field("Maximum connections", inp(&t.max_conn, TorrentOpt::MaxConn, 90.0), "all torrents"),
             field("Peers per torrent", inp(&t.max_peers, TorrentOpt::MaxPeers, 90.0), "new torrents"),
-            row![
-                text(tr("Encryption")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+            i18n::row(vec![
+                text(tr("Encryption")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
                 pick_list(&TorrentEncryption::ALL[..], Some(t.s.encryption), |e| Message::OptTorrent(TorrentOpt::Encryption(e)))
-                    .text_size(12),
-            ]
+                    .text_size(12)
+                    .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
             horizontal_rule(1),
             heading("Finding peers"),
-            row![
+            i18n::row(vec![
                 column![
                     check("DHT (distributed tracker)", t.s.dht, TorrentOpt::Dht),
                     check("Local peer discovery (LSD)", t.s.lsd, TorrentOpt::Lsd),
                     check("Peer exchange (PeX)", t.s.pex, TorrentOpt::Pex),
                 ]
                 .spacing(5)
-                .width(Length::FillPortion(1)),
+                .width(Length::FillPortion(1))
+                .align_x(i18n::align_x())
+                .into(),
                 column![
                     check("μTP", t.s.utp, TorrentOpt::Utp),
                     check("UPnP port mapping", t.s.upnp, TorrentOpt::Upnp),
@@ -387,39 +390,43 @@ impl IcedApp {
                     check("Anonymous mode (hide the client name)", t.s.anonymous_mode, TorrentOpt::Anonymous),
                 ]
                 .spacing(5)
-                .width(Length::FillPortion(1)),
-            ],
+                .width(Length::FillPortion(1))
+                .align_x(i18n::align_x())
+                .into(),
+            ]),
             horizontal_rule(1),
             heading("Queue"),
             field("Active downloads", inp(&t.active_dl, TorrentOpt::ActiveDl, 70.0), "0 = no limit"),
             field("Active uploads (seeding)", inp(&t.active_seeds, TorrentOpt::ActiveSeeds, 70.0), "0 = no limit"),
             field("Active torrents in total", inp(&t.active_limit, TorrentOpt::ActiveLimit, 70.0), "extra torrents wait their turn"),
             heading("Proxy for torrents"),
-            row![
-                text(tr("Proxy")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+            i18n::row(vec![
+                text(tr("Proxy")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
                 pick_list(
                     &[crate::constants::ProxyMode::None, crate::constants::ProxyMode::Socks5, crate::constants::ProxyMode::Http][..],
                     Some(if t.s.proxy_mode == crate::constants::ProxyMode::System { crate::constants::ProxyMode::None } else { t.s.proxy_mode }),
                     |m| Message::OptTorrent(TorrentOpt::ProxyMode(m))
                 )
-                .text_size(11.5),
-            ]
+                .text_size(11.5)
+                .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
             field("Address", inp(&t.s.proxy_host, TorrentOpt::ProxyHost, 220.0), ""),
             field("Port", inp(&t.proxy_port, TorrentOpt::ProxyPort, 80.0), ""),
             field("User name", inp(&t.s.proxy_user, TorrentOpt::ProxyUser, 160.0), "optional"),
-            row![
-                text(tr("Password")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)),
+            i18n::row(vec![
+                text(tr("Password")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
                 text_input("unchanged", &t.proxy_password)
                     .secure(true)
                     .on_input(|v| Message::OptTorrent(TorrentOpt::ProxyPassword(v)))
                     .padding([4, 8])
                     .size(12)
                     .width(Length::Fixed(160.0))
-                    .style(input_style(p)),
-                text(tr("stored in the system keychain")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
-            ]
+                    .style(input_style(p))
+                    .into(),
+                text(tr("stored in the system keychain")).shaping(i18n::shaping()).size(10.5).color(p.muted).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
             check("Send peer connections through the proxy too", t.s.proxy_peers, TorrentOpt::ProxyPeers),
@@ -430,7 +437,7 @@ impl IcedApp {
             heading("Trackers"),
             check("Announce to all trackers and tiers", t.s.announce_to_all_trackers, TorrentOpt::AnnounceAll),
             check("Check HTTPS tracker certificates", t.s.validate_https_trackers, TorrentOpt::ValidateHttps),
-            text(tr("Add these trackers to every new torrent (one per line)")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
+            text(tr("Add these trackers to every new torrent (one per line)")).shaping(i18n::shaping()).size(11).color(p.muted).align_x(i18n::align_x()),
             text_editor(&t.trackers)
                 .on_action(|a| Message::OptTorrent(TorrentOpt::Trackers(a)))
                 .height(Length::Fixed(70.0))
@@ -448,6 +455,7 @@ impl IcedApp {
             field("Client name (user agent)", inp(&t.s.user_agent, TorrentOpt::UserAgent, 220.0), ""),
         ]
         .spacing(7)
+        .align_x(i18n::align_x())
         .into()
     }
 
@@ -456,26 +464,29 @@ impl IcedApp {
         let p = self.palette;
         let snap = self.find(id);
         let name = snap.map(|d| d.filename.clone()).unwrap_or_else(|| "Torrent".into());
-        let tab = |label: &'static str, t: TorrentTab| {
-            button(text(label).size(12))
+        let tab = |label: &'static str, t: TorrentTab| -> Element<'_, Message> {
+            button(text(tr(label)).shaping(i18n::shaping()).size(12))
                 .padding([3, 12])
                 .on_press(Message::TorrentTab(t))
                 .style(flat_button(p, self.torrent_tab == t))
+                .into()
         };
-        let tabs = row![
+        let tabs = i18n::row(vec![
             tab("General", TorrentTab::General),
             tab("Files", TorrentTab::Files),
             tab("Trackers", TorrentTab::Trackers),
             tab("Peers", TorrentTab::Peers),
             tab("Pieces", TorrentTab::Pieces),
-        ]
+            horizontal_space().into(),
+        ])
         .spacing(2);
 
         let details = self.torrent_view.as_ref().filter(|(vid, _)| *vid == id).map(|(_, d)| d);
         let page: Element<'_, Message> = match (details, self.torrent_tab) {
-            (None, _) => text(tr("Waiting for libtorrent… (a magnet link shows details once its metadata arrives)")).shaping(crate::ui::i18n::shaping())
+            (None, _) => text(tr("Waiting for libtorrent… (a magnet link shows details once its metadata arrives)")).shaping(i18n::shaping())
                 .size(12)
                 .color(p.muted)
+                .align_x(i18n::align_x())
                 .into(),
             (Some(d), TorrentTab::General) => self.torrent_general(id, d),
             (Some(d), TorrentTab::Files) => self.torrent_files(d),
@@ -491,23 +502,23 @@ impl IcedApp {
         ]
         .spacing(6);
 
-        let footer = row![
-            button(text(tr("Force recheck")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentRecheck(id)).style(secondary_button(p)),
-            button(text(tr("Reannounce")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentReannounce(id)).style(secondary_button(p)),
-            button(text(tr("Open folder")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
-            horizontal_space(),
-            button(text(tr("Close")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 18]).on_press(Message::CloseDialog).style(primary_button(p)),
-        ]
+        let footer = i18n::row(vec![
+            button(text(tr("Force recheck")).shaping(i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentRecheck(id)).style(secondary_button(p)).into(),
+            button(text(tr("Reannounce")).shaping(i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::TorrentReannounce(id)).style(secondary_button(p)).into(),
+            button(text(tr("Open folder")).shaping(i18n::shaping()).size(12)).padding([5, 12]).on_press(Message::OpenFolder).style(secondary_button(p)).into(),
+            horizontal_space().into(),
+            button(text(tr("Close")).shaping(i18n::shaping()).size(12)).padding([5, 18]).on_press(Message::CloseDialog).style(primary_button(p)).into(),
+        ])
         .spacing(8);
         self.dialog_frame_icon("", format!("Torrent — {}", name), 780.0, body.into(), footer.into())
     }
 
     fn kv<'a>(&self, k: &'static str, v: String) -> Element<'a, Message> {
         let p = self.palette;
-        row![
-            text(k).size(11.5).color(p.muted).width(Length::Fixed(150.0)),
-            text(v).size(11.5).wrapping(Wrapping::WordOrGlyph),
-        ]
+        i18n::row(vec![
+            text(tr(k)).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(150.0)).align_x(i18n::align_x()).into(),
+            text(v).size(11.5).wrapping(Wrapping::WordOrGlyph).align_x(i18n::align_x()).into(),
+        ])
         .spacing(8)
         .into()
     }
@@ -535,74 +546,72 @@ impl IcedApp {
             self.kv("Seeding for", duration(d.extra.seeding_seconds)),
             self.kv("Info hash", d.extra.info_hash.clone()),
             self.kv("Save path", d.extra.save_path.clone()),
-            checkbox(tr("Download pieces in order (sequential)"), d.sequential).text_shaping(crate::ui::i18n::shaping())
-                .on_toggle(move |b| Message::TorrentSequential(id, b))
-                .size(14)
-                .text_size(11.5),
-            checkbox(tr("Download first and last pieces first (preview)"), d.first_last_pieces).text_shaping(crate::ui::i18n::shaping())
-                .on_toggle(move |b| Message::TorrentFirstLast(id, b))
-                .size(14)
-                .text_size(11.5),
-            checkbox(tr("Super seeding (when sharing a new torrent)"), d.super_seeding).text_shaping(crate::ui::i18n::shaping())
-                .on_toggle(move |b| Message::TorrentSuperSeeding(id, b))
-                .size(14)
-                .text_size(11.5),
+            i18n::check(tr("Download pieces in order (sequential)"), d.sequential, move |b| Message::TorrentSequential(id, b), 14.0, 11.5),
+            i18n::check(tr("Download first and last pieces first (preview)"), d.first_last_pieces, move |b| Message::TorrentFirstLast(id, b), 14.0, 11.5),
+            i18n::check(tr("Super seeding (when sharing a new torrent)"), d.super_seeding, move |b| Message::TorrentSuperSeeding(id, b), 14.0, 11.5),
             horizontal_rule(1),
-            row![
-                text(tr("Limits (KB/s, 0 = none)")).shaping(crate::ui::i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
-                text(tr("down")).shaping(crate::ui::i18n::shaping()).size(11.5),
+            i18n::row(vec![
+                text(tr("Limits (KB/s, 0 = none)")).shaping(i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)).align_x(i18n::align_x()).into(),
+                text(tr("down")).shaping(i18n::shaping()).size(11.5).into(),
                 text_input("0", &self.torrent_dl_limit)
                     .on_input(Message::TorrentLimitDl)
                     .padding([3, 6])
                     .size(12)
                     .width(Length::Fixed(70.0))
-                    .style(input_style(self.palette)),
-                text(tr("up")).shaping(crate::ui::i18n::shaping()).size(11.5),
+                    .style(input_style(self.palette))
+                    .into(),
+                text(tr("up")).shaping(i18n::shaping()).size(11.5).into(),
                 text_input("0", &self.torrent_ul_limit)
                     .on_input(Message::TorrentLimitUl)
                     .on_submit(Message::TorrentApplyLimits(id))
                     .padding([3, 6])
                     .size(12)
                     .width(Length::Fixed(70.0))
-                    .style(input_style(self.palette)),
-                button(text(tr("Apply")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentApplyLimits(id)).style(secondary_button(self.palette)),
-            ]
+                    .style(input_style(self.palette))
+                    .into(),
+                button(text(tr("Apply")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentApplyLimits(id)).style(secondary_button(self.palette)).into(),
+            ])
             .spacing(6)
             .align_y(Alignment::Center),
-            row![
-                text(tr("Move files to")).shaping(crate::ui::i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)),
+            i18n::row(vec![
+                text(tr("Move files to")).shaping(i18n::shaping()).size(11.5).color(self.palette.muted).width(Length::Fixed(150.0)).align_x(i18n::align_x()).into(),
                 text_input(&d.extra.save_path, &self.torrent_move_to)
                     .on_input(Message::TorrentMoveTo)
                     .on_submit(Message::TorrentMove(id))
                     .padding([3, 6])
                     .size(12)
-                    .style(input_style(self.palette)),
-                button(text(tr("Move")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentMove(id)).style(secondary_button(self.palette)),
-            ]
+                    .style(input_style(self.palette))
+                    .into(),
+                button(text(tr("Move")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentMove(id)).style(secondary_button(self.palette)).into(),
+            ])
             .spacing(6)
             .align_y(Alignment::Center),
-            row![
-                button(text(tr("Force start")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentForceStart(id)).style(secondary_button(self.palette)),
-                text(if d.queued { "In the torrent queue" } else { "Not queued" }).size(11).color(self.palette.muted),
-            ]
+            i18n::row(vec![
+                button(text(tr("Force start")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentForceStart(id)).style(secondary_button(self.palette)).into(),
+                text(if d.queued { "In the torrent queue" } else { "Not queued" }).size(11).color(self.palette.muted).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
         ]
         .spacing(4)
+        .align_x(i18n::align_x())
         .into()
     }
 
     pub(super) fn torrent_files<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         if d.files.is_empty() {
-            return text(tr("No file list yet.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.muted).into();
+            return container(text(tr("No file list yet.")).shaping(i18n::shaping()).size(12).color(p.muted).align_x(i18n::align_x()))
+                .width(Length::Fill)
+                .align_x(i18n::align_x())
+                .into();
         }
-        let mut col = column![row![
-            button(text(tr("Download all")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(true)).style(secondary_button(p)),
-            button(text(tr("Skip all")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(false)).style(secondary_button(p)),
-            horizontal_space(),
-            text(format!("{} files", d.files.len())).size(11).color(p.muted),
-        ]
+        let mut col = column![i18n::row(vec![
+            button(text(tr("Download all")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(true)).style(secondary_button(p)).into(),
+            button(text(tr("Skip all")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentAllFiles(false)).style(secondary_button(p)).into(),
+            horizontal_space().into(),
+            text(format!("{} files", d.files.len())).size(11).color(p.muted).into(),
+        ])
         .spacing(6)
         .align_y(Alignment::Center)]
         .spacing(3);
@@ -610,9 +619,9 @@ impl IcedApp {
             let pct = if f.size == 0 { 100.0 } else { (f.done as f64 / f.size as f64 * 100.0) as f32 };
             let idx = f.index;
             col = col.push(
-                row![
-                    text(f.path.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill),
-                    text(format::bytes(f.size)).size(11.5).width(Length::Fixed(80.0)),
+                i18n::row(vec![
+                    text(f.path.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill).align_x(i18n::align_x()).into(),
+                    text(format::bytes(f.size)).size(11.5).width(Length::Fixed(80.0)).align_x(i18n::align_x()).into(),
                     container(
                         progress_bar(0.0..=100.0, pct).height(Length::Fixed(12.0)).style(move |_t| progress_bar::Style {
                             background: Background::Color(p.track),
@@ -620,15 +629,17 @@ impl IcedApp {
                             border: Border { color: p.border, width: 0.5, radius: 2.0.into() },
                         })
                     )
-                    .width(Length::Fixed(90.0)),
-                    text(format!("{:.0}%", pct)).size(11).width(Length::Fixed(38.0)),
+                    .width(Length::Fixed(90.0))
+                    .into(),
+                    text(format!("{:.0}%", pct)).size(11).width(Length::Fixed(38.0)).into(),
                     pick_list(&FilePriority::ALL[..], Some(FilePriority::from_value(f.priority)), move |fp| {
                         Message::TorrentFilePriority(idx, fp)
                     })
                     .text_size(11)
                     .padding([2, 6])
-                    .width(Length::Fixed(130.0)),
-                ]
+                    .width(Length::Fixed(130.0))
+                    .into(),
+                ])
                 .spacing(8)
                 .align_y(Alignment::Center),
             );
@@ -638,31 +649,35 @@ impl IcedApp {
 
     pub(super) fn torrent_trackers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
-        let mut col = column![row![
+        let mut col = column![i18n::row(vec![
             text_input("Add a tracker URL (udp:// or http(s)://)", &self.tracker_input)
                 .on_input(Message::TrackerInput)
                 .on_submit(Message::TrackerAdd)
                 .padding([4, 8])
                 .size(12)
-                .style(input_style(p)),
-            button(text(tr("Add")).shaping(crate::ui::i18n::shaping()).size(12)).padding([4, 12]).on_press(Message::TrackerAdd).style(secondary_button(p)),
-        ]
+                .style(input_style(p))
+                .into(),
+            button(text(tr("Add")).shaping(i18n::shaping()).size(12)).padding([4, 12]).on_press(Message::TrackerAdd).style(secondary_button(p)).into(),
+        ])
         .spacing(6)]
-        .spacing(4);
-        let h = |s: &'static str, w: Length| text(s).size(11).color(p.muted).width(w);
+        .spacing(4)
+        .align_x(i18n::align_x());
+        let h = |s: &'static str, w: Length| -> Element<'a, Message> {
+            text(tr(s)).shaping(i18n::shaping()).size(11).color(p.muted).width(w).align_x(i18n::align_x()).into()
+        };
         col = col.push(
-            row![
+            i18n::row(vec![
                 h("URL", Length::Fill),
                 h("Tier", Length::Fixed(36.0)),
                 h("Status", Length::Fixed(90.0)),
                 h("Seeds", Length::Fixed(50.0)),
                 h("Peers", Length::Fixed(50.0)),
                 h("Message", Length::Fixed(170.0)),
-            ]
+            ])
             .spacing(6),
         );
         if d.trackers.is_empty() {
-            col = col.push(text(tr("No trackers. DHT and PeX can still find peers.")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted));
+            col = col.push(text(tr("No trackers. DHT and PeX can still find peers.")).shaping(i18n::shaping()).size(11.5).color(p.muted).align_x(i18n::align_x()));
         }
         for t in &d.trackers {
             let (status, color) = match t.state {
@@ -673,14 +688,14 @@ impl IcedApp {
             };
             let n = |v: i32| if v < 0 { "–".to_string() } else { v.to_string() };
             col = col.push(
-                row![
-                    text(t.url.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill),
-                    text(t.tier.to_string()).size(11.5).width(Length::Fixed(36.0)),
-                    text(status).size(11.5).color(color).width(Length::Fixed(90.0)),
-                    text(n(t.seeds)).size(11.5).width(Length::Fixed(50.0)),
-                    text(n(t.peers)).size(11.5).width(Length::Fixed(50.0)),
-                    text(t.message.clone()).size(11).color(p.muted).wrapping(Wrapping::Glyph).width(Length::Fixed(170.0)),
-                ]
+                i18n::row(vec![
+                    text(t.url.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill).align_x(i18n::align_x()).into(),
+                    text(t.tier.to_string()).size(11.5).width(Length::Fixed(36.0)).align_x(i18n::align_x()).into(),
+                    text(status).size(11.5).color(color).width(Length::Fixed(90.0)).align_x(i18n::align_x()).into(),
+                    text(n(t.seeds)).size(11.5).width(Length::Fixed(50.0)).align_x(i18n::align_x()).into(),
+                    text(n(t.peers)).size(11.5).width(Length::Fixed(50.0)).align_x(i18n::align_x()).into(),
+                    text(t.message.clone()).size(11).color(p.muted).wrapping(Wrapping::Glyph).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
+                ])
                 .spacing(6),
             );
         }
@@ -689,30 +704,36 @@ impl IcedApp {
 
     pub(super) fn torrent_peers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
-        let add = row![
+        let add = i18n::row(vec![
             text_input("Add a peer: 203.0.113.5:6881 or [2001:db8::1]:6881", &self.torrent_peer)
                 .on_input(Message::TorrentPeerInput)
                 .on_submit(Message::TorrentConnectPeer)
                 .padding([3, 6])
                 .size(12)
-                .style(input_style(p)),
-            button(text(tr("Connect")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentConnectPeer).style(secondary_button(p)),
-        ]
+                .style(input_style(p))
+                .into(),
+            button(text(tr("Connect")).shaping(i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::TorrentConnectPeer).style(secondary_button(p)).into(),
+        ])
         .spacing(6)
         .align_y(Alignment::Center);
         let banned = self.queue_manager.torrent_settings().banned_peers;
-        let mut banned_row = row![text(format!("Banned ({}):", banned.len())).size(11).color(p.muted)].spacing(6).align_y(Alignment::Center);
+        let mut banned_items: Vec<Element<'a, Message>> = vec![
+            text(format!("Banned ({}):", banned.len())).size(11).color(p.muted).into(),
+        ];
         for ip in banned.iter().take(6) {
-            banned_row = banned_row.push(
-                button(text(format!("{}  ✕", ip)).size(10.5)).padding([1, 6]).on_press(Message::UnbanPeer(ip.clone())).style(secondary_button(p)),
+            banned_items.push(
+                button(text(format!("{}  ✕", ip)).size(10.5)).padding([1, 6]).on_press(Message::UnbanPeer(ip.clone())).style(secondary_button(p)).into(),
             );
         }
-        let add = column![add, banned_row].spacing(6);
+        let banned_row = i18n::row(banned_items).spacing(6).align_y(Alignment::Center);
+        let add = column![add, banned_row].spacing(6).align_x(i18n::align_x());
         if d.peers.is_empty() {
-            return column![add, text(tr("Not connected to any peers yet.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.muted)].spacing(8).into();
+            return column![add, text(tr("Not connected to any peers yet.")).shaping(i18n::shaping()).size(12).color(p.muted).align_x(i18n::align_x())].spacing(8).align_x(i18n::align_x()).into();
         }
-        let h = |s: &'static str, w: Length| text(s).size(11).color(p.muted).width(w);
-        let mut col = column![add, row![
+        let h = |s: &'static str, w: Length| -> Element<'a, Message> {
+            text(tr(s)).shaping(i18n::shaping()).size(11).color(p.muted).width(w).align_x(i18n::align_x()).into()
+        };
+        let mut col = column![add, i18n::row(vec![
             h("Address", Length::Fixed(170.0)),
             h("Client", Length::Fill),
             h("Progress", Length::Fixed(70.0)),
@@ -720,29 +741,32 @@ impl IcedApp {
             h("Up", Length::Fixed(80.0)),
             h("Downloaded", Length::Fixed(80.0)),
             h("", Length::Fixed(44.0)),
-        ]
+        ])
         .spacing(6)]
         .spacing(3);
         let mut peers: Vec<_> = d.peers.iter().collect();
         peers.sort_by(|a, b| b.down_speed.partial_cmp(&a.down_speed).unwrap_or(std::cmp::Ordering::Equal));
         for pe in peers {
             col = col.push(
-                row![
-                    text(pe.address.clone()).size(11.5).width(Length::Fixed(170.0)),
+                i18n::row(vec![
+                    text(pe.address.clone()).size(11.5).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(),
                     text(if pe.is_seed { format!("{} (seed)", pe.client) } else { pe.client.clone() })
                         .size(11.5)
                         .wrapping(Wrapping::Glyph)
-                        .width(Length::Fill),
-                    text(format!("{:.0}%", pe.progress * 100.0)).size(11.5).width(Length::Fixed(70.0)),
-                    text(format::rate(pe.down_speed)).size(11.5).width(Length::Fixed(80.0)),
-                    text(format::rate(pe.up_speed)).size(11.5).width(Length::Fixed(80.0)),
-                    text(format::bytes(pe.downloaded)).size(11.5).width(Length::Fixed(80.0)),
-                    button(text(tr("Ban")).shaping(crate::ui::i18n::shaping()).size(10.5))
+                        .width(Length::Fill)
+                        .align_x(i18n::align_x())
+                        .into(),
+                    text(format!("{:.0}%", pe.progress * 100.0)).size(11.5).width(Length::Fixed(70.0)).align_x(i18n::align_x()).into(),
+                    text(format::rate(pe.down_speed)).size(11.5).width(Length::Fixed(80.0)).align_x(i18n::align_x()).into(),
+                    text(format::rate(pe.up_speed)).size(11.5).width(Length::Fixed(80.0)).align_x(i18n::align_x()).into(),
+                    text(format::bytes(pe.downloaded)).size(11.5).width(Length::Fixed(80.0)).align_x(i18n::align_x()).into(),
+                    button(text(tr("Ban")).shaping(i18n::shaping()).size(10.5))
                         .padding([1, 8])
                         .width(Length::Fixed(44.0))
                         .on_press(Message::BanPeer(pe.address.clone()))
-                        .style(secondary_button(p)),
-                ]
+                        .style(secondary_button(p))
+                        .into(),
+                ])
                 .spacing(6)
                 .align_y(Alignment::Center),
             );
@@ -759,11 +783,13 @@ impl IcedApp {
                 d.extra.num_pieces,
                 format::bytes(d.extra.piece_length.max(0) as u64)
             ))
-            .size(12),
+            .size(12)
+            .align_x(i18n::align_x()),
             self.piece_bar(d, 28.0),
-            text(tr("Each block shows a group of pieces; darker means more of that group is downloaded.")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
+            text(tr("Each block shows a group of pieces; darker means more of that group is downloaded.")).shaping(i18n::shaping()).size(11).color(p.muted).align_x(i18n::align_x()),
         ]
         .spacing(8)
+        .align_x(i18n::align_x())
         .into()
     }
 
@@ -775,7 +801,7 @@ impl IcedApp {
             return container(text("")).height(Length::Fixed(height)).into();
         }
         let bins = n.min(150);
-        let mut bar = row![].spacing(0);
+        let mut bar_items: Vec<Element<'a, Message>> = Vec::with_capacity(bins);
         for b in 0..bins {
             let start = b * n / bins;
             let end = ((b + 1) * n / bins).max(start + 1);
@@ -785,13 +811,15 @@ impl IcedApp {
             } else {
                 Color { a: 0.35 + 0.65 * have, ..p.accent }
             };
-            bar = bar.push(
+            bar_items.push(
                 container(text(""))
                     .width(Length::FillPortion(1))
                     .height(Length::Fixed(height))
-                    .style(move |_t| container::Style { background: Some(Background::Color(color)), ..Default::default() }),
+                    .style(move |_t| container::Style { background: Some(Background::Color(color)), ..Default::default() })
+                    .into(),
             );
         }
+        let bar = i18n::row(bar_items).spacing(0);
         container(bar)
             .style(move |_t| container::Style {
                 border: Border { color: p.border, width: 1.0, radius: 2.0.into() },
@@ -804,48 +832,46 @@ impl IcedApp {
     pub(super) fn dialog_create_torrent(&self) -> Element<'_, Message> {
         let p = self.palette;
         let c = &self.create_form;
-        let label = |s: &'static str| text(s).size(11.5).color(p.muted).width(Length::Fixed(130.0));
+        let label = |s: &'static str| text(tr(s)).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(130.0)).align_x(i18n::align_x());
         let mut body = column![
-            row![
-                label("File or folder"),
+            i18n::row(vec![
+                label("File or folder").into(),
                 self.small_input(&c.source, Message::CtSource, 420.0),
-            ]
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![label("Save .torrent as"), self.small_input(&c.output, Message::CtOutput, 420.0)]
+            i18n::row(vec![label("Save .torrent as").into(), self.small_input(&c.output, Message::CtOutput, 420.0)])
                 .spacing(8)
                 .align_y(Alignment::Center),
-            row![
-                label("Trackers"),
-                text(tr("One per line. Each line becomes its own tier.")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
-            ]
+            i18n::row(vec![
+                label("Trackers").into(),
+                text(tr("One per line. Each line becomes its own tier.")).shaping(i18n::shaping()).size(11).color(p.muted).into(),
+            ])
             .spacing(8),
             text_editor(&c.trackers)
                 .placeholder("udp://tracker.example.org:6969/announce")
                 .on_action(Message::CtTrackers)
                 .height(Length::Fixed(80.0))
                 .size(11.5),
-            row![label("Web seeds"), self.small_input(&c.web_seeds, Message::CtWebSeeds, 420.0)]
+            i18n::row(vec![label("Web seeds").into(), self.small_input(&c.web_seeds, Message::CtWebSeeds, 420.0)])
                 .spacing(8)
                 .align_y(Alignment::Center),
-            row![label("Comment"), self.small_input(&c.comment, Message::CtComment, 420.0)]
+            i18n::row(vec![label("Comment").into(), self.small_input(&c.comment, Message::CtComment, 420.0)])
                 .spacing(8)
                 .align_y(Alignment::Center),
-            row![
-                label("Piece size"),
-                pick_list(&PieceSize::ALL[..], Some(c.piece), Message::CtPiece).text_size(12),
-            ]
+            i18n::row(vec![
+                label("Piece size").into(),
+                pick_list(&PieceSize::ALL[..], Some(c.piece), Message::CtPiece).text_size(12).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            checkbox(tr("Private torrent (no DHT or peer exchange)"), c.private).text_shaping(crate::ui::i18n::shaping())
-                .on_toggle(Message::CtPrivate)
-                .size(14)
-                .text_size(11.5),
-            checkbox(tr("Start seeding it right away"), c.seed).text_shaping(crate::ui::i18n::shaping()).on_toggle(Message::CtSeed).size(14).text_size(11.5),
+            i18n::check(tr("Private torrent (no DHT or peer exchange)"), c.private, Message::CtPrivate, 14.0, 11.5),
+            i18n::check(tr("Start seeding it right away"), c.seed, Message::CtSeed, 14.0, 11.5),
         ]
-        .spacing(8);
+        .spacing(8)
+        .align_x(i18n::align_x());
         if c.busy {
-            body = body.push(text(tr("Hashing files… this can take a while for large folders.")).shaping(crate::ui::i18n::shaping()).size(12).color(p.text));
+            body = body.push(text(tr("Hashing files… this can take a while for large folders.")).shaping(i18n::shaping()).size(12).color(p.text).align_x(i18n::align_x()));
         }
         if let Some(e) = &c.error {
             body = body.push(text(e.clone()).size(12).color(p.danger));
@@ -854,14 +880,15 @@ impl IcedApp {
             body = body.push(text(format!("Created {}", done)).size(12).color(p.text));
         }
         let ready = !c.busy && !c.source.trim().is_empty() && !c.output.trim().is_empty();
-        let footer = row![
-            horizontal_space(),
-            button(text(tr("Close")).shaping(crate::ui::i18n::shaping()).size(12)).padding([5, 16]).on_press(Message::CloseDialog).style(secondary_button(p)),
+        let footer = i18n::row(vec![
+            horizontal_space().into(),
+            button(text(tr("Close")).shaping(i18n::shaping()).size(12)).padding([5, 16]).on_press(Message::CloseDialog).style(secondary_button(p)).into(),
             button(text(if c.busy { "Creating…" } else { "Create" }).size(12))
                 .padding([5, 18])
                 .on_press_maybe(ready.then_some(Message::CtSubmit))
-                .style(primary_button(p)),
-        ]
+                .style(primary_button(p))
+                .into(),
+        ])
         .spacing(8);
         self.dialog_frame("Create Torrent".into(), 640.0, body.into(), footer.into())
     }

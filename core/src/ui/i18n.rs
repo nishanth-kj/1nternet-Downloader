@@ -10,14 +10,30 @@ static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
 static RTL: AtomicBool = AtomicBool::new(false);
 
 /// Languages that ship with the app (a file in lang\ with the same code wins).
-const BUILTIN: [(&str, &str); 7] = [
+const BUILTIN: [(&str, &str); 23] = [
     ("hi", include_str!("lang/hi.json")),
     ("kn", include_str!("lang/kn.json")),
     ("ta", include_str!("lang/ta.json")),
     ("te", include_str!("lang/te.json")),
     ("ml", include_str!("lang/ml.json")),
+    ("mr", include_str!("lang/mr.json")),
+    ("bn", include_str!("lang/bn.json")),
+    ("gu", include_str!("lang/gu.json")),
+    ("pa", include_str!("lang/pa.json")),
+    ("or", include_str!("lang/or.json")),
     ("es", include_str!("lang/es.json")),
+    ("fr", include_str!("lang/fr.json")),
+    ("de", include_str!("lang/de.json")),
+    ("pt", include_str!("lang/pt.json")),
+    ("it", include_str!("lang/it.json")),
     ("ru", include_str!("lang/ru.json")),
+    ("zh", include_str!("lang/zh.json")),
+    ("ja", include_str!("lang/ja.json")),
+    ("ko", include_str!("lang/ko.json")),
+    ("tr", include_str!("lang/tr.json")),
+    ("id", include_str!("lang/id.json")),
+    ("ar", include_str!("lang/ar.json")),
+    ("ur", include_str!("lang/ur.json")),
 ];
 
 /// A language as the picker shows it: its own name, the English name and the file code.
@@ -197,17 +213,64 @@ pub fn export_template() -> std::io::Result<std::path::PathBuf> {
 mod tests {
     #[test]
     fn builtin_languages_parse() {
+        let mut ref_keys: Option<std::collections::HashSet<String>> = None;
         for (code, json) in super::BUILTIN {
-            let m: std::collections::HashMap<String, String> = serde_json::from_str(json).unwrap_or_else(|e| panic!("{}: {}", code, e));
+            let m: std::collections::HashMap<String, String> =
+                serde_json::from_str(json).unwrap_or_else(|e| panic!("{}: {}", code, e));
             assert!(m.len() > 250, "{} has only {} entries", code, m.len());
             assert_eq!(super::code_from_display(&super::display_name(code)), code);
-            // Placeholders survive translation.
+            let keys: std::collections::HashSet<String> = m.keys().cloned().collect();
+            if let Some(expected) = &ref_keys {
+                let missing: Vec<_> = expected.difference(&keys).collect();
+                let extra: Vec<_> = keys.difference(expected).collect();
+                assert!(missing.is_empty(), "{} missing keys: {:?}", code, missing);
+                assert!(extra.is_empty(), "{} extra keys: {:?}", code, extra);
+            } else {
+                ref_keys = Some(keys);
+            }
+            // Non-empty translations and intact placeholders.
             for (k, v) in &m {
-                for ph in ["%f", "%n", "%u", "%server%", "%date%"] {
+                assert!(!v.trim().is_empty(), "{} has empty value for {:?}", code, k);
+                for ph in [
+                    "%f",
+                    "%n",
+                    "%u",
+                    "%server%",
+                    "%date%",
+                    "%year%",
+                    "%month%",
+                    "%day%",
+                    "%content_type%",
+                    "idr://",
+                    "127.0.0.1:9666",
+                ] {
                     assert_eq!(k.contains(ph), v.contains(ph), "{}: {} in {:?}", code, ph, k);
                 }
             }
         }
+    }
+
+    #[test]
+    fn rtl_and_script_detection() {
+        assert!(super::is_rtl_code("ar"));
+        assert!(super::is_rtl_code("ur"));
+        assert!(super::is_rtl_code("fa"));
+        assert!(!super::is_rtl_code("en"));
+        assert!(!super::is_rtl_code("hi"));
+        assert!(!super::is_rtl_code("zh"));
+
+        assert_eq!(super::script_of("hi"), Some("Devanagari"));
+        assert_eq!(super::script_of("mr"), Some("Devanagari"));
+        assert_eq!(super::script_of("bn"), Some("Bengali"));
+        assert_eq!(super::script_of("gu"), Some("Gujarati"));
+        assert_eq!(super::script_of("pa"), Some("Gurmukhi"));
+        assert_eq!(super::script_of("or"), Some("Oriya"));
+        assert_eq!(super::script_of("ar"), Some("Arabic"));
+        assert_eq!(super::script_of("ur"), Some("Arabic"));
+        assert_eq!(super::script_of("zh"), Some("Chinese"));
+        assert_eq!(super::script_of("ja"), Some("Japanese"));
+        assert_eq!(super::script_of("ko"), Some("Korean"));
+        assert_eq!(super::script_of("fr"), None);
     }
 }
 
