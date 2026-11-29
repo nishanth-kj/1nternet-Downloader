@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+
+
 public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHolder> {
 
     public interface OnDownloadActionListener {
@@ -206,5 +208,10 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             btnPauseResume = itemView.findViewById(R.id.btnPauseResume);
             btnRowMore = itemView.findViewById(R.id.btnRowMore);
         }
+    }
+
+    /** The rows as shown, in order. */
+    public List<DownloadItem> getItems() {
+        return new ArrayList<>(items);
     }
 }

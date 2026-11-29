@@ -6,7 +6,9 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** App-private SQLite history for the Android project. Not the desktop core/downloads.db. */
 public final class DownloadStore extends SQLiteOpenHelper {
@@ -22,7 +24,7 @@ public final class DownloadStore extends SQLiteOpenHelper {
     }
 
     public DownloadStore(Context context) {
-        super(context, "downloads.db", null, 2);
+        super(context, "downloads.db", null, 3);
     }
 
     @Override
@@ -34,13 +36,19 @@ public final class DownloadStore extends SQLiteOpenHelper {
                 + "threads INTEGER,"
                 + "is_torrent INTEGER,"
                 + "status INTEGER,"
-                + "finished_at INTEGER)");
+                + "finished_at INTEGER,"
+                + "comment TEXT,"
+                + "position INTEGER)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE downloads ADD COLUMN finished_at INTEGER");
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE downloads ADD COLUMN comment TEXT");
+            db.execSQL("ALTER TABLE downloads ADD COLUMN position INTEGER");
         }
     }
 
@@ -62,6 +70,47 @@ public final class DownloadStore extends SQLiteOpenHelper {
             done.put("finished_at", System.currentTimeMillis());
             db.update("downloads", done, "url=? AND finished_at IS NULL", new String[]{url});
         }
+    }
+
+    /** The user's note on a download (empty removes it). */
+    public void setComment(String url, String text) {
+        ContentValues v = new ContentValues();
+        v.put("comment", text == null || text.trim().isEmpty() ? null : text.trim());
+        getWritableDatabase().update("downloads", v, "url=?", new String[]{url});
+    }
+
+    /** url -> comment, for downloads that have one. */
+    public Map<String, String> comments() {
+        Map<String, String> out = new HashMap<>();
+        try (Cursor c = getReadableDatabase().query("downloads", new String[]{"url", "comment"}, "comment IS NOT NULL", null, null, null, null)) {
+            while (c.moveToNext()) out.put(c.getString(0), c.getString(1));
+        }
+        return out;
+    }
+
+    /** Saves the list order chosen with Move up / down (url -> position). */
+    public void setPositions(Map<String, Integer> positions) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Map.Entry<String, Integer> e : positions.entrySet()) {
+                ContentValues v = new ContentValues();
+                v.put("position", e.getValue());
+                db.update("downloads", v, "url=?", new String[]{e.getKey()});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** url -> position, for downloads that were moved. */
+    public Map<String, Integer> positions() {
+        Map<String, Integer> out = new HashMap<>();
+        try (Cursor c = getReadableDatabase().query("downloads", new String[]{"url", "position"}, "position IS NOT NULL", null, null, null, null)) {
+            while (c.moveToNext()) out.put(c.getString(0), c.getInt(1));
+        }
+        return out;
     }
 
     public void delete(String url) {

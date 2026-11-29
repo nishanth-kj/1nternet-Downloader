@@ -149,6 +149,8 @@ public class SettingsActivity extends AppCompatActivity {
                 "Total HTTP speed in KB/s. 0 = no limit", settings.speedLimitKbps(), "KB/s");
         addNumber(AppSettings.MAX_ACTIVE, "Downloads at once",
                 "Others wait their turn. 0 = no limit", settings.maxActive(), "");
+        addNumber(AppSettings.MIN_BATTERY, "Don't start below battery",
+                "% while not charging. 0 = no limit", settings.minBattery(), "");
         addSwitch(AppSettings.AUTO_RETRY, "Retry failed downloads",
                 "Up to 3 times, 15 seconds apart", settings.autoRetry());
         addSwitch(AppSettings.KEEP_AWAKE, "Keep the phone awake while downloading",
