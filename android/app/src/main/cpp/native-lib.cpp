@@ -148,6 +148,31 @@ namespace idr_android
             return total;
         }
 
+        // Shared speed limit for every transfer (bytes per second, 0 = none). Each write
+        // takes its bytes from one budget; a transfer that overdraws it sleeps off the debt.
+        std::atomic<int64_t> g_speedLimit{0};
+        std::mutex g_rateMutex;
+        double g_rateTokens = 0;
+        std::chrono::steady_clock::time_point g_rateLast = std::chrono::steady_clock::now();
+
+        void Throttle(size_t bytes)
+        {
+            const int64_t limit = g_speedLimit.load();
+            if (limit <= 0) return;
+            double waitSeconds = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_rateMutex);
+                const auto now = std::chrono::steady_clock::now();
+                const double elapsed = std::chrono::duration<double>(now - g_rateLast).count();
+                g_rateLast = now;
+                g_rateTokens = std::min(static_cast<double>(limit), g_rateTokens + elapsed * static_cast<double>(limit));
+                g_rateTokens -= static_cast<double>(bytes);
+                if (g_rateTokens < 0) waitSeconds = -g_rateTokens / static_cast<double>(limit);
+            }
+            if (waitSeconds > 0)
+                std::this_thread::sleep_for(std::chrono::duration<double>(std::min(waitSeconds, 5.0)));
+        }
+
         size_t RangeWriteCallback(char *contents, size_t size, size_t nmemb, void *userp)
         {
             auto *ctx = static_cast<RangeWriteContext *>(userp);
@@ -157,6 +182,7 @@ namespace idr_android
                 return 0; // aborts the transfer
 
             size_t total = size * nmemb;
+            Throttle(total);
             if (!ctx->out->write(contents, static_cast<std::streamsize>(total)))
                 return 0;
             if (ctx->downloadedCounter)
@@ -808,6 +834,12 @@ extern "C"
     Java_com_nishanth_1kj_internetdownloader_NativeEngine_resumeAll(JNIEnv * /* env */, jclass /* cls */)
     {
         idr_android::NativeDownloadEngine::GetInstance().ResumeAll();
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setSpeedLimit(JNIEnv * /* env */, jclass /* cls */, jlong bytesPerSecond)
+    {
+        idr_android::net::g_speedLimit.store(bytesPerSecond > 0 ? static_cast<int64_t>(bytesPerSecond) : 0);
     }
 
 } // extern "C"

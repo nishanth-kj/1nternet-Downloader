@@ -1,0 +1,125 @@
+package com.nishanth_kj.internetdownloader;
+
+import android.app.Activity;
+import android.app.Application;
+import android.os.Bundle;
+import android.view.WindowManager;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
+
+/**
+ * Process-wide setup: theme, download speed limit and the app lock.
+ * The lock asks for a fingerprint, face or the device PIN when the app starts and
+ * whenever it comes back from the background.
+ */
+public class App extends Application {
+    /** Fingerprint/face, or the device PIN/pattern/password. */
+    static final int LOCK_AUTHENTICATORS =
+            BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+    private int startedActivities;
+    private boolean locked = true;
+    private boolean prompting;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        AppSettings settings = new AppSettings(this);
+        applyTheme(settings);
+        applySpeedLimit(settings);
+        registerActivityLifecycleCallbacks(new LockCallbacks());
+    }
+
+    static void applyTheme(AppSettings settings) {
+        int mode;
+        switch (settings.theme()) {
+            case AppSettings.THEME_LIGHT: mode = AppCompatDelegate.MODE_NIGHT_NO; break;
+            case AppSettings.THEME_DARK: mode = AppCompatDelegate.MODE_NIGHT_YES; break;
+            default: mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM; break;
+        }
+        AppCompatDelegate.setDefaultNightMode(mode);
+    }
+
+    static void applySpeedLimit(AppSettings settings) {
+        NativeEngine.setSpeedLimit(settings.speedLimitKbps() * 1024L);
+    }
+
+    /** True when this device can show the lock prompt (a screen lock or biometric is set up). */
+    static boolean canLock(android.content.Context context) {
+        return BiometricManager.from(context).canAuthenticate(LOCK_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    private final class LockCallbacks implements ActivityLifecycleCallbacks {
+        @Override
+        public void onActivityCreated(@NonNull Activity activity, Bundle state) {
+            // Keep the list out of the recent-apps preview while the lock is on.
+            if (new AppSettings(activity).appLock()) {
+                activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        }
+
+        @Override
+        public void onActivityStarted(@NonNull Activity activity) {
+            startedActivities++;
+        }
+
+        @Override
+        public void onActivityResumed(@NonNull Activity activity) {
+            if (!locked || prompting || !(activity instanceof FragmentActivity)) return;
+            if (!new AppSettings(activity).appLock() || !canLock(activity)) {
+                locked = false;
+                return;
+            }
+            prompting = true;
+            Cover.hide(activity);
+            BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) activity,
+                    ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                    prompting = false;
+                    locked = false;
+                    Cover.show(activity);
+                }
+
+                @Override
+                public void onAuthenticationError(int code, @NonNull CharSequence message) {
+                    prompting = false;
+                    // Rotating the screen cancels the prompt; the new screen asks again.
+                    if (activity.isChangingConfigurations()) return;
+                    // Cancelled or failed for good: leave the app closed.
+                    activity.finishAffinity();
+                }
+            });
+            prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Unlock 1nternet Downloader")
+                    .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
+                    .build());
+        }
+
+        @Override
+        public void onActivityStopped(@NonNull Activity activity) {
+            startedActivities = Math.max(0, startedActivities - 1);
+            // Every screen of the app is in the background: lock again.
+            if (startedActivities == 0 && !activity.isChangingConfigurations()) locked = true;
+        }
+
+        @Override public void onActivityPaused(@NonNull Activity activity) {}
+        @Override public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle out) {}
+        @Override public void onActivityDestroyed(@NonNull Activity activity) {}
+    }
+
+    /** Hides the content behind the lock prompt. */
+    private static final class Cover {
+        static void hide(Activity a) {
+            a.getWindow().getDecorView().setAlpha(0f);
+        }
+
+        static void show(Activity a) {
+            a.getWindow().getDecorView().setAlpha(1f);
+        }
+    }
+}
