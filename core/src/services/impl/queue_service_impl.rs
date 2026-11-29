@@ -1,7 +1,7 @@
 use crate::config::Settings;
 use crate::exception::{DatabaseException, Result};
 use crate::model::database::segments::SegmentItem;
-use crate::model::database::{downloads, segments};
+use crate::model::database::{downloads, segments, tags};
 use crate::model::{DownloadId, DownloadItem, DownloadStatus};
 use crate::services::DownloadSnapshot;
 use crate::services::QueueServiceTrait;
@@ -38,12 +38,21 @@ pub struct QueueServiceImpl {
     ready: Arc<RwLock<std::collections::HashSet<DownloadId>>>,
     settings: Arc<RwLock<Settings>>,
     event_tx: broadcast::Sender<DownloadSnapshot>,
+    /// Tags per download, loaded once and written through to the database.
+    tags: Arc<RwLock<HashMap<DownloadId, Vec<String>>>>,
 }
 
 impl QueueServiceImpl {
     pub fn new(conn: Arc<Mutex<SqliteConnection>>, settings: Settings) -> Arc<Self> {
         let (event_tx, _) = broadcast::channel(64);
+        let mut tag_map: HashMap<DownloadId, Vec<String>> = HashMap::new();
+        if let Ok(mut c) = conn.lock() {
+            for t in tags::select_all_tags(&mut c).unwrap_or_default() {
+                tag_map.entry(t.download_id).or_default().push(t.tag);
+            }
+        }
         let qm = Arc::new(Self {
+            tags: Arc::new(RwLock::new(tag_map)),
             conn,
             tasks: Arc::new(RwLock::new(HashMap::new())),
             torrents: Arc::new(RwLock::new(HashMap::new())),
@@ -617,6 +626,46 @@ impl QueueServiceImpl {
         }
     }
 
+    /// Tags of one download (empty when it has none).
+    pub fn tags_of(&self, id: DownloadId) -> Vec<String> {
+        self.tags.read().get(&id).cloned().unwrap_or_default()
+    }
+
+    /// Every tag in use with how many downloads carry it, sorted by name.
+    pub fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for list in self.tags.read().values() {
+            for t in list {
+                match counts.iter_mut().find(|(n, _)| n == t) {
+                    Some((_, c)) => *c += 1,
+                    None => counts.push((t.clone(), 1)),
+                }
+            }
+        }
+        counts.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        counts
+    }
+
+    pub fn has_tag(&self, id: DownloadId, tag: &str) -> bool {
+        self.tags.read().get(&id).is_some_and(|l| l.iter().any(|t| t == tag))
+    }
+
+    /// Replaces the tags of a download.
+    pub fn set_tags(&self, id: DownloadId, new_tags: Vec<String>) {
+        if let Ok(mut c) = self.conn.lock() {
+            if let Err(e) = tags::replace_tags(&mut c, id, &new_tags) {
+                tracing::warn!("Download #{}: {}", id, e);
+                return;
+            }
+        }
+        let mut map = self.tags.write();
+        if new_tags.is_empty() {
+            map.remove(&id);
+        } else {
+            map.insert(id, new_tags);
+        }
+    }
+
     /// Remembers the checksum to verify when this download finishes.
     pub fn set_expected_checksum(&self, id: DownloadId, checksum: &str) {
         if let Ok(mut c) = self.conn.lock() {
@@ -1031,7 +1080,9 @@ impl QueueServiceTrait for QueueServiceImpl {
             }
             if let Ok(mut conn) = self.conn.lock() {
                 let _ = downloads::delete_download_by_id(&mut conn, id);
+                let _ = tags::delete_tags_by_download_id(&mut conn, id);
             }
+            self.tags.write().remove(&id);
             return;
         }
         let task_opt = self.tasks.write().remove(&id);
@@ -1043,7 +1094,9 @@ impl QueueServiceTrait for QueueServiceImpl {
         }
         if let Ok(mut conn) = self.conn.lock() {
             let _ = downloads::delete_download_by_id(&mut conn, id);
+            let _ = tags::delete_tags_by_download_id(&mut conn, id);
         }
+        self.tags.write().remove(&id);
     }
 
     fn pause_all(&self) {

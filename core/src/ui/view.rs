@@ -374,6 +374,28 @@ impl IcedApp {
             .push(item(0, "\u{E783}", "Failed".into(), Filter::Failed))
             .push(heading("PROTOCOL"))
             .push(item(0, "\u{E8AB}", "Torrents".into(), Filter::Torrents));
+        let tag_list = self.queue_manager.tag_counts();
+        if !tag_list.is_empty() {
+            tree = tree.push(heading("TAGS"));
+            for (name, n) in tag_list {
+                let active = self.tag_filter.as_deref() == Some(name.as_str());
+                tree = tree.push(
+                    button(
+                        row![
+                            icon("\u{E8EC}", 12.0, if active { p.text } else { p.muted }).width(Length::Fixed(20.0)),
+                            text(name.clone()).size(12).wrapping(Wrapping::None),
+                            horizontal_space(),
+                            text(n.to_string()).size(10.5).color(p.muted),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([2, 8])
+                    .on_press(Message::SelectTag(name))
+                    .style(flat_button(p, active)),
+                );
+            }
+        }
 
         container(scrollable(tree.padding([6, 4])).height(Length::Fill))
             .width(Length::Fixed(180.0))
@@ -751,6 +773,7 @@ impl IcedApp {
                 Separator,
                 item("Remove…", "Del", any.then_some(Message::RequestDeleteSelected)),
                 item("Download window / properties", "Enter", any.then_some(Message::ShowProperties)),
+                item("Tags…", "", any.then_some(Message::OpenEditTags)),
                 Separator,
                 item("Export download list…", "", Some(Message::ExportList)),
                 item("Import download list…", "", Some(Message::ImportList)),

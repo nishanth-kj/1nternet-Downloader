@@ -1,5 +1,6 @@
 pub mod downloads;
 pub mod segments;
+pub mod tags;
 pub mod torrents;
 
 use crate::exception::{DatabaseException, Result};
@@ -12,6 +13,7 @@ pub fn init_schema(conn: &mut SqliteConnection) -> Result<()> {
         ("downloads", downloads::CREATE_TABLE_SQL),
         ("torrents", torrents::CREATE_TABLE_SQL),
         ("segments", segments::CREATE_TABLE_SQL),
+        ("tags", tags::CREATE_TABLE_SQL),
     ] {
         conn.batch_execute(sql)
             .map_err(|e| DatabaseException::Sqlite(format!("Failed to create {} table: {}", name, e)))?;
