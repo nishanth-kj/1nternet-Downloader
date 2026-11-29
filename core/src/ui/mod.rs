@@ -2,6 +2,7 @@ pub mod app;
 mod dialogs;
 pub mod format;
 pub mod prefs;
+pub mod speed_graph;
 pub mod theme;
 mod torrent_ui;
 #[cfg(any(windows, target_os = "macos"))]

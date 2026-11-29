@@ -401,6 +401,24 @@ impl TorrentServiceImpl {
     }
 
     /// Connects to a peer by address. False if the address isn't valid.
+/// Web seeds (HTTP sources) of a loaded torrent.
+    pub fn web_seeds(id: i32) -> Vec<String> {
+        #[cfg(idr_libtorrent)]
+        {
+            let mut buf = vec![0 as c_char; 16 * 1024];
+            // SAFETY: the buffer is writable for its whole length and NUL-terminated by the callee.
+            unsafe { ffi2::idr_torrent_web_seeds(id, buf.as_mut_ptr(), buf.len() as i32) };
+            // SAFETY: NUL-terminated by idr_torrent_web_seeds.
+            let s = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned();
+            return s.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
+        }
+        #[cfg(not(idr_libtorrent))]
+        {
+            let _ = id;
+            Vec::new()
+        }
+    }
+
     pub fn connect_peer(id: i32, ip: &str, port: u16) -> bool {
         #[cfg(idr_libtorrent)]
         {
@@ -725,6 +743,7 @@ pub(crate) mod ffi2 {
         pub fn idr_torrent_set_first_last(id: i32, on: i32);
         pub fn idr_torrent_flags(id: i32) -> i32;
         pub fn idr_torrent_connect_peer(id: i32, ip: *const c_char, port: i32) -> i32;
+        pub fn idr_torrent_web_seeds(id: i32, buf: *mut c_char, buf_len: i32) -> i32;
         pub fn idr_torrent_set_banned(addresses: *const c_char) -> i32;
         pub fn idr_torrent_move_storage(id: i32, new_dir: *const c_char);
         pub fn idr_torrent_create(
