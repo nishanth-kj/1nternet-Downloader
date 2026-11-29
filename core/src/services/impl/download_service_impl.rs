@@ -302,6 +302,7 @@ impl DownloadServiceImpl {
         let hls = HlsServiceImpl;
         let mut playlist_url = self.url.clone();
         let mut text = self.client.fetch_text(&playlist_url).await?;
+        let subtitle_tracks = hls.subtitles(&playlist_url, &text);
         if let Some(variant) = hls.best_variant(&playlist_url, &text) {
             info!("Download #{}: stream variant {}", self.id, variant);
             playlist_url = variant;
@@ -323,7 +324,34 @@ impl DownloadServiceImpl {
         if !self.settings.automation.keep_streams_as_ts {
             self.convert_to_mp4().await;
         }
+        for (label, url) in subtitle_tracks {
+            let parts = async {
+                let text = self.client.fetch_text(&url).await?;
+                let list = hls.media_playlist(&url, &text)?;
+                let mut parts = Vec::new();
+                for seg in list.segments {
+                    parts.push(self.client.fetch_text(&seg).await?);
+                }
+                Ok::<_, IdmException>(parts)
+            }
+            .await;
+            match parts {
+                Ok(parts) => self.save_subtitle(&label, "vtt", hls.merge_webvtt(&parts)).await,
+                Err(e) => warn!("Download #{}: subtitles {} skipped: {}", self.id, label, e),
+            }
+        }
         Ok(())
+    }
+
+    /// Writes `<video name>.<label>.<ext>` next to the finished video. Never fails the download.
+    async fn save_subtitle(&self, label: &str, ext: &str, text: String) {
+        let dest = self.destination();
+        let stem = dest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
+        let path = free_path(dest.with_file_name(format!("{}.{}.{}", stem, label, ext)));
+        match tokio::fs::write(&path, text).await {
+            Ok(()) => info!("Download #{}: saved subtitles {}", self.id, path.display()),
+            Err(e) => warn!("Download #{}: couldn't save subtitles {}: {}", self.id, path.display(), e),
+        }
     }
 
     /// Downloads segments in parallel (≤ 8 at once, 3 tries each) and writes them in order
@@ -382,6 +410,7 @@ impl DownloadServiceImpl {
         use crate::services::{DashServiceImpl, DashServiceTrait};
         let xml = self.client.fetch_text(&self.url).await?;
         let plan = DashServiceImpl.plan(&self.url, &xml)?;
+        let subtitle_files = plan.subtitles.clone();
         let tracks: Vec<(&str, crate::services::DashTrack)> = [("video", plan.video), ("audio", plan.audio)]
             .into_iter()
             .filter_map(|(k, t)| t.map(|t| (k, t)))
@@ -408,6 +437,7 @@ impl DownloadServiceImpl {
         if parts.len() == 1 {
             let (_, part) = &parts[0];
             tokio::fs::rename(part, &dest).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+            self.save_dash_subtitles(subtitle_files).await;
             return Ok(());
         }
         // Two tracks: mux with FFmpeg, or keep them side by side.
@@ -439,7 +469,17 @@ impl DownloadServiceImpl {
             self.set_destination(video);
             info!("Download #{}: FFmpeg not found; kept separate video and audio files", self.id);
         }
+        self.save_dash_subtitles(subtitle_files).await;
         Ok(())
+    }
+
+    async fn save_dash_subtitles(&self, files: Vec<(String, String, String)>) {
+        for (label, ext, url) in files {
+            match self.client.fetch_text(&url).await {
+                Ok(text) => self.save_subtitle(&label, &ext, text).await,
+                Err(e) => warn!("Download #{}: subtitles {} skipped: {}", self.id, label, e),
+            }
+        }
     }
 
     /// FFmpeg stream copy .ts -> .mp4 (no re-encoding). Keeps the .ts if FFmpeg is missing

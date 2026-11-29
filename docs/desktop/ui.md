@@ -118,6 +118,33 @@ version numbers, drafts and prereleases are ignored, and "no release yet" (404) 
 up to date. When a newer version exists, the status bar says so and Help › Download
 version X opens the release page. Nothing is downloaded or installed automatically.
 
+## Torrent panel
+
+With one torrent selected, the panel under the list shows General, Trackers, Peers, Files
+and Pieces (the same views as Torrent details), refreshed about once a second. Peers has
+the Add a peer box and Ban buttons; Files has the priorities.
+
+## Site grabber
+
+Tasks › Site grabber… (`GrabberServiceImpl`): a start page, how many levels of links to follow
+(0–3) and file types. Pages on the same host are read (up to 300, HTML only, redirects
+off the site are ignored); links to the chosen file types are listed with check boxes,
+even on other servers. Download adds the ticked files waiting (Resume all starts them).
+
+## Preview
+
+File › Preview (play while downloading): opens the file in the default player. A finished
+file opens as is; otherwise a hard link "Preview - <name>" to the partly written file is
+made next to it (no copy) and removed when the download finishes. Only the part
+downloaded so far plays. Torrents: use Download in order and open the file instead.
+
+## Stream subtitles
+
+HLS master playlists (`#EXT-X-MEDIA TYPE=SUBTITLES`) and DASH text tracks (one WebVTT or
+TTML file) are saved next to the video as `<name>.<language>.vtt` (or `.ttml`) after it
+finishes. HLS WebVTT segments are joined into one file. A failed subtitle never fails
+the video.
+
 ## Tags
 
 Select one or more rows (files or torrents), then File › Tags… or right-click › Tags….

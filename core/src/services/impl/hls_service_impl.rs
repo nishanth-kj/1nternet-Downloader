@@ -47,6 +47,50 @@ impl HlsServiceTrait for HlsServiceImpl {
         best.and_then(|(_, uri)| resolve(playlist_url, &uri))
     }
 
+    fn subtitles(&self, playlist_url: &str, text: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for line in text.lines().map(str::trim) {
+            let Some(attrs) = line.strip_prefix("#EXT-X-MEDIA:") else { continue };
+            if attribute(attrs, "TYPE").as_deref() != Some("SUBTITLES") {
+                continue;
+            }
+            let Some(uri) = attribute(attrs, "URI").and_then(|u| resolve(playlist_url, &u)) else { continue };
+            let label = attribute(attrs, "LANGUAGE").or_else(|| attribute(attrs, "NAME")).unwrap_or_else(|| "sub".into());
+            // Keep file names safe and unique.
+            let mut label: String = label.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+            let base = label.clone();
+            let mut n = 2;
+            while out.iter().any(|(l, _)| *l == label) {
+                label = format!("{}{}", base, n);
+                n += 1;
+            }
+            if !out.iter().any(|(_, u)| *u == uri) {
+                out.push((label, uri));
+            }
+        }
+        out
+    }
+
+    fn merge_webvtt(&self, parts: &[String]) -> String {
+        let mut out = String::from("WEBVTT\n\n");
+        for part in parts {
+            let text = part.replace("\r\n", "\n");
+            // Drop each segment's header block (WEBVTT line, X-TIMESTAMP-MAP, …) up to the
+            // first blank line; keep the cues.
+            let body = if text.trim_start().starts_with("WEBVTT") {
+                text.split_once("\n\n").map(|(_, b)| b).unwrap_or("")
+            } else {
+                text.as_str()
+            };
+            let body = body.trim();
+            if !body.is_empty() {
+                out.push_str(body);
+                out.push_str("\n\n");
+            }
+        }
+        out
+    }
+
     fn media_playlist(&self, playlist_url: &str, text: &str) -> Result<HlsMediaPlaylist> {
         if !text.trim_start().starts_with("#EXTM3U") {
             return Err(IdmException::Download(DownloadException::Unsupported("not an HLS playlist".into())));
@@ -116,5 +160,21 @@ mod tests {
     fn recognises_hls_links() {
         assert!(HlsServiceImpl.is_hls_url("https://x.com/a/b/index.m3u8?token=1"));
         assert!(!HlsServiceImpl.is_hls_url("https://x.com/a/video.mp4"));
+    }
+
+    #[test]
+    fn finds_and_merges_subtitles() {
+        let master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"a.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"subs/en.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English CC\",LANGUAGE=\"en\",URI=\"subs/en-cc.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,SUBTITLES=\"s\"\nv.m3u8\n";
+        let subs = HlsServiceImpl.subtitles("https://x.example/v/master.m3u8", master);
+        assert_eq!(subs, vec![
+            ("en".to_string(), "https://x.example/v/subs/en.m3u8".to_string()),
+            ("en2".to_string(), "https://x.example/v/subs/en-cc.m3u8".to_string()),
+        ]);
+        let merged = HlsServiceImpl.merge_webvtt(&[
+            "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:02.000\nHello\n".into(),
+            "WEBVTT\r\n\r\n00:00:03.000 --> 00:00:04.000\r\nWorld\r\n".into(),
+            "WEBVTT\n\n".into(),
+        ]);
+        assert_eq!(merged, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n\n00:00:03.000 --> 00:00:04.000\nWorld\n\n");
     }
 }
