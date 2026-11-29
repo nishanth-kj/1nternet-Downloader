@@ -242,6 +242,7 @@ Show torrents only
 Site
 Site grabber projects (scanned again, new files added)
 Site grabber…
+Site icons
 Site logins
 Site rules (own user agent and proxy per site)
 Size
@@ -291,7 +292,6 @@ Web link
 When a download finishes
 Zoom in
 Zoom out
-\<package>
 days (0 = never; the file is kept)
 down
 empty = don't stop
@@ -300,4 +300,140 @@ minutes
 stored in the system keychain
 to
 up
+Tasks
+File
+View
+Help
+Priority
+Columns
+Comment
+Rename
+Edit address
+Archive password
+Exit 1nternet Downloader?
+Options
+Add URL
+Batch
+Resume All
+Pause All
+Clear Done
+All Downloads
+Compressed
+Documents
+Music
+Programs
+Video
+Images
+Other
+Torrents
+Seeding
+Unfinished
+Finished
+STATUS
+Downloading
+Queued
+Paused
+Failed
+Link Grabber
+Search
+No downloads yet. Click “Add URL” (Ctrl+N), paste a link, or send one from your browser.
+Nothing matches this category or search.
+Connections
+HTTP Sources
+Speed
+Ready
+items
+active
+No speed limit
+Limit
+Folder
+File Name
+Type
+Downloaded
+Progress
+Status
+Time Left
+Transfer Rate
+Conn.
+Last Try
+Added
+Save Path
+URL
+Save To
+Open .torrent file…
+Add magnet link…
+Test archive
+Speed limit for this download…
+Speed limit
+KB/s for this download (0 = only the global limit)
+Another computer's 1IDM
+Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)
+Subtitles (languages)
+No extra folder when the archive holds a single file or folder
+Deleted archives go to the Recycle Bin
+Extraction folder name
+Archives inside archives to leave packed (e.g. *.exe.zip)
+Row height
+pixels (18–40)
+Look for updates every
+hours while running (0 = only at start)
+File size
+Transfer rate
+Time left
+Address
+Category
+Save to folder
+Mirrors
+From page
+Checksum
+Simultaneous downloads
+Connections per download
+Retries after an error
+Custom limit (KB/s)
+The file was saved as
+Resume capability
+Saved to
+Last try
+Downloaded (web)
+Downloads finished
+Uploaded
+Share ratio
+Downloading / waiting
+Paused / failed
+Add New Download
+Add Batch Download
+Remove Downloads
+About
+Download complete
+Site grabber
+Search plugins
+Plugin source
+Tags
+Statistics
 μTP
+File or folder
+Save .torrent as
+Web seeds
+Piece size
+Listening port
+Maximum connections
+Peers per torrent
+Active downloads
+Active uploads (seeding)
+Active torrents in total
+User name
+Add .torrent files from
+Filter file (.dat / .p2p)
+Download limit
+Upload limit
+Stop at share ratio
+Stop after seeding
+Client name (user agent)
+Download speed
+Upload speed
+Seeds / peers
+Active for
+Seeding for
+Info hash
+Save path
+Create Torrent
