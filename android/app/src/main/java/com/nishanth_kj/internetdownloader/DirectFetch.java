@@ -93,7 +93,6 @@ public final class DirectFetch {
                 if (j.s.id == id && j.s.status == 2) {
                     j.stop = false;
                     j.s.status = 1;
-                    j.s.downloaded = 0;
                     found = j;
                 }
             }
@@ -146,6 +145,9 @@ public final class DirectFetch {
         File dest = new File(j.s.path);
         File part = new File(j.s.path + ".part");
         try {
+            long existing = part.exists() ? part.length() : 0;
+            if (existing > 0) j.s.downloaded = existing;
+
             HttpURLConnection c = (HttpURLConnection) new URL(j.s.url).openConnection();
             c.setConnectTimeout(15_000);
             c.setReadTimeout(30_000);
@@ -155,12 +157,36 @@ public final class DirectFetch {
             if (j.referer != null && !j.referer.isEmpty()) {
                 c.setRequestProperty("Referer", j.referer);
             }
+            if (existing > 0) {
+                c.setRequestProperty("Range", "bytes=" + existing + "-");
+            }
             int code = c.getResponseCode();
             if (code >= 400) throw new Exception("HTTP " + code);
+
+            boolean append = false;
+            if (existing > 0) {
+                if (code == HttpURLConnection.HTTP_PARTIAL) {
+                    String range = c.getHeaderField("Content-Range");
+                    if (range == null || !range.startsWith("bytes " + existing + "-")) {
+                        throw new Exception("bad Content-Range " + range);
+                    }
+                    Long total = parseRangeTotal(range);
+                    if (total != null) j.s.total = total;
+                    append = true;
+                } else if (code == HttpURLConnection.HTTP_OK) {
+                    existing = 0;
+                    j.s.downloaded = 0;
+                } else {
+                    throw new Exception("HTTP " + code);
+                }
+            }
             long len = c.getContentLengthLong();
-            if (len > 0) j.s.total = len;
+            if (!append && len > 0) j.s.total = len;
+            else if (append && j.s.total <= 0 && len > 0) j.s.total = existing + len;
+
             long t0 = System.nanoTime();
-            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+            long startedAt = j.s.downloaded;
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part, append)) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
@@ -172,10 +198,17 @@ public final class DirectFetch {
                     out.write(buf, 0, n);
                     j.s.downloaded += n;
                     double sec = (System.nanoTime() - t0) / 1_000_000_000.0;
-                    if (sec > 0.15) j.s.speed = j.s.downloaded / sec;
+                    if (sec > 0.15) j.s.speed = (j.s.downloaded - startedAt) / sec;
                 }
             }
             c.disconnect();
+            if (j.stop) {
+                j.s.status = 2;
+                return;
+            }
+            if (j.s.total > 0 && part.length() != j.s.total) {
+                throw new Exception("truncated: " + part.length() + " of " + j.s.total);
+            }
             if (dest.exists() && !dest.delete()) throw new Exception("replace failed");
             if (!part.renameTo(dest)) throw new Exception("save failed");
             if (j.s.total <= 0) j.s.total = j.s.downloaded;
@@ -184,7 +217,22 @@ public final class DirectFetch {
         } catch (Exception e) {
             android.util.Log.e("DirectFetch", "failed " + j.s.url, e);
             if (!j.stop) j.s.status = 4;
-            part.delete();
+            if (j.s.downloaded <= 0) part.delete();
+        }
+    }
+
+    /** `bytes 100-199/1000` → 1000. Unspecified totals (`*`) return null. */
+    static Long parseRangeTotal(String header) {
+        if (header == null) return null;
+        int slash = header.lastIndexOf('/');
+        if (slash < 0 || slash + 1 >= header.length()) return null;
+        String total = header.substring(slash + 1).trim();
+        if (total.isEmpty() || "*".equals(total)) return null;
+        try {
+            long n = Long.parseLong(total);
+            return n >= 0 ? n : null;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 }

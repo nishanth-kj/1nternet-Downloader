@@ -12,6 +12,8 @@
         <item name="android:windowBackground">@color/classic_panel</item>
         <item name="android:textColor">@color/classic_text</item>
         <item name="colorControlActivated">@color/idm_accent</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="actionModeBackground">@color/classic_blue</item>
     </style>
 
     <style name="IdmTabTextAppearance" parent="TextAppearance.MaterialComponents.Subtitle2">

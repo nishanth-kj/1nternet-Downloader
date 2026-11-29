@@ -101,8 +101,6 @@ import java.util.HashMap;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import android.text.InputType;
-import androidx.appcompat.view.ActionMode;
-import android.view.Menu;
 import android.view.MenuItem;
 import androidx.recyclerview.widget.SimpleItemAnimator;
 
@@ -168,7 +166,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     /** Finished files renamed in the app: url -> {path, name}. */
     private final Map<String, String[]> renamed = new HashMap<>();
     /** The bar shown while rows are ticked (multi-select). */
-    private ActionMode selectionMode;
+    private View toolbarNormal;
+    private View toolbarSelection;
+    private TextView tvSelCount;
 
     /** url -> comment and url -> list position (Move up / down), cached from the store. */
     private Map<String, String> comments = new HashMap<>();
@@ -313,6 +313,18 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         View tabSettings = findViewById(R.id.btnTabSettings);
         if (tabSettings != null) tabSettings.setOnClickListener(v -> openSettings());
         findViewById(R.id.btnToolbarMore).setOnClickListener(this::showToolbarMoreMenu);
+        toolbarNormal = findViewById(R.id.toolbarNormal);
+        toolbarSelection = findViewById(R.id.toolbarSelection);
+        tvSelCount = findViewById(R.id.tvSelCount);
+        findViewById(R.id.btnSelClose).setOnClickListener(v -> adapter.clearSelection());
+        findViewById(R.id.btnSelAll).setOnClickListener(v -> adapter.selectAll());
+        findViewById(R.id.btnSelResume).setOnClickListener(v -> {
+            for (DownloadItem d : adapter.checkedItems()) if (d.status != 1 && d.status != 3) onResume(d);
+        });
+        findViewById(R.id.btnSelPause).setOnClickListener(v -> {
+            for (DownloadItem d : adapter.checkedItems()) if (d.status == 1) onPause(d);
+        });
+        findViewById(R.id.btnSelDelete).setOnClickListener(v -> confirmDeleteSelected());
         findViewById(R.id.btnClearFilter).setOnClickListener(v -> selectCategoryFilter(0));
         findViewById(R.id.btnEmptyAdd).setOnClickListener(v -> showAddDownloadDialog());
         findViewById(R.id.btnEmptyBrowser).setOnClickListener(v -> showBrowserTab());
@@ -473,7 +485,9 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                if (adapter != null && adapter.isSelecting()) {
+                    adapter.clearSelection();
+                } else if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
                     drawerLayout.closeDrawer(GravityCompat.START);
                 } else if (fabExpanded) {
                     toggleFabMenu(false);
@@ -2642,7 +2656,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 12: askItemSpeedLimit(item); return true;
                 case 13: askRename(item); return true;
                 case 14: askNewAddress(item); return true;
-                case 15: onRowLongPressSelect(item); return true;
+                case 15: adapter.beginSelection(item); return true;
                 default: return false;
             }
         });
@@ -2666,79 +2680,33 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 .show();
     }
 
-    /** Starts multi-select with this row ticked. */
-    private void onRowLongPressSelect(DownloadItem item) {
-        rvDownloads.post(() -> {
-            for (int i = 0; i < rvDownloads.getChildCount(); i++) {
-                View row = rvDownloads.getChildAt(i);
-                int pos = rvDownloads.getChildAdapterPosition(row);
-                if (pos >= 0 && pos < adapter.getItemCount() && adapter.getItemId(pos) == DownloadAdapter.keyOf(item)) {
-                    row.performLongClick();
-                    return;
-                }
-            }
-        });
-    }
-
     @Override
     public void onSelectionChanged(int count) {
-        if (count == 0) {
-            if (selectionMode != null) selectionMode.finish();
+        boolean on = adapter != null && adapter.isSelecting();
+        if (toolbarNormal != null) toolbarNormal.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        if (toolbarSelection != null) toolbarSelection.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (tvSelCount != null) tvSelCount.setText(count + " selected");
+        if (downloadsSwipe != null) downloadsSwipe.setEnabled(!on);
+        if (fabSpeedDialContainer != null) {
+            fabSpeedDialContainer.setVisibility(on || browserVisible ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private void confirmDeleteSelected() {
+        List<DownloadItem> picked = adapter.checkedItems();
+        if (picked.isEmpty()) {
+            Toast.makeText(this, "Tick downloads first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (selectionMode == null) {
-            selectionMode = startSupportActionMode(new ActionMode.Callback() {
-                @Override
-                public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                    menu.add(0, 1, 0, "Select all");
-                    menu.add(0, 2, 1, "Resume");
-                    menu.add(0, 3, 2, "Pause");
-                    menu.add(0, 4, 3, "Delete from list");
-                    return true;
-                }
-
-                @Override
-                public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                    return false;
-                }
-
-                @Override
-                public boolean onActionItemClicked(ActionMode mode, MenuItem mi) {
-                    List<DownloadItem> picked = adapter.checkedItems();
-                    switch (mi.getItemId()) {
-                        case 1: adapter.selectAll(); return true;
-                        case 2:
-                            for (DownloadItem d : picked) if (d.status != 1 && d.status != 3) onResume(d);
-                            mode.finish();
-                            return true;
-                        case 3:
-                            for (DownloadItem d : picked) if (d.status == 1) onPause(d);
-                            mode.finish();
-                            return true;
-                        case 4:
-                            new MaterialAlertDialogBuilder(MainActivity.this)
-                                    .setTitle("Delete " + picked.size() + " download(s) from the list?")
-                                    .setMessage("The files stay on the phone.")
-                                    .setPositiveButton("Delete", (d, w) -> {
-                                        for (DownloadItem item : picked) onCancel(item);
-                                        mode.finish();
-                                    })
-                                    .setNegativeButton("Cancel", null)
-                                    .show();
-                            return true;
-                        default:
-                            return false;
-                    }
-                }
-
-                @Override
-                public void onDestroyActionMode(ActionMode mode) {
-                    selectionMode = null;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Delete " + picked.size() + " download(s) from the list?")
+                .setMessage("The files stay on the phone.")
+                .setPositiveButton("Delete", (d, w) -> {
+                    for (DownloadItem item : picked) onCancel(item);
                     adapter.clearSelection();
-                }
-            });
-        }
-        if (selectionMode != null) selectionMode.setTitle(count + " selected");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** Renames a finished file on the phone and in the list. */

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -33,6 +34,8 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     private List<DownloadItem> items = new ArrayList<>();
     private final OnDownloadActionListener listener;
     private int selectedId = -1;
+    /** True until the user closes the selection bar, even if every tick is cleared. */
+    private boolean selecting;
     /** Rows ticked in multi-select mode (by stable key). */
     private final Set<Long> checked = new HashSet<>();
 
@@ -55,19 +58,29 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     }
 
     public boolean isSelecting() {
-        return !checked.isEmpty();
+        return selecting;
     }
 
     public void selectAll() {
+        selecting = true;
         for (DownloadItem item : items) checked.add(keyOf(item));
         notifyDataSetChanged();
         listener.onSelectionChanged(checked.size());
     }
 
+    public void beginSelection(DownloadItem item) {
+        selecting = true;
+        if (item != null) checked.add(keyOf(item));
+        notifyDataSetChanged();
+        listener.onSelectionChanged(checked.size());
+    }
+
     public void clearSelection() {
-        if (checked.isEmpty()) return;
+        if (!selecting && checked.isEmpty()) return;
+        selecting = false;
         checked.clear();
         notifyDataSetChanged();
+        listener.onSelectionChanged(0);
     }
 
     /** The ticked downloads that are still in the list. */
@@ -78,6 +91,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     }
 
     private void toggle(DownloadItem item) {
+        selecting = true;
         long k = keyOf(item);
         if (!checked.remove(k)) checked.add(k);
         notifyDataSetChanged();
@@ -85,11 +99,20 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     }
 
     public void updateList(List<DownloadItem> newItems) {
+        boolean sameOrder = items.size() == newItems.size();
+        if (sameOrder) {
+            for (int i = 0; i < items.size(); i++) {
+                if (keyOf(items.get(i)) != keyOf(newItems.get(i))) {
+                    sameOrder = false;
+                    break;
+                }
+            }
+        }
         this.items = newItems;
         // Ticks for downloads that left the list go away.
         Set<Long> present = new HashSet<>();
         for (DownloadItem item : newItems) present.add(keyOf(item));
-        if (checked.retainAll(present)) listener.onSelectionChanged(checked.size());
+        if (checked.retainAll(present) && selecting) listener.onSelectionChanged(checked.size());
         boolean stillSelected = false;
         for (DownloadItem item : items) {
             if (item.id == selectedId) {
@@ -102,7 +125,11 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         } else if (items.isEmpty()) {
             selectedId = -1;
         }
-        notifyDataSetChanged();
+        if (sameOrder && !items.isEmpty()) {
+            notifyItemRangeChanged(0, items.size(), "progress");
+        } else {
+            notifyDataSetChanged();
+        }
     }
 
     public DownloadItem getSelectedItem() {
@@ -121,19 +148,65 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-        DownloadItem item = items.get(position);
-        Context ctx = holder.itemView.getContext();
+        bindRow(holder, items.get(position));
+        holder.itemView.setOnClickListener(v -> {
+            DownloadItem current = itemAt(holder);
+            if (current == null) return;
+            if (isSelecting()) {
+                toggle(current);
+                return;
+            }
+            selectedId = current.id;
+            notifyDataSetChanged();
+        });
+        holder.itemView.setOnLongClickListener(v -> {
+            DownloadItem current = itemAt(holder);
+            if (current == null) return true;
+            toggle(current);
+            return true;
+        });
+        holder.btnPauseResume.setOnClickListener(v -> {
+            DownloadItem current = itemAt(holder);
+            if (current == null) return;
+            selectedId = current.id;
+            if (current.status == 1) listener.onPause(current);
+            else if (current.status == 3) listener.onOpen(current);
+            else listener.onResume(current);
+        });
+        holder.btnRowMore.setOnClickListener(v -> {
+            DownloadItem current = itemAt(holder);
+            if (current == null) return;
+            selectedId = current.id;
+            notifyDataSetChanged();
+            listener.onRowMenu(v, current);
+        });
+    }
 
+    @Override
+    public void onBindViewHolder(@NonNull ViewHolder holder, int position, @NonNull List<Object> payloads) {
+        if (payloads.isEmpty()) {
+            onBindViewHolder(holder, position);
+            return;
+        }
+        // Progress-only refresh must not reset click listeners: that cancels a long-press.
+        bindRow(holder, items.get(position));
+    }
+
+    private DownloadItem itemAt(ViewHolder holder) {
+        int pos = holder.getAdapterPosition();
+        if (pos == RecyclerView.NO_POSITION || pos >= items.size()) return null;
+        return items.get(pos);
+    }
+
+    private void bindRow(ViewHolder holder, DownloadItem item) {
+        Context ctx = holder.itemView.getContext();
         holder.tvFilename.setText(item.filename);
         holder.tvTag.setText(item.isTorrent
                 ? ("Torrent · " + item.seeds + " seeds")
                 : (item.threads + (item.threads == 1 ? " connection" : " connections")));
         holder.progressBar.setProgress(item.getProgressPercent());
-
-        String progressText = item.getFormattedDownloaded() + " / " + item.getFormattedTotal()
-                + " (" + item.getProgressPercent() + "%)";
-        holder.tvProgress.setText(progressText);
-
+        holder.tvProgress.setText(item.getFormattedDownloaded() + " / " + item.getFormattedTotal()
+                + " (" + item.getProgressPercent() + "%)");
         bindCategoryIcon(holder.ivFileIcon, item);
 
         int accentColor = ctx.getColor(R.color.idm_accent);
@@ -179,41 +252,15 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         }
 
         boolean ticked = checked.contains(keyOf(item));
+        holder.cbSelect.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        holder.cbSelect.setChecked(ticked);
+        holder.iconContainer.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        int actionVis = selecting ? View.GONE : View.VISIBLE;
+        holder.btnPauseResume.setVisibility(actionVis);
+        holder.btnRowMore.setVisibility(actionVis);
         holder.itemView.setBackgroundColor(ctx.getColor(
-                ticked || (!isSelecting() && item.id == selectedId) ? R.color.classic_selected : R.color.classic_row));
+                ticked || (!selecting && item.id == selectedId) ? R.color.classic_selected : R.color.classic_row));
         holder.itemView.setActivated(ticked);
-
-        holder.itemView.setOnClickListener(v -> {
-            if (isSelecting()) {
-                toggle(item);
-                return;
-            }
-            selectedId = item.id;
-            notifyDataSetChanged();
-        });
-
-        // Long-press starts multi-select (the ⋮ button keeps the row menu).
-        holder.itemView.setOnLongClickListener(v -> {
-            toggle(item);
-            return true;
-        });
-
-        holder.btnPauseResume.setOnClickListener(v -> {
-            selectedId = item.id;
-            if (item.status == 1) {
-                listener.onPause(item);
-            } else if (item.status == 3) {
-                listener.onOpen(item);
-            } else {
-                listener.onResume(item);
-            }
-        });
-
-        holder.btnRowMore.setOnClickListener(v -> {
-            selectedId = item.id;
-            notifyDataSetChanged();
-            listener.onRowMenu(v, item);
-        });
     }
 
     private void bindCategoryIcon(ImageView iv, DownloadItem item) {
@@ -255,6 +302,8 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         TextView tvFilename, tvTag, tvProgress, tvSpeed;
         LinearProgressIndicator progressBar;
         ImageButton btnPauseResume, btnRowMore;
+        CheckBox cbSelect;
+        View iconContainer;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -266,6 +315,8 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             progressBar = itemView.findViewById(R.id.progressBar);
             btnPauseResume = itemView.findViewById(R.id.btnPauseResume);
             btnRowMore = itemView.findViewById(R.id.btnRowMore);
+            cbSelect = itemView.findViewById(R.id.cbSelect);
+            iconContainer = itemView.findViewById(R.id.iconContainer);
         }
     }
 
