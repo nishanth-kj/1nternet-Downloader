@@ -4,7 +4,8 @@ use crate::services::{RssItem, RssRule, RssServiceTrait};
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RssServiceImpl;
 
-fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
+/// Trimmed text of the first child element called `name` (also used by search).
+pub(crate) fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
     node.children()
         .find(|c| c.is_element() && c.tag_name().name().eq_ignore_ascii_case(name))
         .and_then(|c| c.text())

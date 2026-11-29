@@ -159,7 +159,35 @@ impl DashServiceTrait for DashServiceImpl {
         let period = child(mpd, "Period").ok_or_else(|| unsupported("the manifest has no period"))?;
 
         let mut best: [Option<(u64, DashTrack)>; 2] = [None, None]; // video, audio
+        let mut subtitles: Vec<(String, String, String)> = Vec::new();
         for set in children(period, "AdaptationSet") {
+            // Text tracks served as one file (WebVTT or TTML).
+            let set_kind = set.attribute("contentType").or_else(|| set.attribute("mimeType")).unwrap_or("");
+            let set_mime = set.attribute("mimeType").unwrap_or("");
+            if set_kind.starts_with("text") || set_mime.starts_with("text/") || set_mime.contains("ttml") {
+                if let Some(rep) = children(set, "Representation").next() {
+                    let mime = rep.attribute("mimeType").unwrap_or(set_mime);
+                    let ext = if mime.contains("ttml") || mime.contains("xml") { "ttml" } else { "vtt" };
+                    if let Ok(t) = track(manifest_url, mpd, period, set, rep, total) {
+                        if t.init.is_none() && t.segments.len() == 1 {
+                            let lang: String = set
+                                .attribute("lang")
+                                .unwrap_or("sub")
+                                .chars()
+                                .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+                                .collect();
+                            let mut label = lang.clone();
+                            let mut n = 2;
+                            while subtitles.iter().any(|(l, _, _)| *l == label) {
+                                label = format!("{}{}", lang, n);
+                                n += 1;
+                            }
+                            subtitles.push((label, ext.to_string(), t.segments[0].clone()));
+                        }
+                    }
+                }
+                continue;
+            }
             for rep in children(set, "Representation") {
                 let kind = set
                     .attribute("contentType")
@@ -183,7 +211,7 @@ impl DashServiceTrait for DashServiceImpl {
         if video.is_none() && audio.is_none() {
             return Err(unsupported("no video or audio in the manifest"));
         }
-        Ok(DashPlan { video: video.map(|v| v.1), audio: audio.map(|a| a.1) })
+        Ok(DashPlan { video: video.map(|v| v.1), audio: audio.map(|a| a.1), subtitles })
     }
 }
 
@@ -238,5 +266,20 @@ mod tests {
         assert_eq!(iso_duration("PT8.0S"), Some(8.0));
         assert!(DashServiceImpl.is_dash_url("https://x.com/a/manifest.mpd?t=1"));
         assert!(!DashServiceImpl.is_dash_url("https://x.com/a/index.m3u8"));
+    }
+
+    #[test]
+    fn finds_text_tracks() {
+        let xml = r#"<MPD type="static" mediaPresentationDuration="PT4S"><Period>
+          <AdaptationSet contentType="video"><Representation id="v" bandwidth="1"><BaseURL>v.mp4</BaseURL></Representation></AdaptationSet>
+          <AdaptationSet contentType="text" mimeType="text/vtt" lang="en"><Representation id="s1"><BaseURL>subs/en.vtt</BaseURL></Representation></AdaptationSet>
+          <AdaptationSet mimeType="application/ttml+xml" lang="fr"><Representation id="s2"><BaseURL>fr.ttml</BaseURL></Representation></AdaptationSet>
+        </Period></MPD>"#;
+        let plan = DashServiceImpl.plan(BASE, xml).unwrap();
+        assert_eq!(plan.subtitles, vec![
+            ("en".to_string(), "vtt".to_string(), "https://cdn.example.com/v/subs/en.vtt".to_string()),
+            ("fr".to_string(), "ttml".to_string(), "https://cdn.example.com/v/fr.ttml".to_string()),
+        ]);
+        assert!(plan.video.is_some());
     }
 }

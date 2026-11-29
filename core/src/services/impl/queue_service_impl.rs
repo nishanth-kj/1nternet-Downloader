@@ -506,6 +506,7 @@ impl QueueServiceImpl {
                         }
                         snap = task.get_snapshot();
                     }
+                    remove_preview_link(&task.destination());
                     // Expected checksum (Add dialog): verify before anything else runs on the file.
                     let expected = conn
                         .lock()
@@ -684,6 +685,28 @@ impl QueueServiceImpl {
         if let Some(m) = self.tasks.read().get(&id) {
             m.task.set_mirrors(urls);
         }
+    }
+
+    /// A file the default player can open while the download runs: the finished file, or a
+    /// hard link "Preview - <name>" to the partly written one (no copy is made).
+    pub fn preview_path(&self, id: DownloadId) -> std::result::Result<PathBuf, String> {
+        if self.torrents.read().contains_key(&id) {
+            return Err("For torrents, turn on \"Download in order\" and open the file from its folder.".into());
+        }
+        let tasks = self.tasks.read();
+        let m = tasks.get(&id).ok_or("This download is no longer in the list")?;
+        let dest = m.task.destination();
+        if m.task.status() == DownloadStatus::Completed && dest.is_file() {
+            return Ok(dest);
+        }
+        let partial = [dest.with_extension("idm_tmp"), dest.with_extension("video.part")]
+            .into_iter()
+            .find(|p| p.is_file())
+            .ok_or("Nothing has been written yet. Start the download first.")?;
+        let link = preview_link(&dest);
+        let _ = std::fs::remove_file(&link);
+        std::fs::hard_link(&partial, &link).map_err(|e| format!("Couldn't make a preview file: {}", e))?;
+        Ok(link)
     }
 
     /// Remembers the checksum to verify when this download finishes.
@@ -1343,5 +1366,20 @@ mod peer_ip_tests {
         assert_eq!(peer_ip("[2001:db8::1]:6881").as_deref(), Some("2001:db8::1"));
         assert_eq!(peer_ip(" 198.51.100.7 ").as_deref(), Some("198.51.100.7"));
         assert_eq!(peer_ip("not an ip"), None);
+    }
+}
+
+/// "C:\\…\\Preview - movie.mp4" next to the download.
+fn preview_link(dest: &std::path::Path) -> PathBuf {
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "download".into());
+    dest.with_file_name(format!("Preview - {}", name))
+}
+
+/// Deletes the preview link once the real file exists (a player may still hold it open;
+/// then it stays until the next preview).
+pub(crate) fn remove_preview_link(dest: &std::path::Path) {
+    let link = preview_link(dest);
+    if link.is_file() {
+        let _ = std::fs::remove_file(link);
     }
 }

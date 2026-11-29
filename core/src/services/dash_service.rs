@@ -13,6 +13,8 @@ pub struct DashTrack {
 pub struct DashPlan {
     pub video: Option<DashTrack>,
     pub audio: Option<DashTrack>,
+    /// Subtitle files: (language, file extension "vtt"/"ttml", address).
+    pub subtitles: Vec<(String, String, String)>,
 }
 
 /// MPEG-DASH (.mpd) manifests.

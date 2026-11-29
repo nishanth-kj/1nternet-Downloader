@@ -84,6 +84,11 @@ impl MenuKind {
 pub enum DetailsTab {
     General,
     Connections,
+    // Torrents only
+    Trackers,
+    Peers,
+    Files,
+    Pieces,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +121,34 @@ pub enum Dialog {
     /// Tags for the selected downloads.
     EditTags(Vec<DownloadId>),
     Search,
+    Grabber,
+}
+
+/// The site grabber window.
+#[derive(Debug)]
+pub struct GrabberState {
+    pub url: String,
+    pub depth: u32,
+    pub extensions: String,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// (file link, ticked)
+    pub found: Vec<(String, bool)>,
+    pub scanned: bool,
+}
+
+impl Default for GrabberState {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            depth: 1,
+            extensions: "zip rar 7z pdf mp3 mp4 mkv iso exe msi jpg png".into(),
+            busy: false,
+            error: None,
+            found: Vec::new(),
+            scanned: false,
+        }
+    }
 }
 
 /// The torrent search window.
@@ -256,6 +289,16 @@ pub enum Message {
     OpenFolder,
     CopyUrls,
     OpenSearch,
+    OpenGrabber,
+    GrabUrl(String),
+    GrabDepth(u32),
+    GrabExtensions(String),
+    RunGrab,
+    GrabDone(Result<Vec<String>, String>),
+    GrabToggle(usize, bool),
+    GrabAll(bool),
+    GrabDownload,
+    Preview,
     SearchQuery(String),
     RunSearch,
     SearchDone(Vec<crate::services::SearchResult>, Vec<String>),
@@ -510,6 +553,7 @@ pub struct IcedApp {
     /// A newer published version, once found.
     pub(super) update: Option<crate::services::ReleaseInfo>,
     pub(super) tsearch: SearchState,
+    pub(super) grabber: GrabberState,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -587,6 +631,7 @@ impl IcedApp {
             tags_input: String::new(),
             update: None,
             tsearch: SearchState::default(),
+            grabber: GrabberState::default(),
             tray: None,
             window_hidden: false,
         };
@@ -841,6 +886,13 @@ impl IcedApp {
                     if self.ticks % 4 == 0 {
                         self.refresh_torrent_view(id);
                     }
+                } else if let [id] = self.selected.as_slice() {
+                    // Bottom panel: the selected torrent's trackers, peers and files.
+                    let id = *id;
+                    let stale = self.torrent_view.as_ref().is_none_or(|(v, _)| *v != id);
+                    if (stale || self.ticks % 4 == 0) && self.queue_manager.is_torrent(id) {
+                        self.refresh_torrent_view(id);
+                    }
                 }
                 // Clipboard monitor: check about once a second while no dialog is open.
                 if self.prefs.monitor_clipboard && self.ticks % 4 == 0 && self.dialog.is_none() {
@@ -872,6 +924,74 @@ impl IcedApp {
             Message::ModifiersChanged(m) => self.modifiers = m,
             Message::KeyPressed(key, mods) => return self.on_key(key, mods),
 
+            Message::OpenGrabber => {
+                self.close_overlays();
+                self.dialog = Some(Dialog::Grabber);
+            }
+            Message::GrabUrl(v) => self.grabber.url = v,
+            Message::GrabDepth(d) => self.grabber.depth = d.clamp(0, 3),
+            Message::GrabExtensions(v) => self.grabber.extensions = v,
+            Message::RunGrab => {
+                if self.grabber.busy {
+                    return Task::none();
+                }
+                let exts = crate::services::GrabberServiceImpl::parse_extensions(&self.grabber.extensions);
+                if exts.is_empty() {
+                    self.grabber.error = Some("List at least one file type, e.g. zip pdf mp4".into());
+                    return Task::none();
+                }
+                let (url, depth) = (self.grabber.url.trim().to_string(), self.grabber.depth);
+                self.grabber.busy = true;
+                self.grabber.error = None;
+                return Task::perform(
+                    async move { crate::services::GrabberServiceImpl.crawl(&url, depth, 300, &exts, |_| {}).await },
+                    Message::GrabDone,
+                );
+            }
+            Message::GrabDone(r) => {
+                self.grabber.busy = false;
+                self.grabber.scanned = true;
+                match r {
+                    Ok(found) => self.grabber.found = found.into_iter().map(|f| (f, true)).collect(),
+                    Err(e) => self.grabber.error = Some(e),
+                }
+            }
+            Message::GrabToggle(i, on) => {
+                if let Some(f) = self.grabber.found.get_mut(i) {
+                    f.1 = on;
+                }
+            }
+            Message::GrabAll(on) => self.grabber.found.iter_mut().for_each(|f| f.1 = on),
+            Message::GrabDownload => {
+                let picked: Vec<String> = self.grabber.found.iter().filter(|f| f.1).map(|f| f.0.clone()).collect();
+                if picked.is_empty() {
+                    return Task::none();
+                }
+                let qm = Arc::clone(&self.queue_manager);
+                let n = picked.len();
+                crate::services::spawn(async move {
+                    for url in picked {
+                        // Added waiting; the queue starts them as slots free up.
+                        if let Err(e) = qm.add_download(&url, None, false).await {
+                            tracing::warn!("Site grabber: adding {} failed: {}", url, e);
+                        }
+                    }
+                });
+                self.dialog = None;
+                self.set_note(format!("Added {} file(s) from the site grabber (Resume all to start)", n));
+            }
+            Message::Preview => {
+                self.close_overlays();
+                if let Some(id) = self.selected.first().copied() {
+                    match self.queue_manager.preview_path(id) {
+                        Ok(path) => {
+                            PlatformServiceImpl.open_path(&path, false);
+                            self.set_note("Opened in your default player (only the part downloaded so far plays)");
+                        }
+                        Err(e) => self.set_note(e),
+                    }
+                }
+            }
             Message::OpenSearch => {
                 self.close_overlays();
                 self.tsearch.show_sources = self.queue_manager.torrent_settings().search_sources.is_empty();

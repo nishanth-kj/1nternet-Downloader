@@ -33,6 +33,7 @@ where
 pub mod dash_service;
 pub mod download_service;
 pub mod fast_ops_service;
+pub mod grabber_service;
 pub mod hls_service;
 pub mod ipc_service;
 pub mod network_service;
@@ -52,6 +53,7 @@ pub mod torrent_service;
 pub use dash_service::*;
 pub use download_service::*;
 pub use fast_ops_service::*;
+pub use grabber_service::*;
 pub use hls_service::*;
 pub use ipc_service::*;
 pub use network_service::*;
