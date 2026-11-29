@@ -78,6 +78,9 @@ next to its struct in `src/model/database/`.
 - `downloads`: one row per download. Torrents use the same table, marked with
   `mime_type = application/x-bittorrent`. Their `url` is the magnet link or local
   `.torrent` path, and `destination` is the folder.
+- `tags`: (download id, tag) pairs. `QueueServiceImpl` loads them once at startup,
+  keeps them in memory for the UI, writes changes through, and deletes a download's tags
+  when the download is removed.
 - `segments`: helpers exist (`QueueServiceImpl::save_segments`), but the engine doesn't
   call them yet.
 - `DownloadStatus` values are stored as integers. Add new values at the end; never
