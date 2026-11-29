@@ -71,3 +71,20 @@ peers views, and speed limits. See the stages in the [roadmap](../roadmap.md).
   for every torrent (kept in `banned_peers` in the torrent settings, added to the IP
   filter by `idr_torrent_set_banned`; current connections from it are dropped). Banned
   addresses are listed above the peers with a button to unban.
+
+## Search
+
+Torrent › Search torrents… opens `dialog_search`. Sources are Torznab addresses the user
+adds (for example from a self-hosted indexer manager); none are built in. They are kept in
+`TorrentSettings.search_sources`, with API keys in the OS keychain
+(`SECRET_SEARCH_SOURCE`, keyed by the address).
+
+- `SearchServiceImpl::search` asks every enabled source at once (20 s timeout each), reads
+  title, link (`magneturl` first, then the enclosure or link), size, seeders and
+  leechers, and sorts by seeders. A source that fails shows its own error; the others
+  still answer.
+- **Download** on a result: a magnet link is added as is. A `.torrent` address is fetched
+  without following redirects automatically: a redirect to a magnet link is used, other
+  redirects are followed (up to 5), and the answer must look like a torrent file
+  (bencoded, with an `info` key, under 10 MB). It is saved to
+  `%APPDATA%\InternetDownloader\torrents\search\` and added from there.
