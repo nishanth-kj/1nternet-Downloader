@@ -31,6 +31,12 @@ public final class AppSettings {
     public static final String THEME = "theme";
     public static final String APP_LOCK = "app_lock";
     public static final String SPEED_KBPS = "speed_kbps";
+    public static final String SCHED_ON = "sched_on";
+    public static final String SCHED_START = "sched_start";
+    public static final String SCHED_STOP = "sched_stop";
+    public static final String MOVE_FINISHED = "move_finished";
+    public static final String RSS_FEEDS = "rss_feeds";
+    public static final String FLOATING = "floating";
 
     public static final int THEME_SYSTEM = 0;
     public static final int THEME_LIGHT = 1;
@@ -137,6 +143,50 @@ public final class AppSettings {
     /** Total speed for normal downloads, KB/s (0 = no limit). */
     public int speedLimitKbps() {
         return Math.max(0, prefs.getInt(SPEED_KBPS, 0));
+    }
+
+    public boolean schedulerOn() {
+        return prefs.getBoolean(SCHED_ON, false);
+    }
+
+    /** "HH:MM" or empty. */
+    public String scheduleStart() {
+        return prefs.getString(SCHED_START, "02:00");
+    }
+
+    public String scheduleStop() {
+        return prefs.getString(SCHED_STOP, "07:00");
+    }
+
+    /** "07:30" -> {7, 30}; null if empty or not a time. */
+    public static int[] parseTime(String hhmm) {
+        if (hhmm == null) return null;
+        String[] p = hhmm.trim().split(":");
+        if (p.length != 2) return null;
+        try {
+            int h = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim());
+            return h >= 0 && h < 24 && m >= 0 && m < 60 ? new int[] {h, m} : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Move finished files to Download/1nternet Downloader (Android 10+). */
+    public boolean moveFinished() {
+        return prefs.getBoolean(MOVE_FINISHED, false);
+    }
+
+    /** [{"url": ..., "words": ...}] */
+    public org.json.JSONArray rssFeeds() {
+        try {
+            return new org.json.JSONArray(prefs.getString(RSS_FEEDS, "[]"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONArray();
+        }
+    }
+
+    public boolean floatingWindow() {
+        return prefs.getBoolean(FLOATING, false);
     }
 
     public SharedPreferences raw() {

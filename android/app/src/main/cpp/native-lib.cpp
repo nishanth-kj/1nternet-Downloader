@@ -824,6 +824,17 @@ extern "C"
         return env->NewStringUTF(json.c_str());
     }
 
+    JNIEXPORT jint JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_startDownload(JNIEnv *env, jclass /* cls */, jstring urlStr, jstring destStr, jint threads)
+    {
+        const char *url = env->GetStringUTFChars(urlStr, nullptr);
+        const char *dest = env->GetStringUTFChars(destStr, nullptr);
+        int id = idr_android::NativeDownloadEngine::GetInstance().AddDownload(url, dest, threads);
+        env->ReleaseStringUTFChars(urlStr, url);
+        env->ReleaseStringUTFChars(destStr, dest);
+        return id;
+    }
+
     JNIEXPORT void JNICALL
     Java_com_nishanth_1kj_internetdownloader_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
     {
