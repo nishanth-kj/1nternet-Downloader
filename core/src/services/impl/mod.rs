@@ -1,5 +1,6 @@
 //! Implementations of the service traits: `<name>_service_impl.rs` holds `<Name>ServiceImpl`.
 
+pub mod dash_service_impl;
 pub mod download_service_impl;
 pub mod fast_ops_service_impl;
 pub mod hls_service_impl;
@@ -15,6 +16,7 @@ pub mod speed_meter_service_impl;
 pub mod stats_service_impl;
 pub mod torrent_service_impl;
 
+pub use dash_service_impl::*;
 pub use download_service_impl::*;
 pub use fast_ops_service_impl::*;
 pub use hls_service_impl::*;

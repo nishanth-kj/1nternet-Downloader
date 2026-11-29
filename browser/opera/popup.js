@@ -170,9 +170,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     for (const item of items) {
-      const unsupported = item.kind === "hls" || item.kind === "dash";
+      const stream = item.kind === "hls" || item.kind === "dash";
       const row = document.createElement("div");
-      row.className = "media-item" + (unsupported ? " unsupported" : "");
+      row.className = "media-item";
       row.title = item.url;
 
       const name = document.createElement("div");
@@ -185,8 +185,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       tag.className = "media-tag";
       tag.textContent = item.type;
       meta.appendChild(tag);
-      meta.appendChild(document.createTextNode(unsupported
-        ? "Streaming playlist, not supported by the app yet"
+      meta.appendChild(document.createTextNode(stream
+        ? `Streaming playlist · saved as one video · ${hostOf(item.url)}`
         : `${kindLabel(item.kind)} · ${fmtSize(item.size)} · ${hostOf(item.url)}`));
 
       const actions = document.createElement("div");
@@ -205,7 +205,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       const dl = document.createElement("button");
       dl.className = "mini-btn";
       dl.textContent = "Download";
-      dl.disabled = unsupported;
       dl.addEventListener("click", () => handOff(item.url));
       actions.appendChild(copy);
       actions.appendChild(dl);

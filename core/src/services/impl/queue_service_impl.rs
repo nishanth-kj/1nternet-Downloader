@@ -221,14 +221,15 @@ impl QueueServiceImpl {
             .unwrap_or_else(|| {
                 let name = crate::services::NetworkServiceImpl::extract_filename_from_url(url);
                 // A stream playlist becomes one video file.
-                if crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
+                let dash = crate::services::DashServiceTrait::is_dash_url(&crate::services::DashServiceImpl, url);
+                if dash || crate::services::HlsServiceTrait::is_hls_url(&crate::services::HlsServiceImpl, url) {
                     let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
                     let stem = if stem.is_empty() || stem.eq_ignore_ascii_case("index") || stem.eq_ignore_ascii_case("playlist") || stem.eq_ignore_ascii_case("master") {
                         "video".to_string()
                     } else {
                         stem.to_string()
                     };
-                    format!("{}.ts", stem)
+                    format!("{}.{}", if stem == "manifest" { "video" } else { &stem }, if dash { "mp4" } else { "ts" })
                 } else {
                     name
                 }
