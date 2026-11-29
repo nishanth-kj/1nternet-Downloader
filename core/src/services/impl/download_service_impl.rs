@@ -43,6 +43,47 @@ pub struct DownloadServiceImpl {
     mirrors: RwLock<Vec<String>>,
     /// The address that answered the probe (`url` or a mirror).
     active_url: RwLock<String>,
+    /// This download's own speed limit (bytes/s, 0 = none), on top of the global one.
+    pub task_limit: Arc<TaskLimiter>,
+}
+
+/// A per-download speed limit: callers wait so that no more than `limit` bytes pass per second.
+#[derive(Default)]
+pub struct TaskLimiter {
+    limit: AtomicU64,
+    window: parking_lot::Mutex<(Option<std::time::Instant>, u64)>,
+}
+
+impl TaskLimiter {
+    pub fn set(&self, bytes_per_sec: u64) {
+        self.limit.store(bytes_per_sec, Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> u64 {
+        self.limit.load(Ordering::Relaxed)
+    }
+
+    pub async fn take(&self, n: usize) {
+        let limit = self.get();
+        if limit == 0 {
+            return;
+        }
+        let wait = {
+            let mut w = self.window.lock();
+            let now = std::time::Instant::now();
+            let start = *w.0.get_or_insert(now);
+            if now.duration_since(start).as_secs_f64() > 1.0 {
+                *w = (Some(now), 0);
+            }
+            w.1 += n as u64;
+            let due = w.1 as f64 / limit as f64;
+            let spent = now.duration_since(w.0.unwrap_or(now)).as_secs_f64();
+            due - spent
+        };
+        if wait > 0.0 {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(wait.min(5.0))).await;
+        }
+    }
 }
 
 impl DownloadServiceImpl {
@@ -78,6 +119,7 @@ impl DownloadServiceImpl {
             snapshot_tx,
             mirrors: RwLock::new(Vec::new()),
             active_url: RwLock::new(String::new()),
+            task_limit: Arc::new(TaskLimiter::default()),
         })
     }
 
@@ -430,6 +472,7 @@ impl DownloadServiceImpl {
             }
             let bytes = seg?;
             RateLimiterServiceImpl::global().acquire(bytes.len()).await;
+            self.task_limit.take(bytes.len()).await;
             file.write_all(&bytes)
                 .await
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
@@ -542,6 +585,19 @@ impl DownloadServiceImpl {
         let mut cmd = tokio::process::Command::new(&exe);
         cmd.args(["--newline", "--no-playlist", "--no-warnings", "--no-colors"])
             .args(yt_dlp_format_args(self.settings.video_format, self.settings.video_max_height))
+            .args({
+                // Options › Advanced › Video sites: subtitles in these languages, embedded.
+                let langs = self.settings.video_subtitles.trim().replace(' ', "");
+                let audio = matches!(
+                    self.settings.video_format,
+                    crate::constants::VideoFormat::AudioM4a | crate::constants::VideoFormat::AudioMp3 | crate::constants::VideoFormat::AudioOpus
+                );
+                if langs.is_empty() || audio {
+                    vec![]
+                } else {
+                    vec!["--write-subs".to_string(), "--write-auto-subs".into(), "--sub-langs".into(), langs, "--embed-subs".into()]
+                }
+            })
             .arg("--progress-template")
             .arg(format!(
                 "download:{} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s",
@@ -718,6 +774,7 @@ impl DownloadServiceImpl {
             let file_clone = Arc::clone(&file_shared);
             let stop_flag = Arc::clone(&self.stop_requested);
             let downloaded_clone = Arc::clone(&self.downloaded_bytes);
+            let task_limit = Arc::clone(&self.task_limit);
 
             worker_handles.push(crate::services::spawn(async move {
                 let mut failures = 0usize;
@@ -749,11 +806,14 @@ impl DownloadServiceImpl {
                                 url_clone = main_url.clone();
                             }
                             failures += 1;
-                            if failures >= max_failures {
+                            // A busy server (429 / 503) gets longer and longer pauses (up to 5 min).
+                            let busy = matches!(&e, IdmException::Network(crate::exception::NetworkException::HttpStatus { code: 429 | 503, .. }));
+                            if failures >= max_failures + if busy { 4 } else { 0 } {
                                 fatal_clone.lock().get_or_insert(e);
                                 break;
                             }
-                            tokio::time::sleep(WORKER_RETRY_DELAY).await;
+                            let pause = if busy { std::time::Duration::from_secs((30 * failures as u64).min(300)) } else { WORKER_RETRY_DELAY };
+                            tokio::time::sleep(pause).await;
                             continue;
                         }
                     };
@@ -778,6 +838,7 @@ impl DownloadServiceImpl {
                                 let data = &chunk[..allowed];
                                 let chunk_len = data.len() as u64;
                                 RateLimiterServiceImpl::global().acquire(data.len()).await;
+                                task_limit.take(data.len()).await;
 
                                 {
                                     let mut f = file_clone.lock().await;
@@ -903,6 +964,7 @@ impl DownloadServiceImpl {
 
             let chunk = chunk_res?;
             RateLimiterServiceImpl::global().acquire(chunk.len()).await;
+            self.task_limit.take(chunk.len()).await;
             file.write_all(&chunk)
                 .await
                 .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
@@ -1133,4 +1195,25 @@ pub fn ffmpeg_program(setting: &str) -> String {
         }
     }
     "ffmpeg".to_string()
+}
+
+#[cfg(test)]
+mod task_limit_tests {
+    use super::TaskLimiter;
+
+    #[tokio::test]
+    async fn limits_one_download() {
+        let l = TaskLimiter::default();
+        l.set(100 * 1024); // 100 KB/s
+        let start = std::time::Instant::now();
+        for _ in 0..6 {
+            l.take(25 * 1024).await; // 150 KB in total
+        }
+        let secs = start.elapsed().as_secs_f64();
+        assert!(secs >= 1.2, "150 KB at 100 KB/s took only {secs:.2}s");
+        let free = TaskLimiter::default();
+        let t = std::time::Instant::now();
+        free.take(10_000_000).await;
+        assert!(t.elapsed().as_millis() < 50, "no limit means no waiting");
+    }
 }

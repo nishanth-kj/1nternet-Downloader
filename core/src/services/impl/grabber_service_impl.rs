@@ -104,9 +104,22 @@ impl GrabberServiceImpl {
             return Err("Enter a web address starting with http:// or https://".into());
         }
         let host = start_url.host_str().unwrap_or("").to_ascii_lowercase();
+        // Sites that need a sign-in: cookies from Options › Advanced › Site rules.
+        let mut headers = reqwest::header::HeaderMap::new();
+        let cookie = crate::config::Config::load()
+            .get()
+            .site_rules
+            .iter()
+            .find(|r| r.matches(&host))
+            .map(|r| r.cookies.trim().to_string())
+            .filter(|c| !c.is_empty());
+        if let Some(v) = cookie.and_then(|c| reqwest::header::HeaderValue::from_str(&c).ok()) {
+            headers.insert(reqwest::header::COOKIE, v);
+        }
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .user_agent("Mozilla/5.0 (compatible; 1nternet Downloader site grabber)")
+            .default_headers(headers)
             .build()
             .map_err(|e| e.to_string())?;
         let mut queue: VecDeque<(String, u32)> = VecDeque::from([(start_url.to_string(), 0)]);
@@ -141,6 +154,15 @@ impl GrabberServiceImpl {
             pages += 1;
             on_page(pages);
             let html = String::from_utf8_lossy(&body[..body.len().min(MAX_PAGE_BYTES)]).into_owned();
+            // Files named in scripts (absolute addresses anywhere in the page).
+            let script_links: Vec<String> = regex::Regex::new(r#"https?://[^\s"'<>()\\]+"#)
+                .map(|re| re.find_iter(&html).map(|m| m.as_str().trim_end_matches([',', ';', '.']).to_string()).collect())
+                .unwrap_or_default();
+            for link in script_links.into_iter().filter(|l| self.is_wanted(l, extensions)) {
+                if file_set.insert(link.clone()) {
+                    files.push(link);
+                }
+            }
             for link in self.links(&html, &final_url) {
                 if self.is_wanted(&link, extensions) {
                     // Files may live on other hosts (e.g. a download server).

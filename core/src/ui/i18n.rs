@@ -3,9 +3,11 @@
 //! template writes every text the app has shown so far, ready to translate.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
+static RTL: AtomicBool = AtomicBool::new(false);
 
 /// Languages that ship with the app (a file in lang\ with the same code wins).
 const BUILTIN: [(&str, &str); 7] = [
@@ -78,7 +80,80 @@ pub fn init(code: &str) {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     };
+    RTL.store(!map.is_empty() && is_rtl_code(code), Ordering::Relaxed);
     let _ = TABLE.set(map);
+}
+
+/// True for languages written right-to-left (Arabic, Urdu, etc.).
+pub fn is_rtl_code(code: &str) -> bool {
+    matches!(code, "ar" | "ur" | "fa" | "he" | "ps" | "sd")
+}
+
+/// True when the active UI language runs right-to-left.
+pub fn is_rtl() -> bool {
+    RTL.load(Ordering::Relaxed)
+}
+
+/// Horizontal text/container alignment matching the active reading direction.
+pub fn align_x() -> iced::alignment::Horizontal {
+    if is_rtl() {
+        iced::alignment::Horizontal::Right
+    } else {
+        iced::alignment::Horizontal::Left
+    }
+}
+
+/// Horizontal row that mirrors child order when an RTL language is active.
+pub fn row<'a, M: 'a>(mut items: Vec<iced::Element<'a, M>>) -> iced::widget::Row<'a, M> {
+    if is_rtl() {
+        items.reverse();
+    }
+    iced::widget::Row::with_children(items)
+}
+
+/// Logical padding `(top, start, bottom, end)` mapped to left/right for the active direction.
+pub fn pad(top: f32, start: f32, bottom: f32, end: f32) -> iced::Padding {
+    if is_rtl() {
+        iced::Padding { top, right: start, bottom, left: end }
+    } else {
+        iced::Padding { top, left: start, bottom, right: end }
+    }
+}
+
+/// Checkbox with its box on the leading side (left in LTR, right in RTL).
+pub fn check<'a, M: 'a + Clone>(
+    label: impl Into<String>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M + 'a,
+    size: f32,
+    text_size: f32,
+) -> iced::Element<'a, M> {
+    let label = label.into();
+    if is_rtl() {
+        let next = !checked;
+        let lbl = iced::widget::mouse_area(
+            iced::widget::text(label)
+                .size(text_size)
+                .shaping(shaping())
+                .align_x(iced::alignment::Horizontal::Right),
+        )
+        .on_press(on_toggle(next));
+        let box_el = iced::widget::checkbox("", checked)
+            .spacing(0)
+            .size(size)
+            .on_toggle(on_toggle);
+        iced::widget::row![lbl, box_el]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into()
+    } else {
+        iced::widget::checkbox(label, checked)
+            .text_shaping(shaping())
+            .on_toggle(on_toggle)
+            .size(size)
+            .text_size(text_size)
+            .into()
+    }
 }
 
 /// The text in the chosen language (English when there is no translation).
@@ -151,7 +226,7 @@ pub fn active() -> bool {
     TABLE.get().is_some_and(|t| !t.is_empty())
 }
 
-/// The Indian script a language is written in (they need a font with it); None for the rest.
+/// The script a non-Latin language is written in (they need a font with it); None for Latin/Cyrillic.
 pub fn script_of(code: &str) -> Option<&'static str> {
     Some(match code {
         "hi" | "mr" | "ne" | "sa" | "mai" | "kok" | "doi" => "Devanagari",
@@ -163,6 +238,10 @@ pub fn script_of(code: &str) -> Option<&'static str> {
         "gu" => "Gujarati",
         "pa" => "Gurmukhi",
         "or" => "Oriya",
+        "ar" | "ur" | "fa" => "Arabic",
+        "zh" => "Chinese",
+        "ja" => "Japanese",
+        "ko" => "Korean",
         _ => return None,
     })
 }
@@ -178,6 +257,10 @@ pub fn noto_family(script: &str) -> &'static str {
         "Gujarati" => "Noto Sans Gujarati",
         "Gurmukhi" => "Noto Sans Gurmukhi",
         "Oriya" => "Noto Sans Oriya",
+        "Arabic" => "Noto Sans Arabic",
+        "Chinese" => "Noto Sans CJK SC",
+        "Japanese" => "Noto Sans CJK JP",
+        "Korean" => "Noto Sans CJK KR",
         _ => "Noto Sans Devanagari",
     }
 }

@@ -23,6 +23,11 @@ pub(crate) fn priorities_path() -> PathBuf {
     crate::config::Config::app_data_dir().join("priorities.json")
 }
 
+/// Per-download speed limits (KB/s).
+pub(crate) fn limits_path() -> PathBuf {
+    crate::config::Config::app_data_dir().join("limits.json")
+}
+
 /// Queue order changed with Move up / down / top / bottom.
 pub(crate) fn order_path() -> PathBuf {
     crate::config::Config::app_data_dir().join("order.json")
@@ -332,6 +337,7 @@ impl QueueServiceImpl {
             .ok()
             .and_then(|mut c| crate::model::MirrorItem::all_by_download(&mut c).ok())
             .unwrap_or_default();
+        let limit_map: HashMap<DownloadId, u64> = std::fs::read_to_string(limits_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let request_map = self
             .conn
             .lock()
@@ -359,6 +365,9 @@ impl QueueServiceImpl {
                     }
                     if let Some(r) = request_map.get(&item.download_id) {
                         task.set_request_details(r.clone());
+                    }
+                    if let Some(kbps) = limit_map.get(&item.download_id) {
+                        task.task_limit.set(kbps * 1024);
                     }
                     let task = Arc::new(task);
                     // Same listener as new downloads, so progress after a restart is saved.
@@ -1044,6 +1053,26 @@ impl QueueServiceImpl {
             m.remove(&id);
         } else {
             m.insert(id, text.trim().to_string());
+        }
+    }
+
+    /// This download's own speed limit in KB/s (0 = only the global limit).
+    pub fn speed_limit(&self, id: DownloadId) -> u64 {
+        self.tasks.read().get(&id).map(|m| m.task.task_limit.get() / 1024).unwrap_or(0)
+    }
+
+    pub fn set_speed_limit(&self, id: DownloadId, kbps: u64) {
+        if let Some(m) = self.tasks.read().get(&id) {
+            m.task.task_limit.set(kbps * 1024);
+        }
+        let mut map: HashMap<DownloadId, u64> = std::fs::read_to_string(limits_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if kbps == 0 {
+            map.remove(&id);
+        } else {
+            map.insert(id, kbps);
+        }
+        if let Ok(json) = serde_json::to_string(&map) {
+            let _ = std::fs::write(limits_path(), json);
         }
     }
 
