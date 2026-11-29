@@ -508,7 +508,7 @@ impl IcedApp {
         .into()
     }
 
-    fn torrent_general<'a>(&'a self, id: i64, d: &'a TorrentDetails) -> Element<'a, Message> {
+    pub(super) fn torrent_general<'a>(&'a self, id: i64, d: &'a TorrentDetails) -> Element<'a, Message> {
         let snap = self.find(id);
         let total = snap.map(|s| s.total_bytes).unwrap_or(0);
         let done = snap.map(|s| s.downloaded_bytes).unwrap_or(0);
@@ -588,7 +588,7 @@ impl IcedApp {
         .into()
     }
 
-    fn torrent_files<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
+    pub(super) fn torrent_files<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         if d.files.is_empty() {
             return text("No file list yet.").size(12).color(p.muted).into();
@@ -632,7 +632,7 @@ impl IcedApp {
         col.into()
     }
 
-    fn torrent_trackers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
+    pub(super) fn torrent_trackers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         let mut col = column![row![
             text_input("Add a tracker URL (udp:// or http(s)://)", &self.tracker_input)
@@ -683,7 +683,7 @@ impl IcedApp {
         col.into()
     }
 
-    fn torrent_peers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
+    pub(super) fn torrent_peers<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         let add = row![
             text_input("Add a peer: 203.0.113.5:6881 or [2001:db8::1]:6881", &self.torrent_peer)
@@ -746,7 +746,7 @@ impl IcedApp {
         col.into()
     }
 
-    fn torrent_pieces<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
+    pub(super) fn torrent_pieces<'a>(&'a self, d: &'a TorrentDetails) -> Element<'a, Message> {
         let p = self.palette;
         column![
             text(format!(

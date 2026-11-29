@@ -18,4 +18,8 @@ pub trait HlsServiceTrait: Send + Sync {
     fn best_variant(&self, playlist_url: &str, text: &str) -> Option<String>;
     /// Parses a media playlist. Fails for encrypted streams (#EXT-X-KEY other than NONE).
     fn media_playlist(&self, playlist_url: &str, text: &str) -> Result<HlsMediaPlaylist>;
+    /// Subtitle tracks of a master playlist: (language or name, absolute playlist URL).
+    fn subtitles(&self, playlist_url: &str, text: &str) -> Vec<(String, String)>;
+    /// Joins WebVTT segments into one file (one header, every cue).
+    fn merge_webvtt(&self, parts: &[String]) -> String;
 }

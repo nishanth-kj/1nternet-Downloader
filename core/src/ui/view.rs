@@ -541,16 +541,42 @@ impl IcedApp {
                 .on_press(Message::SetDetailsTab(t))
                 .style(flat_button(p, self.details_tab == t))
         };
-        let tabs = row![tab("General", DetailsTab::General), tab("Connections", DetailsTab::Connections)].spacing(2);
+        let selected = self.selected_snaps();
+        let torrent = matches!(selected.as_slice(), [d] if d.is_torrent);
+        let tabs = if torrent {
+            row![
+                tab("General", DetailsTab::General),
+                tab("Trackers", DetailsTab::Trackers),
+                tab("Peers", DetailsTab::Peers),
+                tab("Files", DetailsTab::Files),
+                tab("Pieces", DetailsTab::Pieces),
+            ]
+            .spacing(2)
+        } else {
+            row![tab("General", DetailsTab::General), tab("Connections", DetailsTab::Connections)].spacing(2)
+        };
 
-        let content: Element<'_, Message> = match self.selected_snaps().as_slice() {
+        let content: Element<'_, Message> = match selected.as_slice() {
             [] => text("Select a download to see its details. Double-click a row for all properties.")
                 .size(11.5)
                 .color(p.muted)
                 .into(),
+            [d] if d.is_torrent => {
+                let id = d.id;
+                match self.torrent_view.as_ref().filter(|(v, _)| *v == id).map(|(_, t)| t) {
+                    None => text("Loading torrent details… (a magnet link shows them once its metadata arrives)").size(11.5).color(p.muted).into(),
+                    Some(t) => match self.details_tab {
+                        DetailsTab::Trackers => self.torrent_trackers(t),
+                        DetailsTab::Peers => self.torrent_peers(t),
+                        DetailsTab::Files => self.torrent_files(t),
+                        DetailsTab::Pieces => self.torrent_pieces(t),
+                        _ => self.torrent_general(id, t),
+                    },
+                }
+            }
             [d] => match self.details_tab {
-                DetailsTab::General => self.view_general(d),
                 DetailsTab::Connections => self.view_connections(d),
+                _ => self.view_general(d),
             },
             many => {
                 let total: u64 = many.iter().map(|d| d.total_bytes).sum();
@@ -575,7 +601,7 @@ impl IcedApp {
         container(column![tabs, horizontal_rule(1), scrollable(container(content).padding([6, 2])).height(Length::Fill)].spacing(4))
             .padding([6, 10])
             .width(Length::Fill)
-            .height(Length::Fixed(180.0))
+            .height(Length::Fixed(if torrent { 240.0 } else { 180.0 }))
             .style(panel(p, p.panel))
             .into()
     }
@@ -760,12 +786,14 @@ impl IcedApp {
                 item("Add new download…", "Ctrl+N", Some(Message::OpenAddDialog)),
                 item("Add batch download…", "Ctrl+B", Some(Message::OpenBatchDialog)),
                 item("Add links from clipboard", "", Some(Message::BatchFromClipboard)),
+                item("Site grabber…", "", Some(Message::OpenGrabber)),
                 Separator,
                 item("Exit", "", Some(Message::Exit)),
             ],
             MenuKind::File => vec![
                 item("Open", "", (one && first_done).then_some(Message::OpenFile)),
                 item("Open folder", "", one.then_some(Message::OpenFolder)),
+                item("Preview (play while downloading)", "", one.then_some(Message::Preview)),
                 item("Copy address", "", any.then_some(Message::CopyUrls)),
                 Separator,
                 item("Resume", "Ctrl+R", can_resume.then_some(Message::ResumeSelected)),
