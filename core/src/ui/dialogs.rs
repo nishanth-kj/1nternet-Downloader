@@ -8,6 +8,7 @@ use crate::model::DownloadStatus;
 use crate::ui::app::{add_url_input_id, Dialog, IcedApp, Message, OptionsTab};
 use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::theme::{Accent, ThemeMode};
+use crate::services::{WebUiServiceImpl, WebUiServiceTrait};
 use crate::ui::view::{flat_button, icon, input_style, primary_button, secondary_button, status_label};
 use iced::widget::text::Wrapping;
 use iced::widget::{
@@ -450,6 +451,7 @@ impl IcedApp {
             OptionsTab::Logins => self.options_logins_page(),
             OptionsTab::Scheduler => self.options_scheduler_page(),
             OptionsTab::Rss => self.options_rss_page(),
+            OptionsTab::WebUi => self.options_web_page(),
             OptionsTab::Files => self.options_files_page(),
             OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
@@ -481,6 +483,7 @@ impl IcedApp {
                 tab("Site logins", OptionsTab::Logins),
                 tab("Scheduler", OptionsTab::Scheduler),
                 tab("RSS", OptionsTab::Rss),
+                tab("Web interface", OptionsTab::WebUi),
                 tab("Files", OptionsTab::Files),
                 tab("Notifications", OptionsTab::Notifications),
                 tab("Torrent", OptionsTab::Torrent),
@@ -723,6 +726,62 @@ impl IcedApp {
             text("Outside these hours the normal speed mode applies. A window like 22:00–06:00 runs overnight.").size(10.5).color(p.muted),
         ]
         .spacing(8)
+        .into()
+    }
+
+    fn options_web_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let lbl = |t: &'static str| text(t).size(12).width(Length::Fixed(130.0));
+        let running = WebUiServiceImpl::global().address();
+        column![
+            checkbox("Control downloads from a web browser", o.web_ui.enabled).on_toggle(Message::WebEnabled).size(14).text_size(12),
+            row![
+                lbl("Port"),
+                text_input("8780", &o.web_port).on_input(Message::WebPort).padding([4, 8]).size(12).width(Length::Fixed(90.0)).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                lbl("User name"),
+                text_input("admin", &o.web_ui.username).on_input(Message::WebUser).padding([4, 8]).size(12).width(Length::Fixed(200.0)).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                lbl("Password"),
+                text_input("leave empty to keep the saved one", &o.web_password)
+                    .on_input(Message::WebPassword)
+                    .secure(true)
+                    .padding([4, 8])
+                    .size(12)
+                    .width(Length::Fixed(260.0))
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            checkbox("Allow other devices on my network (phone, other computers)", o.web_ui.allow_lan)
+                .on_toggle(Message::WebAllowLan)
+                .size(14)
+                .text_size(12),
+            text("Off: only this computer can open it. On: anyone on your network who has the password can. Open it by IP address (for example http://192.168.1.20:8780). There is no HTTPS, so use it only on networks you trust.")
+                .size(10.5)
+                .color(p.muted),
+            row![
+                text(match &running {
+                    Some(a) => format!("Running at {}", a),
+                    None => "Not running".to_string(),
+                })
+                .size(12),
+                horizontal_space(),
+                button(text("Open in browser").size(11))
+                    .padding([3, 10])
+                    .on_press_maybe(running.is_some().then_some(Message::OpenWebUi))
+                    .style(secondary_button(p)),
+            ]
+            .align_y(Alignment::Center),
+        ]
+        .spacing(10)
         .into()
     }
 
