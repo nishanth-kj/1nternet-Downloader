@@ -89,3 +89,10 @@ value under `HKCU\…\Run`, not in `ui.json`.
   (`stats.json`), torrent totals, and the list's state.
 - **Export / import** (File menu): the download list (imported ones wait, already-listed
   addresses are skipped) and all settings in one JSON file (passwords stay in the keychain).
+
+## RSS feeds
+
+Options › RSS: feeds checked every N minutes (minimum 5). Each feed has a rule: title
+must contain all of these words / none of those. A matching item's magnet link,
+enclosure or link is added like any download. A feed without words only downloads
+items that appear after it was added. Handled item ids are kept in `rss_seen.json`.

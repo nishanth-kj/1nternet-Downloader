@@ -39,7 +39,7 @@ A custom protocol can't confirm that the app accepted the link, so:
   "Hide on this site" stores the host in `videoButtonOff`.
 - For players that use `blob:` sources, the video context menu sends the largest
   detected file instead.
-- HLS/DASH entries are listed but disabled: the desktop app can't download streams yet.
+- HLS/DASH entries can be sent like files; the desktop app saves each as one video.
   DRM-protected media isn't supported and won't be.
 
 ## Settings (`chrome.storage.local`)

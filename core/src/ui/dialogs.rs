@@ -208,6 +208,16 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
+                self.label("Checksum"),
+                text_input("optional: MD5, SHA-1 or SHA-256 to verify the file", &a.checksum)
+                    .on_input(Message::AddChecksum)
+                    .padding([6, 8])
+                    .size(12)
+                    .style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
                 self.label(""),
                 column![
                     checkbox("Put it in a category subfolder (e.g. …\\Video)", a.category_subfolder)
@@ -424,6 +434,7 @@ impl IcedApp {
             OptionsTab::Proxy => self.options_proxy_page(),
             OptionsTab::Logins => self.options_logins_page(),
             OptionsTab::Scheduler => self.options_scheduler_page(),
+            OptionsTab::Rss => self.options_rss_page(),
             OptionsTab::Files => self.options_files_page(),
             OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
@@ -454,6 +465,7 @@ impl IcedApp {
                 tab("Proxy", OptionsTab::Proxy),
                 tab("Site logins", OptionsTab::Logins),
                 tab("Scheduler", OptionsTab::Scheduler),
+                tab("RSS", OptionsTab::Rss),
                 tab("Files", OptionsTab::Files),
                 tab("Notifications", OptionsTab::Notifications),
                 tab("Torrent", OptionsTab::Torrent),
@@ -694,6 +706,62 @@ impl IcedApp {
             .align_y(Alignment::Center),
             days,
             text("Outside these hours the normal speed mode applies. A window like 22:00–06:00 runs overnight.").size(10.5).color(p.muted),
+        ]
+        .spacing(8)
+        .into()
+    }
+
+    fn options_rss_page(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let o = &self.options;
+        let mut feeds = column![].spacing(4);
+        if o.rss.feeds.is_empty() {
+            feeds = feeds.push(text("No feeds yet.").size(11.5).color(p.muted));
+        }
+        for (i, f) in o.rss.feeds.iter().enumerate() {
+            let rule = match (f.must_contain.is_empty(), f.must_not_contain.is_empty()) {
+                (true, true) => "every new item".to_string(),
+                (false, true) => format!("titles with: {}", f.must_contain),
+                (true, false) => format!("titles without: {}", f.must_not_contain),
+                (false, false) => format!("with: {} · without: {}", f.must_contain, f.must_not_contain),
+            };
+            feeds = feeds.push(
+                row![
+                    column![text(f.url.clone()).size(12).wrapping(Wrapping::Glyph), text(rule).size(10.5).color(p.muted)].width(Length::Fill),
+                    button(text("Remove").size(11)).padding([2, 8]).on_press(Message::RssRemove(i)).style(secondary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        let inp = |ph: &'static str, v: &str, f: fn(String) -> Message| {
+            text_input(ph, v).on_input(f).padding([4, 8]).size(12).style(input_style(p))
+        };
+        column![
+            row![
+                checkbox("Check feeds every", o.rss.enabled).on_toggle(Message::RssEnabled).size(14).text_size(12),
+                text_input("30", &o.rss_refresh).on_input(Message::RssRefresh).padding([3, 6]).size(12).width(Length::Fixed(60.0)).style(input_style(p)),
+                text("minutes").size(12),
+                horizontal_space(),
+                button(text("Check now").size(11)).padding([3, 10]).on_press(Message::RssCheckNow).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
+            feeds,
+            horizontal_rule(1),
+            text("Add a feed").size(11.5).color(p.muted),
+            inp("https://example.com/feed.xml", &o.rss_new_url, Message::RssNewUrl),
+            row![
+                inp("title must contain (words)", &o.rss_new_contains, Message::RssNewContains),
+                inp("…and not contain", &o.rss_new_not, Message::RssNewNot),
+                button(text("Add").size(12)).padding([4, 12]).on_press(Message::RssAdd).style(secondary_button(p)),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            text("Matching items (magnet, .torrent or file links) are added automatically. A feed without words only downloads items that appear after it was added. \"Check now\" uses the saved settings.")
+                .size(10.5)
+                .color(p.muted),
         ]
         .spacing(8)
         .into()
@@ -984,6 +1052,7 @@ impl IcedApp {
             button(text("Open").size(12)).padding([6, 12]).on_press_maybe(done.then_some(Message::OpenFile)).style(secondary_button(p)),
             button(text("Open folder").size(12)).padding([6, 12]).on_press(Message::OpenFolder).style(secondary_button(p)),
             button(text("Copy address").size(12)).padding([6, 12]).on_press(Message::CopyUrls).style(secondary_button(p)),
+            button(text("SHA-256").size(12)).padding([6, 12]).on_press_maybe(done.then_some(Message::ShowSha256(d.id))).style(secondary_button(p)),
             button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
         ]
         .spacing(8);

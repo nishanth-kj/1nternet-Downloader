@@ -52,6 +52,14 @@ The APK is written to `android/app/build/outputs/apk/`.
   Pause all / Resume all, plus a notification when a download finishes. The service
   reads the native engine through `NativeEngine` (static JNI functions).
 
+## Torrent and battery settings
+
+Settings › Torrents: DHT, local peer discovery, UPnP/NAT-PMP, random port, download /
+upload limits, maximum connections, sequential download by default, keep sharing after
+downloading (off = pause each torrent when it finishes). `TorrentEngine.configure()`
+applies them to the running session when Settings closes and at service start.
+Settings › Battery: pause all downloads on `ACTION_BATTERY_LOW` (on by default), with a
+notification to resume.
 ## Built-in browser
 
 - **Media finder:** requests for video/audio files (by extension or `Accept`) are listed
@@ -69,3 +77,12 @@ list): best variant of a master playlist, `#EXT-X-MAP` init section, segments fe
 at a time (3 tries each) and written in order to `<name>.ts`. Encrypted streams are
 refused; DASH (`.mpd`) isn't supported yet. Pause stops it; resume starts over. Streams
 appear in the list (ids above 200000) and in the notification.
+## Backup, auto-remove, Quick Settings tile
+
+- **Back up / Restore** (menu): settings and the download list as one JSON file
+  (Storage Access Framework). Restoring applies the settings and re-adds unfinished
+  downloads that aren't in the list.
+- **Remove finished downloads after N days** (Settings › Finished downloads): uses the
+  `finished_at` column (database version 2); files are kept.
+- **Quick Settings tile** "Downloads": pauses everything when something is running,
+  otherwise resumes all.

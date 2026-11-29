@@ -26,6 +26,8 @@ futures = "0.3"
 reqwest = { version = "0.12", features = ["stream", "rustls-tls", "socks"], default-features = false }
 bytes = "1.7"
 url = "2.5"
+# RSS / Atom feeds (already in the dependency tree)
+roxmltree = "0.20"
 urlencoding = "2.1"
 
 # Database
@@ -39,6 +41,9 @@ parking_lot = "0.12"
 thiserror = "2.0"
 anyhow = "1.0"
 sha2 = "0.10"
+# MD5 and SHA-1 for checking downloads against published checksums
+md-5 = "0.10"
+sha1 = "0.10"
 
 # Logging & Tracing
 tracing = "0.1"

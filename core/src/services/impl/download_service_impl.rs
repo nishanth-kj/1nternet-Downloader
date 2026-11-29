@@ -87,6 +87,13 @@ impl DownloadServiceImpl {
         self.filename.read().clone()
     }
 
+    /// Marks a finished download as failed (e.g. checksum mismatch) and tells listeners.
+    pub fn mark_error(&self, message: String) {
+        *self.error_message.write() = Some(message);
+        *self.status.write() = DownloadStatus::Error;
+        let _ = self.snapshot_tx.send(self.get_snapshot());
+    }
+
     /// Points the task at the file's new location and tells listeners.
     pub fn set_destination(&self, path: PathBuf) {
         if let Some(name) = path.file_name() {
@@ -185,6 +192,11 @@ impl DownloadServiceImpl {
             self.finish(res).await;
             return Ok(());
         }
+        if crate::services::DashServiceTrait::is_dash_url(&crate::services::DashServiceImpl, &self.url) {
+            let res = self.run_dash().await;
+            self.finish(res).await;
+            return Ok(());
+        }
 
         let caps = match self.client.probe(&self.url).await {
             Ok(c) => c,
@@ -267,13 +279,28 @@ impl DownloadServiceImpl {
         info!("Download #{}: {} stream segments", self.id, count);
 
         let temp_path = self.destination().with_extension("idm_tmp");
-        let mut file = tokio::fs::File::create(&temp_path)
+        self.downloaded_bytes.store(0, Ordering::SeqCst);
+        if !self.download_segments(urls, &temp_path, 0, count).await? {
+            return Ok(()); // paused
+        }
+        self.total_bytes.store(self.downloaded_bytes.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.atomic_finalize(&temp_path).await?;
+
+        if !self.settings.automation.keep_streams_as_ts {
+            self.convert_to_mp4().await;
+        }
+        Ok(())
+    }
+
+    /// Downloads segments in parallel (≤ 8 at once, 3 tries each) and writes them in order
+    /// to `path`. `done_before` / `total_count` let several tracks share one progress
+    /// estimate. Returns false when paused.
+    async fn download_segments(&self, urls: Vec<String>, path: &Path, done_before: u64, total_count: u64) -> Result<bool> {
+        let mut file = tokio::fs::File::create(path)
             .await
             .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
-        self.downloaded_bytes.store(0, Ordering::SeqCst);
-        let mut speed_meter = SpeedMeterServiceImpl::new(0);
+        let mut speed_meter = SpeedMeterServiceImpl::new(self.downloaded_bytes.load(Ordering::SeqCst));
         let parallel = (self.settings.max_segments as usize).clamp(1, 8);
-
         let client = self.client.clone();
         let mut segments = futures::stream::iter(urls.into_iter().map(move |u| {
             let c = client.clone();
@@ -293,10 +320,10 @@ impl DownloadServiceImpl {
         }))
         .buffered(parallel);
 
-        let mut done = 0u64;
+        let mut done = done_before;
         while let Some(seg) = segments.next().await {
             if self.stop_requested.load(Ordering::Relaxed) {
-                return Ok(());
+                return Ok(false);
             }
             let bytes = seg?;
             RateLimiterServiceImpl::global().acquire(bytes.len()).await;
@@ -306,19 +333,77 @@ impl DownloadServiceImpl {
             done += 1;
             let total = self.downloaded_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
             // Size estimate from the average segment so far.
-            self.total_bytes.store(total / done * count, Ordering::Relaxed);
+            self.total_bytes.store(total / done * total_count.max(done), Ordering::Relaxed);
             self.live_speed_bits.store(speed_meter.update(total).to_bits(), Ordering::Relaxed);
             let _ = self.snapshot_tx.send(self.get_snapshot());
         }
-        file.flush()
-            .await
-            .map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
-        drop(file);
-        self.total_bytes.store(self.downloaded_bytes.load(Ordering::SeqCst), Ordering::SeqCst);
-        self.atomic_finalize(&temp_path).await?;
+        file.flush().await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+        Ok(true)
+    }
 
-        if !self.settings.automation.keep_streams_as_ts {
-            self.convert_to_mp4().await;
+    /// Downloads a DASH stream: best video and best audio track, each joined into one
+    /// file, then muxed into one .mp4 with FFmpeg (stream copy). Without FFmpeg, a
+    /// single track is kept as .mp4 and two tracks as separate video/audio files.
+    async fn run_dash(&self) -> Result<()> {
+        use crate::services::{DashServiceImpl, DashServiceTrait};
+        let xml = self.client.fetch_text(&self.url).await?;
+        let plan = DashServiceImpl.plan(&self.url, &xml)?;
+        let tracks: Vec<(&str, crate::services::DashTrack)> = [("video", plan.video), ("audio", plan.audio)]
+            .into_iter()
+            .filter_map(|(k, t)| t.map(|t| (k, t)))
+            .collect();
+        let total: u64 = tracks.iter().map(|(_, t)| (t.segments.len() + usize::from(t.init.is_some())) as u64).sum();
+        info!("Download #{}: DASH, {} track(s), {} segments", self.id, tracks.len(), total);
+
+        self.downloaded_bytes.store(0, Ordering::SeqCst);
+        let dest = self.destination();
+        let mut parts = Vec::new();
+        let mut done = 0u64;
+        for (kind, t) in tracks {
+            let urls: Vec<String> = t.init.into_iter().chain(t.segments).collect();
+            let n = urls.len() as u64;
+            let part = dest.with_extension(format!("{}.part", kind));
+            if !self.download_segments(urls, &part, done, total).await? {
+                return Ok(()); // paused
+            }
+            done += n;
+            parts.push((kind, part));
+        }
+        self.total_bytes.store(self.downloaded_bytes.load(Ordering::SeqCst), Ordering::SeqCst);
+
+        if parts.len() == 1 {
+            let (_, part) = &parts[0];
+            tokio::fs::rename(part, &dest).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+            return Ok(());
+        }
+        // Two tracks: mux with FFmpeg, or keep them side by side.
+        let (v, a) = (parts[0].1.clone(), parts[1].1.clone());
+        let out = dest.clone();
+        let muxed = tokio::task::spawn_blocking(move || {
+            let mut cmd = std::process::Command::new("ffmpeg");
+            cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&v).arg("-i").arg(&a).args(["-c", "copy"]).arg(&out);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            cmd.status().map(|s| s.success()).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+        if muxed && dest.is_file() {
+            let _ = tokio::fs::remove_file(&parts[0].1).await;
+            let _ = tokio::fs::remove_file(&parts[1].1).await;
+            info!("Download #{}: video and audio joined", self.id);
+        } else {
+            let stem = dest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
+            let dir = dest.parent().map(Path::to_path_buf).unwrap_or_default();
+            let video = free_path(dir.join(format!("{}.video.mp4", stem)));
+            let audio = free_path(dir.join(format!("{}.audio.m4a", stem)));
+            tokio::fs::rename(&parts[0].1, &video).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+            tokio::fs::rename(&parts[1].1, &audio).await.map_err(|e| IdmException::Storage(StorageException::Io(e)))?;
+            self.set_destination(video);
+            info!("Download #{}: FFmpeg not found; kept separate video and audio files", self.id);
         }
         Ok(())
     }
@@ -327,7 +412,8 @@ impl DownloadServiceImpl {
     /// or fails.
     async fn convert_to_mp4(&self) {
         let ts = self.destination();
-        let mp4 = ts.with_extension("mp4");
+        // Never overwrite a file that is already there (e.g. another video.mp4).
+        let mp4 = free_path(ts.with_extension("mp4"));
         let (src, dst) = (ts.clone(), mp4.clone());
         let ok = tokio::task::spawn_blocking(move || {
             let mut cmd = std::process::Command::new("ffmpeg");
@@ -650,4 +736,18 @@ impl DownloadServiceTrait for DownloadServiceImpl {
     fn run(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(self.run())
     }
+}
+
+/// `path` if nothing is there yet, otherwise "name (2).ext", "name (3).ext", ….
+fn free_path(path: PathBuf) -> PathBuf {
+    if !path.exists() {
+        return path;
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    (2..)
+        .map(|n| dir.join(format!("{} ({}){}", stem, n, ext)))
+        .find(|p| !p.exists())
+        .expect("unbounded range")
 }

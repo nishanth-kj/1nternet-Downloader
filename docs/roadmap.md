@@ -52,9 +52,8 @@ qBittorrent is used as a reference, not copied.
 ## Desktop features after that
 
 Scheduler and named queues, site logins and cookies, proxy settings, user agent,
-per-download speed limit, HLS/DASH stream downloads, and an installer.
+per-download speed limit, and an installer. (HLS and DASH stream downloads are done.)
 
 ## Android and browser
 
 - Android: test range validation and pause/resume on a physical device each release.
-- Extension: stream (HLS/DASH) downloads once the desktop app supports them.

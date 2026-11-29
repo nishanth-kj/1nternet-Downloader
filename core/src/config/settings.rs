@@ -56,6 +56,34 @@ pub struct Settings {
     pub scheduler: SchedulerSettings,
     #[serde(default)]
     pub automation: AutomationSettings,
+    #[serde(default)]
+    pub rss: RssSettings,
+}
+
+/// RSS / Atom feeds checked for new downloads (Options › RSS).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RssSettings {
+    pub enabled: bool,
+    /// How often feeds are checked.
+    pub refresh_minutes: u32,
+    pub feeds: Vec<RssFeed>,
+}
+
+impl Default for RssSettings {
+    fn default() -> Self {
+        Self { enabled: true, refresh_minutes: 30, feeds: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RssFeed {
+    pub url: String,
+    /// Space-separated words that must all be in the title (empty = any title).
+    pub must_contain: String,
+    /// Space-separated words none of which may be in the title.
+    pub must_not_contain: String,
 }
 
 /// What happens to finished downloads (Options › Files).
@@ -353,6 +381,7 @@ impl Default for Settings {
             sounds: SoundSettings::default(),
             scheduler: SchedulerSettings::default(),
             automation: AutomationSettings::default(),
+            rss: RssSettings::default(),
         }
     }
 }

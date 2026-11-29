@@ -17,10 +17,12 @@ public final class DownloadStore extends SQLiteOpenHelper {
         public int threads;
         public boolean torrent;
         public int status;
+        /** When it finished (ms since epoch), or 0. */
+        public long finishedAt;
     }
 
     public DownloadStore(Context context) {
-        super(context, "downloads.db", null, 1);
+        super(context, "downloads.db", null, 2);
     }
 
     @Override
@@ -31,21 +33,35 @@ public final class DownloadStore extends SQLiteOpenHelper {
                 + "filename TEXT,"
                 + "threads INTEGER,"
                 + "is_torrent INTEGER,"
-                + "status INTEGER)");
+                + "status INTEGER,"
+                + "finished_at INTEGER)");
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE downloads ADD COLUMN finished_at INTEGER");
+        }
+    }
 
+    /** Saves a download's state; keeps (or sets, on finishing) its finish time. */
     public void upsert(String url, String destination, String filename, int threads, boolean torrent, int status) {
         ContentValues values = new ContentValues();
-        values.put("url", url);
         values.put("destination", destination);
         values.put("filename", filename);
         values.put("threads", threads);
         values.put("is_torrent", torrent ? 1 : 0);
         values.put("status", status);
-        getWritableDatabase().insertWithOnConflict("downloads", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+        SQLiteDatabase db = getWritableDatabase();
+        if (db.update("downloads", values, "url=?", new String[]{url}) == 0) {
+            values.put("url", url);
+            db.insertWithOnConflict("downloads", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        }
+        if (status == 3) {
+            ContentValues done = new ContentValues();
+            done.put("finished_at", System.currentTimeMillis());
+            db.update("downloads", done, "url=? AND finished_at IS NULL", new String[]{url});
+        }
     }
 
     public void delete(String url) {
@@ -67,6 +83,8 @@ public final class DownloadStore extends SQLiteOpenHelper {
                 record.threads = cursor.getInt(cursor.getColumnIndexOrThrow("threads"));
                 record.torrent = cursor.getInt(cursor.getColumnIndexOrThrow("is_torrent")) != 0;
                 record.status = cursor.getInt(cursor.getColumnIndexOrThrow("status"));
+                int fin = cursor.getColumnIndex("finished_at");
+                record.finishedAt = fin >= 0 && !cursor.isNull(fin) ? cursor.getLong(fin) : 0;
                 records.add(record);
             }
         }
