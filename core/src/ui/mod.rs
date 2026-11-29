@@ -1,6 +1,7 @@
 pub mod app;
 mod dialogs;
 pub mod format;
+pub mod i18n;
 pub mod prefs;
 pub mod speed_graph;
 pub mod theme;

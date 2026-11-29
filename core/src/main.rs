@@ -134,6 +134,7 @@ fn main() -> anyhow::Result<()> {
         IcedApp::view,
     )
     .theme(IcedApp::theme)
+    .scale_factor(IcedApp::scale_factor)
     .subscription(IcedApp::subscription)
     .window(iced::window::Settings {
         // A classic download-manager window size; fits 1366x768 and 1080p at 125% scaling.

@@ -169,6 +169,18 @@ impl Default for GrabberState {
     }
 }
 
+/// Actions that can have a Ctrl + letter shortcut: (id, label, default letter).
+pub const SHORTCUT_ACTIONS: [(&str, &str, &str); 8] = [
+    ("add", "Add new download", "n"),
+    ("batch", "Add batch download", "b"),
+    ("grabber", "Link grabber", "l"),
+    ("find", "Find", "f"),
+    ("options", "Options", "o"),
+    ("pause", "Pause", "p"),
+    ("resume", "Resume", "r"),
+    ("select_all", "Select all", "a"),
+];
+
 /// On/off settings edited on Options › Advanced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingToggle {
@@ -212,6 +224,7 @@ pub enum PromptKind {
     EditAddress,
     Comment,
     ArchivePassword,
+    RemoteAddress,
 }
 
 /// What the main area shows (tabs above the list).
@@ -467,6 +480,32 @@ pub enum Message {
     CheckedNewer(Result<String, String>),
     CreatePortable,
     PortableCreated(Option<Result<String, String>>),
+    Zoom(i32),
+    SetShortcut(&'static str, String),
+    SetHiddenMenu(String),
+    SetLanguage(String),
+    ExportLanguageTemplate,
+    OpenRemote,
+    SiteFrom(String),
+    SiteUa(String),
+    SiteProxy(String),
+    SiteRuleAdd,
+    SiteRuleRemove(usize),
+    CrawlFrom(String),
+    CrawlTypes(String),
+    CrawlActionPicked(crate::constants::CrawlAction),
+    CrawlRuleAdd,
+    CrawlRuleRemove(usize),
+    RuleHost(String),
+    RuleRename(String),
+    FindRouter,
+    RouterFound(Result<String, String>),
+    GrabSaveProject,
+    ProjectRemove(usize),
+    BatchPrefix(String),
+    BatchSuffix(String),
+    BatchNumbered(bool),
+    BatchKeepName(bool),
     GetYtDlp,
     GotYtDlp(Result<String, String>),
     GrabUrl(String),
@@ -770,6 +809,20 @@ pub struct IcedApp {
     pub(super) prompt_input: String,
     /// Archive waiting for a password (Prompt › ArchivePassword).
     pub(super) password_archive: Option<PathBuf>,
+    /// Options › Advanced: site / crawler rule being typed; packagizer host and rename.
+    pub(super) site_from: String,
+    pub(super) site_ua: String,
+    pub(super) site_proxy: String,
+    pub(super) crawl_from: String,
+    pub(super) crawl_types: String,
+    pub(super) crawl_action: crate::constants::CrawlAction,
+    pub(super) rule_host: String,
+    pub(super) rule_rename: String,
+    /// Batch download naming.
+    pub(super) batch_prefix: String,
+    pub(super) batch_suffix: String,
+    pub(super) batch_numbered: bool,
+    pub(super) batch_keep_name: bool,
     /// Options › Advanced: new rewrite / file-name rule and skip pattern being typed.
     pub(super) rule_from: String,
     pub(super) rule_to: String,
@@ -802,6 +855,7 @@ impl IcedApp {
     pub fn new(queue_manager: Arc<QueueServiceImpl>) -> (Self, Task<Message>) {
         let settings = Config::load().get();
         let prefs = UiPrefs::load();
+        crate::ui::i18n::init(&prefs.language);
         let mut app = Self {
             queue_manager,
             downloads: Vec::new(),
@@ -868,6 +922,18 @@ impl IcedApp {
             awake_requested: false,
             prompt_input: String::new(),
             password_archive: None,
+            site_from: String::new(),
+            site_ua: String::new(),
+            site_proxy: String::new(),
+            crawl_from: String::new(),
+            crawl_types: String::new(),
+            crawl_action: Default::default(),
+            rule_host: String::new(),
+            rule_rename: String::new(),
+            batch_prefix: String::new(),
+            batch_suffix: String::new(),
+            batch_numbered: false,
+            batch_keep_name: true,
             rule_from: String::new(),
             rule_to: String::new(),
             skip_input: String::new(),
@@ -1414,7 +1480,13 @@ impl IcedApp {
             Message::RuleFolder(v) => self.rule_folder = v,
             Message::RuleAdd => {
                 if !self.rule_pattern.trim().is_empty() {
-                    let rule = crate::config::PackagizerRule { pattern: self.rule_pattern.trim().into(), folder: self.rule_folder.trim().into(), package: String::new() };
+                    let rule = crate::config::PackagizerRule {
+                        pattern: self.rule_pattern.trim().into(),
+                        folder: self.rule_folder.trim().into(),
+                        package: String::new(),
+                        host: std::mem::take(&mut self.rule_host).trim().into(),
+                        rename: std::mem::take(&mut self.rule_rename).trim().into(),
+                    };
                     self.edit_settings(|s| s.link_grabber.packagizer.push(rule));
                     self.rule_pattern.clear();
                     self.rule_folder.clear();
@@ -1498,6 +1570,7 @@ impl IcedApp {
                         PromptKind::EditAddress => d.url.clone(),
                         PromptKind::Comment => self.queue_manager.comment(d.id).unwrap_or_default(),
                         PromptKind::ArchivePassword => String::new(),
+                        PromptKind::RemoteAddress => String::new(),
                     })
                 });
                 if let Some((id, value)) = found {
@@ -1513,6 +1586,17 @@ impl IcedApp {
                         PromptKind::EditAddress => self.queue_manager.change_url(id, &self.prompt_input),
                         PromptKind::Comment => {
                             self.queue_manager.set_comment(id, &self.prompt_input);
+                            Ok(())
+                        }
+                        PromptKind::RemoteAddress => {
+                            let mut addr = self.prompt_input.trim().to_string();
+                            if !addr.contains("://") {
+                                addr = format!("http://{}", addr);
+                            }
+                            if url::Url::parse(&addr).is_ok_and(|u| u.port().is_none() && u.scheme() == "http") {
+                                addr = format!("{}:{}", addr.trim_end_matches('/'), self.settings.web_ui.port);
+                            }
+                            PlatformServiceImpl.open_path(std::path::Path::new(&addr), false);
                             Ok(())
                         }
                         PromptKind::ArchivePassword => {
@@ -1544,6 +1628,7 @@ impl IcedApp {
                                 PromptKind::EditAddress => "Address changed; Resume continues from where it stopped",
                                 PromptKind::Comment => "Comment saved",
                                 PromptKind::ArchivePassword => "Password saved",
+                                PromptKind::RemoteAddress => "Opened the other computer's web interface",
                             });
                         }
                         Err(e) => self.set_note(format!("Not changed: {}", e)),
@@ -1768,6 +1853,113 @@ impl IcedApp {
             Message::PortableCreated(Some(Ok(p))) => self.set_note(format!("Portable copy in {}", p)),
             Message::PortableCreated(Some(Err(e))) => self.set_note(format!("Portable copy failed: {}", e)),
             Message::PortableCreated(None) => {}
+            Message::Zoom(step) => {
+                self.prefs.ui_scale = if step == 0 { 1.0 } else { (self.prefs.ui_scale + step as f32 * 0.1).clamp(0.75, 2.0) };
+                self.prefs.save();
+                self.set_note(format!("Zoom {}%", (self.prefs.ui_scale * 100.0).round()));
+            }
+            Message::SetShortcut(action, v) => {
+                let key: String = v.trim().chars().last().map(|c| c.to_ascii_lowercase().to_string()).unwrap_or_default();
+                self.prefs.shortcuts.insert(action.to_string(), key);
+                self.prefs.save();
+            }
+            Message::SetHiddenMenu(v) => {
+                self.prefs.hidden_menu_items = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+                if v.ends_with(',') || v.ends_with(", ") {
+                    self.prefs.hidden_menu_items.push(String::new()); // keep the trailing comma while typing
+                }
+                self.prefs.save();
+            }
+            Message::SetLanguage(code) => {
+                self.prefs.language = code;
+                self.prefs.save();
+                self.set_note("The language changes the next time the app starts");
+            }
+            Message::ExportLanguageTemplate => match crate::ui::i18n::export_template() {
+                Ok(p) => {
+                    self.set_note(format!("Template saved: translate the values, save as lang\\<code>.json ({})", p.display()));
+                    open_path(&p.parent().map(|d| d.display().to_string()).unwrap_or_default(), false);
+                }
+                Err(e) => self.set_note(format!("Couldn't save the template: {}", e)),
+            },
+            Message::OpenRemote => {
+                self.close_overlays();
+                self.prompt_input.clear();
+                self.dialog = Some(Dialog::Prompt(PromptKind::RemoteAddress, 0));
+            }
+            Message::SiteFrom(v) => self.site_from = v,
+            Message::SiteUa(v) => self.site_ua = v,
+            Message::SiteProxy(v) => self.site_proxy = v,
+            Message::SiteRuleAdd => {
+                let rule = crate::config::SiteRule { pattern: self.site_from.trim().into(), user_agent: self.site_ua.trim().into(), proxy: self.site_proxy.trim().into() };
+                if rule.pattern.is_empty() {
+                    return Task::none();
+                }
+                self.edit_settings(|s| s.site_rules.push(rule));
+                self.site_from.clear();
+                self.site_ua.clear();
+                self.site_proxy.clear();
+            }
+            Message::SiteRuleRemove(i) => self.edit_settings(|s| {
+                if i < s.site_rules.len() {
+                    s.site_rules.remove(i);
+                }
+            }),
+            Message::CrawlFrom(v) => self.crawl_from = v,
+            Message::CrawlTypes(v) => self.crawl_types = v,
+            Message::CrawlActionPicked(v) => self.crawl_action = v,
+            Message::CrawlRuleAdd => {
+                let rule = crate::config::CrawlerRule { pattern: self.crawl_from.trim().into(), action: self.crawl_action, file_types: self.crawl_types.trim().into() };
+                if rule.pattern.is_empty() {
+                    return Task::none();
+                }
+                self.edit_settings(|s| s.link_grabber.crawler_rules.push(rule));
+                self.crawl_from.clear();
+                self.crawl_types.clear();
+            }
+            Message::CrawlRuleRemove(i) => self.edit_settings(|s| {
+                if i < s.link_grabber.crawler_rules.len() {
+                    s.link_grabber.crawler_rules.remove(i);
+                }
+            }),
+            Message::RuleHost(v) => self.rule_host = v,
+            Message::RuleRename(v) => self.rule_rename = v,
+            Message::FindRouter => {
+                self.set_note("Looking for a UPnP router…");
+                return Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(|| crate::services::r#impl::network_service_impl::upnp_find().map(|(c, _)| c))
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    Message::RouterFound,
+                );
+            }
+            Message::RouterFound(Ok(c)) => self.set_note(format!("Router found ({}); type upnp as the reconnect command", c)),
+            Message::RouterFound(Err(e)) => self.set_note(format!("Router not found: {}", e)),
+            Message::GrabSaveProject => {
+                let p = crate::config::GrabberProject {
+                    url: self.grabber.url.trim().to_string(),
+                    depth: self.grabber.depth,
+                    extensions: self.grabber.extensions.clone(),
+                    every_hours: 24,
+                    last_run: chrono::Utc::now().timestamp(),
+                };
+                if p.url.is_empty() {
+                    return Task::none();
+                }
+                self.edit_settings(|s| s.grabber_projects.push(p));
+                self.set_note("Saved: this scan runs again every 24 hours and adds new files");
+            }
+            Message::ProjectRemove(i) => self.edit_settings(|s| {
+                if i < s.grabber_projects.len() {
+                    s.grabber_projects.remove(i);
+                }
+            }),
+            Message::BatchPrefix(v) => self.batch_prefix = v,
+            Message::BatchSuffix(v) => self.batch_suffix = v,
+            Message::BatchNumbered(v) => self.batch_numbered = v,
+            Message::BatchKeepName(v) => self.batch_keep_name = v,
             Message::BackupNow => match self.queue_manager.backup_list() {
                 Ok(p) => self.set_note(format!("List saved to {}", p.display())),
                 Err(e) => self.set_note(format!("Backup failed: {}", e)),
@@ -2464,9 +2656,12 @@ impl IcedApp {
                 let qm = Arc::clone(&self.queue_manager);
                 let start = self.batch_start_now;
                 let n = links.len();
+                let naming = (self.batch_prefix.clone(), self.batch_suffix.clone(), self.batch_numbered, self.batch_keep_name);
                 crate::services::spawn(async move {
-                    for link in links {
-                        if let Err(e) = qm.add_download(&link, None, start).await {
+                    let width = n.to_string().len().max(2);
+                    for (i, link) in links.into_iter().enumerate() {
+                        let name = format::batch_name(&link, i + 1, width, &naming.0, &naming.1, naming.2, naming.3);
+                        if let Err(e) = qm.add_download_as(&link, None, name, start).await {
                             tracing::warn!("Adding download {} failed: {}", link, e);
                         }
                     }
@@ -3410,19 +3605,38 @@ impl IcedApp {
         }
         match key.as_ref() {
             Key::Named(Named::Delete) => self.update(Message::RequestDeleteSelected),
-            Key::Character(c) if mods.command() => match c.to_ascii_lowercase().as_str() {
-                "n" => self.update(Message::OpenAddDialog),
-                "b" => self.update(Message::OpenBatchDialog),
-                "l" => self.update(Message::OpenLinkGrabber),
-                "f" => self.update(Message::FocusSearch),
-                "o" => self.update(Message::OpenOptions),
-                "p" => self.update(Message::PauseSelected),
-                "r" => self.update(Message::ResumeSelected),
-                "a" => self.update(Message::SelectAll),
-                _ => Task::none(),
-            },
+            Key::Character(c) if mods.command() => {
+                let c = c.to_ascii_lowercase();
+                match c.as_str() {
+                    "=" | "+" => return self.update(Message::Zoom(1)),
+                    "-" => return self.update(Message::Zoom(-1)),
+                    "0" => return self.update(Message::Zoom(0)),
+                    _ => {}
+                }
+                // Options › Advanced › Keyboard shortcuts (Ctrl + letter).
+                let action = SHORTCUT_ACTIONS
+                    .iter()
+                    .find(|(id, _, default)| self.prefs.shortcuts.get(*id).map(String::as_str).unwrap_or(default) == c)
+                    .map(|(id, _, _)| *id);
+                match action {
+                    Some("add") => self.update(Message::OpenAddDialog),
+                    Some("batch") => self.update(Message::OpenBatchDialog),
+                    Some("grabber") => self.update(Message::OpenLinkGrabber),
+                    Some("find") => self.update(Message::FocusSearch),
+                    Some("options") => self.update(Message::OpenOptions),
+                    Some("pause") => self.update(Message::PauseSelected),
+                    Some("resume") => self.update(Message::ResumeSelected),
+                    Some("select_all") => self.update(Message::SelectAll),
+                    _ => Task::none(),
+                }
+            }
             _ => Task::none(),
         }
+    }
+
+    /// Whole-window zoom (View › Zoom, Ctrl + = / - / 0).
+    pub fn scale_factor(&self) -> f64 {
+        self.prefs.ui_scale.clamp(0.75, 2.0) as f64
     }
 
     pub fn subscription(&self) -> Subscription<Message> {

@@ -117,6 +117,22 @@ impl LinkGrabberServiceImpl {
             .map(|u| crate::config::apply_replace_rules(&u, &settings.url_rewrite))
             .filter(|u| !self.is_filtered(u, settings))
             .collect();
+        // Crawler rules: leave links out, or open pages and take the files linked there.
+        let mut expanded: Vec<String> = Vec::new();
+        for u in urls {
+            match settings.crawler_rules.iter().find(|r| !r.pattern.trim().is_empty() && wildcard(r.pattern.trim(), &u)) {
+                Some(r) if r.action == crate::constants::CrawlAction::Skip => {}
+                Some(r) => {
+                    let exts = crate::services::GrabberServiceImpl::parse_extensions(&r.file_types);
+                    match crate::services::GrabberServiceImpl.crawl(&u, 0, 1, &exts, |_| {}).await {
+                        Ok(found) if !found.is_empty() => expanded.extend(found),
+                        _ => expanded.push(u),
+                    }
+                }
+                None => expanded.push(u),
+            }
+        }
+        let urls = expanded;
         // Video-site pages (and playlists / channels) become one row per video.
         let mut videos: Vec<GrabbedLink> = Vec::new();
         let (pages, urls): (Vec<String>, Vec<String>) =
@@ -190,10 +206,18 @@ impl LinkGrabberServiceImpl {
                 if !l.package.is_empty() {
                     return l; // video rows already know their package
                 }
-                match self.rule_for(&l.filename, settings) {
+                let rule = settings.packagizer.iter().find(|r| {
+                    !r.pattern.trim().is_empty()
+                        && wildcard(r.pattern.trim(), &l.filename)
+                        && (r.host.trim().is_empty() || wildcard(&r.host.trim().to_ascii_lowercase(), &l.host.to_ascii_lowercase()))
+                });
+                match rule {
                     Some(r) => {
                         l.package = if r.package.trim().is_empty() { self.package_name(&l.filename) } else { r.package.trim().to_string() };
                         l.folder = r.folder.trim().to_string();
+                        if !r.rename.trim().is_empty() {
+                            l.filename = packagizer_rename(r.rename.trim(), &l.filename, &l.host);
+                        }
                     }
                     None => l.package = self.package_name(&l.filename),
                 }
@@ -226,7 +250,7 @@ mod tests {
         assert!(wildcard("file?.bin", "file7.bin"));
         let s = LinkGrabberSettings {
             link_filter: vec!["*/ads/*".into()],
-            packagizer: vec![PackagizerRule { pattern: "*.iso".into(), folder: "D:\\ISOs".into(), package: String::new() }],
+            packagizer: vec![PackagizerRule { pattern: "*.iso".into(), folder: "D:\\ISOs".into(), ..Default::default() }],
             ..Default::default()
         };
         let g = LinkGrabberServiceImpl;
@@ -278,5 +302,32 @@ mod filter_exception_tests {
         assert!(g.is_filtered("https://site.example/ads/banner.gif", &s));
         assert!(!g.is_filtered("https://site.example/ads/keep.zip", &s));
         assert!(!g.is_filtered("https://site.example/files/a.zip", &s));
+    }
+}
+
+/// Packagizer rename template: {name} (without extension), {ext}, {host}, {date}.
+pub(crate) fn packagizer_rename(template: &str, filename: &str, host: &str) -> String {
+    let (stem, ext) = match filename.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, e),
+        _ => (filename, ""),
+    };
+    let out = template
+        .replace("{name}", stem)
+        .replace("{ext}", ext)
+        .replace("{host}", host)
+        .replace("{date}", &chrono::Local::now().format("%Y-%m-%d").to_string());
+    let clean: String = out.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    if clean.trim().is_empty() { filename.to_string() } else { clean.trim().to_string() }
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::packagizer_rename;
+
+    #[test]
+    fn renames_with_template() {
+        assert_eq!(packagizer_rename("{host} - {name}.{ext}", "movie.mkv", "cdn.example"), "cdn.example - movie.mkv");
+        assert_eq!(packagizer_rename("a/b.{ext}", "x.zip", "h"), "a_b.zip");
+        assert_eq!(packagizer_rename("", "x.zip", "h"), "x.zip");
     }
 }

@@ -59,7 +59,7 @@ impl DownloadServiceImpl {
             .to_string();
 
         let (snapshot_tx, _) = broadcast::channel(32);
-        let client = NetworkServiceImpl::new()?;
+        let client = NetworkServiceImpl::for_url(&url)?;
 
         Ok(Self {
             id,

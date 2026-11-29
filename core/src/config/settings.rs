@@ -148,6 +148,40 @@ pub struct Settings {
     /// Silent mode while the window is hidden in the tray.
     #[serde(default)]
     pub silent_when_hidden: bool,
+    /// Per-site user agent and proxy (first match wins).
+    #[serde(default)]
+    pub site_rules: Vec<SiteRule>,
+    /// Site grabber projects checked again on a schedule.
+    #[serde(default)]
+    pub grabber_projects: Vec<GrabberProject>,
+}
+
+/// "*.example.com" -> user agent / proxy ("direct" = no proxy).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SiteRule {
+    pub pattern: String,
+    pub user_agent: String,
+    /// "http://host:port", "socks5://host:port", "direct", or empty for the normal proxy.
+    pub proxy: String,
+}
+
+impl SiteRule {
+    pub fn matches(&self, host: &str) -> bool {
+        !self.pattern.trim().is_empty() && wildcard_match(&self.pattern.trim().to_ascii_lowercase(), &host.to_ascii_lowercase())
+    }
+}
+
+/// A site grabber scan that runs again every `every_hours` and adds files not in the list yet.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GrabberProject {
+    pub url: String,
+    pub depth: u32,
+    pub extensions: String,
+    pub every_hours: u32,
+    /// Unix seconds of the last run.
+    pub last_run: i64,
 }
 
 fn default_extra_downloads() -> u32 {
@@ -204,6 +238,18 @@ pub struct LinkGrabberSettings {
     pub split_by_host: bool,
     /// Don't look for archive passwords ("password: …") in pasted text.
     pub skip_password_search: bool,
+    /// Crawler rules: pages to look into, links to leave out.
+    pub crawler_rules: Vec<CrawlerRule>,
+}
+
+/// "https://site.example/album/*" -> take the files linked on the page (or skip the link).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CrawlerRule {
+    pub pattern: String,
+    pub action: crate::constants::CrawlAction,
+    /// File types to take from the page, e.g. "zip rar mp4" (empty = all files).
+    pub file_types: String,
 }
 
 /// "pattern" -> "replacement" (regular expression; $1 etc. refer to groups).
@@ -221,6 +267,10 @@ pub struct PackagizerRule {
     pub pattern: String,
     pub folder: String,
     pub package: String,
+    /// Only links from this site (wildcards; empty = any).
+    pub host: String,
+    /// New file name: {name} {ext} {host} {date} (empty = keep).
+    pub rename: String,
 }
 
 /// Unpacking finished archives (Options › Link grabber).
@@ -630,6 +680,8 @@ impl Default for Settings {
             ask_archive_password: true,
             mp3_bitrate_kbps: default_mp3_bitrate(),
             silent_when_hidden: false,
+            site_rules: Vec::new(),
+            grabber_projects: Vec::new(),
         }
     }
 }
