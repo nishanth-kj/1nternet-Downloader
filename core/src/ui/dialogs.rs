@@ -1392,6 +1392,20 @@ impl IcedApp {
             ]
             .spacing(6),
             horizontal_rule(1),
+            text("Video sites").size(12.5),
+            row![
+                text(match crate::services::VideoSiteServiceImpl::yt_dlp() {
+                    Some(p) => format!("yt-dlp: {}", p.display()),
+                    None => "yt-dlp isn't installed: YouTube, Vimeo, TikTok… pages and playlists need it".into(),
+                })
+                .size(11.5)
+                .color(p.muted)
+                .width(Length::Fill),
+                button(text("Get yt-dlp").size(11)).padding([3, 10]).on_press(Message::GetYtDlp).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            horizontal_rule(1),
             checkbox("Click'n'Load: accept links from websites' download buttons (127.0.0.1:9666)", s.click_n_load).on_toggle(Message::ClickNLoad).size(14).text_size(12),
             checkbox("Keep the computer awake while downloading", s.prevent_sleep).on_toggle(Message::PreventSleep).size(14).text_size(12),
             row![

@@ -367,6 +367,8 @@ pub enum Message {
     PreventSleep(bool),
     ReconnectCommand(String),
     ReconnectNow,
+    GetYtDlp,
+    GotYtDlp(Result<String, String>),
     GrabUrl(String),
     GrabDepth(u32),
     GrabExtensions(String),
@@ -1255,6 +1257,15 @@ impl IcedApp {
             }
             Message::PreventSleep(b) => self.edit_settings(|s| s.prevent_sleep = b),
             Message::ReconnectCommand(v) => self.edit_settings(|s| s.reconnect_command = v),
+            Message::GetYtDlp => {
+                self.set_note("Downloading yt-dlp from its GitHub releases…");
+                return Task::perform(
+                    async { crate::services::VideoSiteServiceImpl.fetch_yt_dlp().await.map(|p| p.display().to_string()) },
+                    Message::GotYtDlp,
+                );
+            }
+            Message::GotYtDlp(Ok(path)) => self.set_note(format!("yt-dlp saved to {}", path)),
+            Message::GotYtDlp(Err(e)) => self.set_note(format!("Couldn't get yt-dlp: {}", e)),
             Message::ReconnectNow => {
                 self.close_overlays();
                 let cmd = self.settings.reconnect_command.trim().to_string();
