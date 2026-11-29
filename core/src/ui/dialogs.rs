@@ -38,6 +38,7 @@ impl IcedApp {
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
             Dialog::Grabber => self.dialog_grabber(),
             Dialog::AddSearchPlugin => self.dialog_add_search_plugin(),
+            Dialog::SearchPlugins => self.dialog_search_plugins(),
             Dialog::Category(ids) => self.dialog_category(ids),
         }
     }
@@ -1490,62 +1491,12 @@ impl IcedApp {
             pick_list(&SearchCategory::ALL[..], Some(s.category), Message::SearchCategoryPicked).text_size(12).padding([5, 8]),
             pick_list(choices, Some(choice), Message::SearchPluginPicked).text_size(12).padding([5, 8]),
             button(text(if s.busy { "Searching…" } else { "Search" }).size(12)).padding([6, 14]).on_press_maybe((!s.busy).then_some(Message::RunSearch)).style(primary_button(p)),
-            button(text(format!("Plugins ({})", plugins.len())).size(12)).padding([6, 12]).on_press(Message::SearchTogglePlugins).style(secondary_button(p)),
+            button(text("Search plugins…").size(12)).padding([6, 12]).on_press(Message::SearchTogglePlugins).style(secondary_button(p)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         let mut body = column![bar].spacing(10);
 
-        if s.show_plugins {
-            let mut list = column![row![
-                text("Search plugins").size(12),
-                horizontal_space(),
-                button(text("Check for updates").size(11)).padding([3, 10]).on_press(Message::PluginsCheckUpdates).style(secondary_button(p)),
-                button(text("+").size(14)).padding([0, 10]).on_press(Message::OpenAddPlugin).style(primary_button(p)),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center)]
-            .spacing(4);
-            if plugins.is_empty() {
-                list = list.push(text("No plugins yet. Click + to add one (a .json plugin file or its address).").size(11.5).color(p.muted));
-            }
-            for pl in &plugins {
-                let id = pl.id.clone();
-                let id2 = pl.id.clone();
-                // Plugin settings (e.g. a server address and key) as editable boxes.
-                let mut settings = row![Space::with_width(Length::Fixed(28.0))].spacing(6).align_y(Alignment::Center);
-                for (name, value) in &pl.settings {
-                    let (pid, pname) = (pl.id.clone(), name.clone());
-                    let secret = name.contains("key") || name.contains("token") || name.contains("password");
-                    settings = settings.push(text(name.replace('_', " ")).size(11).color(p.muted)).push(
-                        text_input(name, value)
-                            .on_input(move |v| Message::PluginSetting(pid.clone(), pname.clone(), v))
-                            .secure(secret)
-                            .padding([3, 6])
-                            .size(11.5)
-                            .width(Length::Fixed(200.0))
-                            .style(input_style(p)),
-                    );
-                }
-                list = list.push(
-                    row![
-                        checkbox("", pl.enabled).on_toggle(move |b| Message::PluginEnabled(id.clone(), b)).size(14),
-                        column![
-                            text(if pl.version.is_empty() { pl.name.clone() } else { format!("{}  {}", pl.name, pl.version) }).size(12),
-                            text(pl.url.clone()).size(10.5).color(p.muted),
-                        ]
-                        .width(Length::Fill),
-                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::PluginRemove(id2)).style(secondary_button(p)),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                );
-                if !pl.settings.is_empty() {
-                    list = list.push(settings);
-                }
-            }
-            body = body.push(container(list).padding(8).style(panel(p, p.sidebar)));
-        }
         for e in &s.errors {
             body = body.push(text(e.clone()).size(11.5).color(p.danger));
         }
@@ -1619,28 +1570,106 @@ impl IcedApp {
         container(column![body.height(Length::Fill), horizontal_rule(1), footer].spacing(8)).padding([10, 14]).height(Length::Fill).into()
     }
 
-    /// "+" next to the plugin list: install a plugin from an address or a file.
+    /// Search plugins window: the installed plugins as a table (name, version, url,
+    /// enabled), settings for plugins that need them, and the actions along the bottom.
+    fn dialog_search_plugins(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let disabled = self.queue_manager.torrent_settings().disabled_search_plugins;
+        let plugins = crate::services::SearchServiceImpl.installed(&disabled);
+        let h = |t: &'static str, w: Length| text(t).size(11).color(p.muted).width(w);
+        let mut table = column![row![
+            h("Name", Length::FillPortion(3)),
+            h("Version", Length::Fixed(60.0)),
+            h("Url", Length::FillPortion(4)),
+            h("Enabled", Length::Fixed(60.0)),
+            h("", Length::Fixed(80.0)),
+        ]
+        .spacing(8)]
+        .spacing(4);
+        if plugins.is_empty() {
+            table = table.push(text("No search plugins installed. Click Install a new one.").size(12).color(p.muted));
+        }
+        for pl in &plugins {
+            let (id, id2) = (pl.id.clone(), pl.id.clone());
+            table = table.push(
+                row![
+                    text(pl.name.clone()).size(12).width(Length::FillPortion(3)),
+                    text(pl.version.clone()).size(12).width(Length::Fixed(60.0)),
+                    text(pl.url.clone()).size(11.5).color(p.muted).wrapping(Wrapping::Glyph).width(Length::FillPortion(4)),
+                    container(checkbox("", pl.enabled).on_toggle(move |b| Message::PluginEnabled(id.clone(), b)).size(14)).width(Length::Fixed(60.0)),
+                    button(text("Uninstall").size(11)).padding([2, 8]).width(Length::Fixed(80.0)).on_press(Message::PluginRemove(id2)).style(secondary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+            // Values the plugin asks for (e.g. a server address and key).
+            for (name, value) in &pl.settings {
+                let (pid, pname) = (pl.id.clone(), name.clone());
+                let secret = name.contains("key") || name.contains("token") || name.contains("password");
+                table = table.push(
+                    row![
+                        Space::with_width(Length::Fixed(24.0)),
+                        text(name.replace('_', " ")).size(11).color(p.muted).width(Length::Fixed(90.0)),
+                        text_input(name, value)
+                            .on_input(move |v| Message::PluginSetting(pid.clone(), pname.clone(), v))
+                            .secure(secret)
+                            .padding([3, 6])
+                            .size(11.5)
+                            .width(Length::Fixed(320.0))
+                            .style(input_style(p)),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+            }
+        }
+        let mut body = column![
+            text("Installed search plugins:").size(12),
+            container(scrollable(table).height(Length::Fixed(260.0))).padding(8).style(panel(p, p.sidebar)),
+            text("Search plugins are small files that tell the app how to search one site; they run inside the app. Only install plugins you trust, and only download what you have the right to.").size(10.5).color(p.muted),
+        ]
+        .spacing(8);
+        for e in &self.tsearch.errors {
+            body = body.push(text(e.clone()).size(11.5).color(p.danger));
+        }
+        let footer = row![
+            button(text("Install a new one").size(12)).padding([6, 14]).on_press(Message::OpenAddPlugin).style(primary_button(p)),
+            button(text("Check for updates").size(12)).padding([6, 14]).on_press(Message::PluginsCheckUpdates).style(secondary_button(p)),
+            horizontal_space(),
+            button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
+        ]
+        .spacing(8);
+        self.dialog_frame_icon("\u{E721}", "Search plugins".into(), 720.0, body.into(), footer.into())
+    }
+
+    /// Plugin source window: install from a file on this computer or from a web link.
     fn dialog_add_search_plugin(&self) -> Element<'_, Message> {
         let p = self.palette;
         let s = &self.tsearch;
         let mut body = column![
-            text("A search plugin is a small .json file that tells the app how to search one site; it runs inside the app. Plugin files (Internet Archive, torrents-csv, Jackett) are in the project's docs/desktop/search-plugins folder.").size(11.5).color(p.muted),
-            text("From an address").size(12),
+            text("Search plugin source:").size(12),
             row![
-                text_input("https://example.org/plugins/site.json", &s.plugin_url).on_input(Message::PluginUrl).on_submit(Message::PluginInstallUrl).padding([6, 8]).size(12).style(input_style(p)),
-                button(text("Install").size(12)).padding([6, 14]).on_press(Message::PluginInstallUrl).style(primary_button(p)),
+                button(text("Local file").size(12)).padding([8, 22]).on_press(Message::PluginInstallFile).style(secondary_button(p)),
+                button(text("Web link").size(12)).padding([8, 22]).on_press(Message::PluginShowLink).style(secondary_button(p)),
             ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            text("From a file on this computer").size(12),
-            button(text("Choose a .json file…").size(12)).padding([6, 14]).on_press(Message::PluginInstallFile).style(secondary_button(p)),
+            .spacing(10),
         ]
         .spacing(10);
+        if s.show_link_input {
+            body = body.push(text("Plugin URL:").size(12)).push(
+                row![
+                    text_input("https://example.org/plugins/site.json", &s.plugin_url).on_input(Message::PluginUrl).on_submit(Message::PluginInstallUrl).padding([6, 8]).size(12).style(input_style(p)),
+                    button(text("OK").size(12)).padding([6, 16]).on_press(Message::PluginInstallUrl).style(primary_button(p)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
         if let Some(n) = &s.plugin_note {
             body = body.push(text(n.clone()).size(11.5).color(if n.starts_with("Not added") { p.danger } else { p.muted }));
         }
-        let footer = row![horizontal_space(), button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p))];
-        self.dialog_frame_icon("\u{E710}", "Add search plugin".into(), 560.0, body.into(), footer.into())
+        let footer = row![horizontal_space(), button(text("Cancel").size(12)).padding([6, 14]).on_press(Message::SearchTogglePlugins).style(secondary_button(p))];
+        self.dialog_frame_icon("\u{E710}", "Plugin source".into(), 460.0, body.into(), footer.into())
     }
 
     fn dialog_edit_tags(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {

@@ -128,7 +128,9 @@ pub enum Dialog {
     EditTags(Vec<DownloadId>),
     /// Torrent category for the selected downloads.
     Category(Vec<DownloadId>),
-    /// Add a search plugin (from an address or a file).
+    /// Installed search plugins (table, Install a new one, Check for updates).
+    SearchPlugins,
+    /// Plugin source: local file or web link.
     AddSearchPlugin,
     Grabber,
 }
@@ -188,8 +190,8 @@ pub struct SearchState {
     pub busy: bool,
     /// A search has run (so "no results" can be shown).
     pub searched: bool,
-    /// The plugin list under the search bar.
-    pub show_plugins: bool,
+    /// Plugin source window: the web link box is showing.
+    pub show_link_input: bool,
     pub category: crate::constants::SearchCategory,
     /// "All plugins" or one plugin's name.
     pub plugin_choice: String,
@@ -380,6 +382,7 @@ pub enum Message {
     SearchDownload(usize),
     SearchAdded(Result<String, String>),
     SearchTogglePlugins,
+    PluginShowLink,
     SearchFilter(String),
     SearchMinSeeds(String),
     SearchMinMb(String),
@@ -1122,9 +1125,6 @@ impl IcedApp {
                 if t == MainTab::LinkGrabber && self.link_grabber.folder.is_empty() {
                     self.link_grabber.folder = self.settings.download_dir.clone();
                 }
-                if t == MainTab::Search && crate::services::SearchServiceImpl.installed(&[]).is_empty() {
-                    self.tsearch.show_plugins = true;
-                }
                 self.main_tab = t;
             }
             Message::LgAction(action) => self.link_grabber.input.perform(action),
@@ -1389,8 +1389,6 @@ impl IcedApp {
             }
             Message::OpenSearch => {
                 self.close_overlays();
-                let none = crate::services::SearchServiceImpl.installed(&[]).is_empty();
-                self.tsearch.show_plugins = none;
                 self.main_tab = MainTab::Search;
             }
             Message::RunSearch => {
@@ -1411,8 +1409,8 @@ impl IcedApp {
                     })
                     .collect();
                 if plugins.is_empty() {
-                    self.tsearch.errors = vec!["No search plugins yet: click + to add one.".into()];
-                    self.tsearch.show_plugins = true;
+                    self.tsearch.errors = vec!["No search plugins installed: Search plugins… › Install a new one.".into()];
+                    self.dialog = Some(Dialog::SearchPlugins);
                     return Task::none();
                 }
                 self.tsearch.busy = true;
@@ -1450,7 +1448,11 @@ impl IcedApp {
                 self.set_note("Torrent added");
             }
             Message::SearchAdded(Err(e)) => self.set_note(format!("Couldn't add it: {}", e)),
-            Message::SearchTogglePlugins => self.tsearch.show_plugins = !self.tsearch.show_plugins,
+            Message::SearchTogglePlugins => {
+                self.close_overlays();
+                self.dialog = Some(Dialog::SearchPlugins);
+            }
+            Message::PluginShowLink => self.tsearch.show_link_input = true,
             Message::SearchFilter(v) => self.tsearch.filter = v,
             Message::SearchMinSeeds(v) => self.tsearch.min_seeds = v,
             Message::SearchMinMb(v) => self.tsearch.min_mb = v,
@@ -1479,6 +1481,7 @@ impl IcedApp {
             Message::OpenAddPlugin => {
                 self.close_overlays();
                 self.tsearch.plugin_note = None;
+                self.tsearch.show_link_input = false;
                 self.dialog = Some(Dialog::AddSearchPlugin);
             }
             Message::PluginUrl(v) => self.tsearch.plugin_url = v,
@@ -1504,9 +1507,8 @@ impl IcedApp {
             }
             Message::PluginInstalled(Ok(name)) => {
                 self.tsearch.plugin_url.clear();
-                self.tsearch.show_plugins = true;
-                self.dialog = None;
-                self.set_note(format!("Search plugin added: {}", name));
+                self.dialog = Some(Dialog::SearchPlugins);
+                self.set_note(format!("Plugin '{}' installed", name));
             }
             Message::PluginInstalled(Err(e)) => {
                 // An empty error means the file picker was closed.
