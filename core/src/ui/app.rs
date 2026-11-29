@@ -37,6 +37,12 @@ pub enum Filter {
     Paused,
     Failed,
     Torrents,
+    /// Torrents: finished and sharing.
+    Seeding,
+    /// Anything moving data right now.
+    Active,
+    /// Unfinished and not moving.
+    Inactive,
 }
 
 impl Filter {
@@ -51,6 +57,9 @@ impl Filter {
             Filter::Paused => d.status == DownloadStatus::Paused,
             Filter::Failed => d.status == DownloadStatus::Error,
             Filter::Torrents => d.is_torrent,
+            Filter::Seeding => d.is_torrent && d.status == DownloadStatus::Completed,
+            Filter::Active => d.speed_bytes_per_sec > 0.0,
+            Filter::Inactive => d.speed_bytes_per_sec <= 0.0 && d.status != DownloadStatus::Completed,
         }
     }
 }
@@ -120,6 +129,8 @@ pub enum Dialog {
     Statistics,
     /// Tags for the selected downloads.
     EditTags(Vec<DownloadId>),
+    /// Torrent category for the selected downloads.
+    Category(Vec<DownloadId>),
     Search,
     Grabber,
 }
@@ -289,6 +300,14 @@ pub enum Message {
     OpenFolder,
     CopyUrls,
     OpenSearch,
+    OpenCategory,
+    SetCategory(Option<String>),
+    CatName(String),
+    CatFolder(String),
+    CatMove(bool),
+    CatAdd,
+    CatRemove(String),
+    SelectCategory(String),
     OpenGrabber,
     GrabUrl(String),
     GrabDepth(u32),
@@ -548,6 +567,12 @@ pub struct IcedApp {
     pub(super) torrent_draft: TorrentDraft,
     /// Sidebar tag filter (applies on top of `filter`).
     pub(super) tag_filter: Option<String>,
+    /// Sidebar torrent category filter.
+    pub(super) category_filter: Option<String>,
+    /// Category dialog: new category name and folder.
+    pub(super) cat_name: String,
+    pub(super) cat_folder: String,
+    pub(super) cat_move: bool,
     /// Text of the Edit tags dialog.
     pub(super) tags_input: String,
     /// A newer published version, once found.
@@ -628,6 +653,10 @@ impl IcedApp {
             torrent_dropdown: false,
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
             tag_filter: None,
+            category_filter: None,
+            cat_name: String::new(),
+            cat_folder: String::new(),
+            cat_move: true,
             tags_input: String::new(),
             update: None,
             tsearch: SearchState::default(),
@@ -758,6 +787,7 @@ impl IcedApp {
             .iter()
             .filter(|d| self.filter.matches(d))
             .filter(|d| self.tag_filter.as_deref().is_none_or(|t| self.queue_manager.has_tag(d.id, t)))
+            .filter(|d| self.category_filter.as_deref().is_none_or(|c| self.queue_manager.category_of(d.id).as_deref() == Some(c)))
             .filter(|d| q.is_empty() || d.filename.to_lowercase().contains(&q) || d.url.to_lowercase().contains(&q))
             .collect();
 
@@ -992,6 +1022,44 @@ impl IcedApp {
                     }
                 }
             }
+            Message::OpenCategory => {
+                self.close_overlays();
+                if !self.selected.is_empty() {
+                    self.dialog = Some(Dialog::Category(self.selected.clone()));
+                }
+            }
+            Message::SetCategory(name) => {
+                if let Some(Dialog::Category(ids)) = self.dialog.take() {
+                    for id in &ids {
+                        self.queue_manager.set_category(*id, name.as_deref(), self.cat_move);
+                    }
+                    self.set_note(match &name {
+                        Some(n) => format!("{} item(s) in category {}", ids.len(), n),
+                        None => format!("Category removed from {} item(s)", ids.len()),
+                    });
+                }
+            }
+            Message::CatName(v) => self.cat_name = v,
+            Message::CatFolder(v) => self.cat_folder = v,
+            Message::CatMove(b) => self.cat_move = b,
+            Message::CatAdd => {
+                let name = self.cat_name.trim().to_string();
+                if !name.is_empty() {
+                    let mut s = self.queue_manager.torrent_settings();
+                    s.categories.retain(|c| c.name != name);
+                    s.categories.push(crate::config::TorrentCategory { name, save_path: self.cat_folder.trim().to_string() });
+                    let _ = self.queue_manager.update_torrent_settings(s);
+                    self.cat_name.clear();
+                    self.cat_folder.clear();
+                }
+            }
+            Message::CatRemove(name) => self.queue_manager.remove_category(&name),
+            Message::SelectCategory(c) => {
+                self.filter = Filter::All;
+                self.tag_filter = None;
+                self.category_filter = Some(c);
+                self.close_overlays();
+            }
             Message::OpenSearch => {
                 self.close_overlays();
                 self.tsearch.show_sources = self.queue_manager.torrent_settings().search_sources.is_empty();
@@ -1126,6 +1194,7 @@ impl IcedApp {
             }
             Message::SelectFilter(f) => {
                 self.tag_filter = None;
+                self.category_filter = None;
                 self.filter = f;
                 self.close_overlays();
             }
@@ -1503,7 +1572,11 @@ impl IcedApp {
             Message::BatchAction(action) => self.batch.perform(action),
             Message::BatchStartNow(b) => self.batch_start_now = b,
             Message::SubmitBatch => {
-                let links = format::extract_links(&self.batch.text());
+                // Numbered ranges like file[1-20].zip become one link per number.
+                let links: Vec<String> = format::extract_links(&self.batch.text())
+                    .iter()
+                    .flat_map(|l| format::expand_pattern(l))
+                    .collect();
                 if links.is_empty() {
                     return Task::none();
                 }

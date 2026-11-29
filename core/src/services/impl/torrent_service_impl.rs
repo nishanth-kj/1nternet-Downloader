@@ -517,6 +517,7 @@ impl TorrentServiceImpl {
                         .unwrap_or_default(),
                 ),
                 ip_filter_file: c_buf(&s.ip_filter_file),
+                anonymous_mode: s.anonymous_mode as i32,
             };
             // SAFETY: pointer to a fully initialised struct, valid for the call.
             unsafe { ffi2::idr_torrent_apply_settings(&c) };
@@ -687,6 +688,7 @@ pub(crate) struct CTorrentSessionSettings {
     pub(crate) proxy_user: [c_char; 128],
     pub(crate) proxy_password: [c_char; 128],
     pub(crate) ip_filter_file: [c_char; 520],
+    pub(crate) anonymous_mode: i32,
 }
 
 /// Copies a string into a fixed C buffer (NUL-terminated, truncated if needed).

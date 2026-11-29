@@ -373,7 +373,34 @@ impl IcedApp {
             .push(item(0, "\u{E769}", "Paused".into(), Filter::Paused))
             .push(item(0, "\u{E783}", "Failed".into(), Filter::Failed))
             .push(heading("PROTOCOL"))
-            .push(item(0, "\u{E8AB}", "Torrents".into(), Filter::Torrents));
+            .push(item(0, "\u{E8AB}", "Torrents".into(), Filter::Torrents))
+            .push(item(16, "\u{E898}", "Seeding".into(), Filter::Seeding))
+            .push(heading("ACTIVITY"))
+            .push(item(0, "\u{E9D2}", "Active".into(), Filter::Active))
+            .push(item(0, "\u{E769}", "Inactive".into(), Filter::Inactive));
+        let cats = self.queue_manager.torrent_settings().categories;
+        if !cats.is_empty() {
+            tree = tree.push(heading("CATEGORIES"));
+            for c in cats {
+                let active = self.category_filter.as_deref() == Some(c.name.as_str());
+                let n = self.downloads.iter().filter(|d| self.queue_manager.category_of(d.id).as_deref() == Some(c.name.as_str())).count();
+                tree = tree.push(
+                    button(
+                        row![
+                            icon("\u{E8B7}", 12.0, if active { p.text } else { p.muted }).width(Length::Fixed(20.0)),
+                            text(c.name.clone()).size(12).wrapping(Wrapping::None),
+                            horizontal_space(),
+                            text(if n > 0 { n.to_string() } else { String::new() }).size(10.5).color(p.muted),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([2, 8])
+                    .on_press(Message::SelectCategory(c.name.clone()))
+                    .style(flat_button(p, active)),
+                );
+            }
+        }
         let tag_list = self.queue_manager.tag_counts();
         if !tag_list.is_empty() {
             tree = tree.push(heading("TAGS"));
@@ -802,6 +829,7 @@ impl IcedApp {
                 item("Remove…", "Del", any.then_some(Message::RequestDeleteSelected)),
                 item("Download window / properties", "Enter", any.then_some(Message::ShowProperties)),
                 item("Tags…", "", any.then_some(Message::OpenEditTags)),
+                item("Category (save folder)…", "", any.then_some(Message::OpenCategory)),
                 Separator,
                 item("Export download list…", "", Some(Message::ExportList)),
                 item("Import download list…", "", Some(Message::ImportList)),

@@ -142,3 +142,43 @@ mod tests {
         assert_eq!(eta(None), "");
     }
 }
+
+/// Expands one numbered range in a link, IDM style: "file[1-3].zip" -> file1, file2,
+/// file3; "img[08-10].jpg" keeps the zero padding; "part[a-c].rar" uses letters.
+/// Links without a range come back unchanged. At most 10 000 links.
+pub fn expand_pattern(link: &str) -> Vec<String> {
+    let (Some(open), Some(close)) = (link.find('['), link.find(']')) else { return vec![link.to_string()] };
+    if close < open {
+        return vec![link.to_string()];
+    }
+    let inner = &link[open + 1..close];
+    let Some((a, b)) = inner.split_once('-') else { return vec![link.to_string()] };
+    let (head, tail) = (&link[..open], &link[close + 1..]);
+    if let (Ok(x), Ok(y)) = (a.parse::<u64>(), b.parse::<u64>()) {
+        let width = if a.len() > 1 && a.starts_with('0') { a.len() } else { 0 };
+        let (lo, hi) = (x.min(y), x.max(y));
+        return (lo..=hi).take(10_000).map(|n| format!("{}{:0w$}{}", head, n, tail, w = width)).collect();
+    }
+    let (ca, cb) = (a.chars().next(), b.chars().next());
+    if let (Some(x), Some(y), 1, 1) = (ca, cb, a.chars().count(), b.chars().count()) {
+        if x.is_ascii_alphabetic() && y.is_ascii_alphabetic() && x.is_ascii_lowercase() == y.is_ascii_lowercase() {
+            let (lo, hi) = (x.min(y), x.max(y));
+            return (lo..=hi).map(|c| format!("{}{}{}", head, c, tail)).collect();
+        }
+    }
+    vec![link.to_string()]
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::expand_pattern;
+
+    #[test]
+    fn expands_ranges() {
+        assert_eq!(expand_pattern("https://x/f[1-3].zip"), vec!["https://x/f1.zip", "https://x/f2.zip", "https://x/f3.zip"]);
+        assert_eq!(expand_pattern("https://x/i[08-10].jpg"), vec!["https://x/i08.jpg", "https://x/i09.jpg", "https://x/i10.jpg"]);
+        assert_eq!(expand_pattern("https://x/p[a-c].rar").len(), 3);
+        assert_eq!(expand_pattern("https://x/plain.zip"), vec!["https://x/plain.zip"]);
+        assert_eq!(expand_pattern("https://x/[x-1].zip"), vec!["https://x/[x-1].zip"]);
+    }
+}
