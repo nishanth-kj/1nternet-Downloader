@@ -117,6 +117,8 @@ pub struct UiPrefs {
     pub start_minimized: bool,
     /// Look for a newer version when the app starts.
     pub check_updates: bool,
+    /// Download folders used lately (newest first).
+    pub recent_folders: Vec<String>,
 }
 
 impl Default for UiPrefs {
@@ -147,6 +149,7 @@ impl Default for UiPrefs {
             monitor_clipboard: false,
             close_to_tray: true,
             start_minimized: false,
+            recent_folders: Vec::new(),
             check_updates: true,
         }
     }

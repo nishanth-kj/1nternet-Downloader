@@ -42,6 +42,7 @@ impl IcedApp {
             Dialog::Category(ids) => self.dialog_category(ids),
             Dialog::Prompt(kind, _) => self.dialog_prompt(*kind),
             Dialog::ConfirmExit => self.dialog_confirm_exit(),
+            Dialog::TextView(title, body) => self.dialog_text_view(title, body),
         }
     }
 
@@ -212,6 +213,7 @@ impl IcedApp {
                     .padding([6, 8])
                     .size(12)
                     .style(input_style(p)),
+                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::AddFolderChanged).placeholder("Recent").text_size(11.5).padding([4, 8]),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -1326,6 +1328,7 @@ impl IcedApp {
             row![
                 text("Save to").size(12),
                 text_input("folder", &g.folder).on_input(Message::LgFolder).padding([4, 8]).size(12).style(input_style(p)),
+                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::LgFolder).placeholder("Recent").text_size(11.5).padding([3, 8]),
                 text("\\<package>").size(11).color(p.muted),
             ]
             .spacing(8)
@@ -1362,6 +1365,7 @@ impl IcedApp {
             crate::ui::app::PromptKind::Rename => ("Rename", "New file name"),
             crate::ui::app::PromptKind::EditAddress => ("Edit address", "New address (the same file from another link)"),
             crate::ui::app::PromptKind::Comment => ("Comment", "A note for this download (search finds it)"),
+            crate::ui::app::PromptKind::ArchivePassword => ("Archive password", "None of the saved passwords opened this archive. Password:"),
         };
         let body = column![
             text(label).size(12).color(p.muted),
@@ -1369,6 +1373,12 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame(title.into(), 520.0, body.into(), self.footer("OK", Some(Message::PromptOk), false))
+    }
+
+    fn dialog_text_view<'a>(&'a self, title: &'a str, body: &'a str) -> Element<'a, Message> {
+        let p = self.palette;
+        let content = scrollable(text(body).size(11.5).font(iced::Font::MONOSPACE).color(p.text)).height(Length::Fixed(380.0));
+        self.dialog_frame(title.to_string(), 720.0, column![content].into(), self.footer("Close", Some(Message::CloseDialog), false))
     }
 
     fn dialog_confirm_exit(&self) -> Element<'_, Message> {
@@ -1461,6 +1471,15 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             numb("Highest resolution", s.video_max_height, "pixels high, e.g. 1080 (0 = best)", N::VideoMaxHeight),
+            numb("Convert to MP3 at", s.mp3_bitrate_kbps, "kbit/s", N::Mp3Bitrate),
+            horizontal_rule(1),
+            text("More downloads, reconnect, silent mode").size(12.5),
+            numb("Start more downloads while the total is below", s.extra_when_below_kbps, "KB/s (0 = off)", N::ExtraBelowKbps),
+            numb("… at most this many more", s.extra_downloads, "", N::ExtraDownloads),
+            toggle("Reconnect (new IP) when a server says \"too many requests\", then retry", s.auto_reconnect, T::AutoReconnect),
+            toggle("Silent mode while the window is hidden in the tray", s.silent_when_hidden, T::SilentWhenHidden),
+            toggle("Ask for the password when no saved one opens an archive", s.ask_archive_password, T::AskArchivePassword),
+            text("Link filter: start a pattern with ! to always keep matching links (an exception).").size(10.5).color(p.muted),
             horizontal_rule(1),
             toggle("Link grabber: one package per site", s.link_grabber.split_by_host, T::SplitByHost),
             toggle("Link grabber: save archive passwords found in pasted text (\"Password: …\")", !s.link_grabber.skip_password_search, T::SearchPasswords),

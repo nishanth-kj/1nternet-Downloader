@@ -285,3 +285,19 @@ static build on Linux) and puts it next to `1idm.exe` when that folder is writab
   - folder macros: `%server%`, `%date%`, `%year%`, `%month%`, `%day%`, `%content_type%`;
   - logs older than N days are deleted at start; detailed (debug) logs on request.
 - The web interface also sends a Content-Security-Policy header.
+
+## Archive tools, MP3, newer versions, portable copy, recent folders
+
+- File menu: **Show archive contents** (7-Zip `l`, also for archives still downloading when the
+  format allows), **Convert to MP3** (FFmpeg, bitrate in Options › Advanced), **Check for a
+  newer version** (compares the server's size and date with the file).
+- Tasks › **Create portable version…** copies the program, its DLLs, FFmpeg and yt-dlp into a
+  folder with `portable.txt`; a copy with that file keeps settings and the list in `.\data`
+  (`Config::portable_dir`). The current settings are copied over.
+- Add URL and Link Grabber: **Recent** lists the last 10 folders (`ui.json`).
+- Link Grabber: links with the same name and size from different sites become one download
+  with the others as mirrors. Link filter patterns starting with `!` are exceptions.
+- Options › Advanced: start up to N more downloads while the total speed is below a limit;
+  reconnect (the reconnect command) when a server answers 429 / 503, then retry (at most every
+  5 minutes); silent mode while the window is hidden; ask for the password when no saved one
+  opens an archive (the answer is saved and extraction runs again).
