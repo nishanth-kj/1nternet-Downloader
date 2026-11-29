@@ -46,7 +46,7 @@ Torrent support needs libtorrent (vcpkg on Windows, Homebrew on macOS, apt on Li
 | `core/` | Desktop app for Windows, macOS and Linux (Rust) |
 | `android/` | Android app |
 | `browser/` | Browser extension for Chrome, Edge, Brave, Opera, Firefox, Safari |
-| `site/` | Website (Next.js) |
+| `site/` | Website (Astro) |
 | `docs/` | [Documentation](docs/README.md) |
 
 ## License
