@@ -1,5 +1,9 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -8,16 +12,21 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Downloads HLS video streams (.m3u8): best variant, segments fetched in parallel and
@@ -251,9 +260,9 @@ public final class HlsEngine {
 
     /** Copies the video track of one file and the audio track of another into one MP4. */
     static boolean mux(File video, File audio, File out) {
-        android.media.MediaExtractor v = new android.media.MediaExtractor();
-        android.media.MediaExtractor a = new android.media.MediaExtractor();
-        android.media.MediaMuxer muxer = null;
+        MediaExtractor v = new MediaExtractor();
+        MediaExtractor a = new MediaExtractor();
+        MediaMuxer muxer = null;
         boolean started = false;
         try {
             v.setDataSource(video.getAbsolutePath());
@@ -263,7 +272,7 @@ public final class HlsEngine {
             if (vt < 0 || at < 0) return false;
             v.selectTrack(vt);
             a.selectTrack(at);
-            muxer = new android.media.MediaMuxer(out.getAbsolutePath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int mv = muxer.addTrack(v.getTrackFormat(vt));
             int ma = muxer.addTrack(a.getTrackFormat(at));
             muxer.start();
@@ -288,24 +297,24 @@ public final class HlsEngine {
         }
     }
 
-    private static int track(android.media.MediaExtractor ex, String prefix) {
+    private static int track(MediaExtractor ex, String prefix) {
         for (int i = 0; i < ex.getTrackCount(); i++) {
-            String mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+            String mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
             if (mime != null && mime.startsWith(prefix)) return i;
         }
         return -1;
     }
 
-    private static void copySamples(android.media.MediaExtractor ex, android.media.MediaMuxer muxer, int track) {
-        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
-        android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+    private static void copySamples(MediaExtractor ex, MediaMuxer muxer, int track) {
+        ByteBuffer buf = ByteBuffer.allocate(4 * 1024 * 1024);
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int size;
         while ((size = ex.readSampleData(buf, 0)) >= 0) {
             info.offset = 0;
             info.size = size;
             info.presentationTimeUs = ex.getSampleTime();
-            info.flags = (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0
-                    ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            info.flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                    ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
             muxer.writeSampleData(track, buf, info);
             ex.advance();
         }
@@ -373,7 +382,7 @@ public final class HlsEngine {
         return out;
     }
 
-    private final Map<String, byte[]> keyCache = new java.util.HashMap<>();
+    private final Map<String, byte[]> keyCache = new HashMap<>();
 
     private byte[] decrypt(byte[] data, String[] key) throws Exception {
         byte[] k;
@@ -396,8 +405,8 @@ public final class HlsEngine {
                 seq >>= 8;
             }
         }
-        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
-        c.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(k, "AES"), new javax.crypto.spec.IvParameterSpec(iv));
+        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new IvParameterSpec(iv));
         return c.doFinal(data);
     }
 

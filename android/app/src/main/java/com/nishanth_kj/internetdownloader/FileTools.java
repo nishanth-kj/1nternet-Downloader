@@ -1,10 +1,12 @@
 package com.nishanth_kj.internetdownloader;
 
+import android.annotation.TargetApi;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.MediaStore;
 import java.io.File;
 import java.io.FileInputStream;
@@ -52,13 +54,13 @@ public final class FileTools {
      * Copies the file into Download/1nternet Downloader through MediaStore and deletes the
      * original. Returns the new item's content URI, or null if it couldn't be moved.
      */
-    @android.annotation.TargetApi(29)
+    @TargetApi(29)
     public static Uri moveToDownloads(Context context, File file) {
         if (!canMoveToDownloads() || file == null || !file.isFile()) return null;
         ContentResolver cr = context.getContentResolver();
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, file.getName());
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/" + PUBLIC_FOLDER);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + PUBLIC_FOLDER);
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) return null;
