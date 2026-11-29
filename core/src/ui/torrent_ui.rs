@@ -236,6 +236,7 @@ impl TorrentDraft {
 /// Changes on the Options › Torrent page.
 #[derive(Debug, Clone)]
 pub enum TorrentOpt {
+    Anonymous(bool),
     Port(String),
     RandomPort(bool),
     MaxConn(String),
@@ -295,6 +296,7 @@ impl TorrentDraft {
             TorrentOpt::Utp(b) => self.s.utp = b,
             TorrentOpt::Upnp(b) => self.s.upnp = b,
             TorrentOpt::NatPmp(b) => self.s.natpmp = b,
+            TorrentOpt::Anonymous(b) => self.s.anonymous_mode = b,
             TorrentOpt::AnnounceAll(b) => self.s.announce_to_all_trackers = b,
             TorrentOpt::ValidateHttps(b) => self.s.validate_https_trackers = b,
             TorrentOpt::Trackers(a) => self.trackers.perform(a),
@@ -381,6 +383,7 @@ impl IcedApp {
                     check("μTP", t.s.utp, TorrentOpt::Utp),
                     check("UPnP port mapping", t.s.upnp, TorrentOpt::Upnp),
                     check("NAT-PMP port mapping", t.s.natpmp, TorrentOpt::NatPmp),
+                    check("Anonymous mode (hide the client name)", t.s.anonymous_mode, TorrentOpt::Anonymous),
                 ]
                 .spacing(5)
                 .width(Length::FillPortion(1)),

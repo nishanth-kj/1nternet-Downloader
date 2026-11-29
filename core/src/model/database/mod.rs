@@ -1,3 +1,4 @@
+pub mod categories;
 pub mod downloads;
 pub mod mirrors;
 pub mod segments;
@@ -15,6 +16,7 @@ pub fn init_schema(conn: &mut SqliteConnection) -> Result<()> {
     SegmentItem::create_table(conn)?;
     TagItem::create_table(conn)?;
     MirrorItem::create_table(conn)?;
+    CategoryItem::create_table(conn)?;
     Ok(())
 }
 
@@ -24,6 +26,7 @@ pub(crate) fn db_err(context: &str, e: diesel::result::Error) -> IdmException {
 }
 
 pub use crate::constants::DownloadStatus;
+pub use categories::CategoryItem;
 pub use downloads::{DownloadId, DownloadItem};
 pub use mirrors::MirrorItem;
 pub use segments::SegmentItem;

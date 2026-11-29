@@ -57,6 +57,7 @@ lt::settings_pack BuildSettingsPack(const TorrentSessionSettings& s) {
     pack.set_bool(lt::settings_pack::enable_lsd, s.lsd);
     pack.set_bool(lt::settings_pack::enable_upnp, s.upnp);
     pack.set_bool(lt::settings_pack::enable_natpmp, s.natpmp);
+    pack.set_bool(lt::settings_pack::anonymous_mode, s.anonymousMode);
     pack.set_bool(lt::settings_pack::enable_incoming_utp, s.utp);
     pack.set_bool(lt::settings_pack::enable_outgoing_utp, s.utp);
     const int policy = s.encryption == 0 ? lt::settings_pack::pe_forced

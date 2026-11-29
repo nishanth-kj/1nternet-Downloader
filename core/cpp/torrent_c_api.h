@@ -87,6 +87,7 @@ struct CTorrentSessionSettings {
     char proxy_user[128];
     char proxy_password[128];
     char ip_filter_file[520];
+    int32_t anonymous_mode;
 };
 #pragma pack(pop)
 

@@ -39,6 +39,8 @@ pub struct QueueServiceImpl {
     event_tx: broadcast::Sender<DownloadSnapshot>,
     /// Tags per download, loaded once and written through to the database.
     tags: Arc<RwLock<HashMap<DownloadId, Vec<String>>>>,
+    /// Torrent category per download (loaded once, written through).
+    categories: Arc<RwLock<HashMap<DownloadId, String>>>,
 }
 
 impl QueueServiceImpl {
@@ -50,7 +52,13 @@ impl QueueServiceImpl {
                 tag_map.entry(t.download_id).or_default().push(t.tag);
             }
         }
+        let cat_map = conn
+            .lock()
+            .ok()
+            .and_then(|mut c| crate::model::CategoryItem::all_by_download(&mut c).ok())
+            .unwrap_or_default();
         let qm = Arc::new(Self {
+            categories: Arc::new(RwLock::new(cat_map)),
             tags: Arc::new(RwLock::new(tag_map)),
             conn,
             tasks: Arc::new(RwLock::new(HashMap::new())),
@@ -633,6 +641,48 @@ impl QueueServiceImpl {
         if let Ok(json) = serde_json::to_string(&seen) {
             let _ = std::fs::write(&path, json);
         }
+    }
+
+    pub fn category_of(&self, id: DownloadId) -> Option<String> {
+        self.categories.read().get(&id).cloned()
+    }
+
+    /// Puts a download in a torrent category; with `move_files`, a torrent's data moves to
+    /// the category's save folder (when it has one).
+    pub fn set_category(&self, id: DownloadId, name: Option<&str>, move_files: bool) {
+        if let Ok(mut c) = self.conn.lock() {
+            if let Err(e) = crate::model::CategoryItem::set(&mut c, id, name) {
+                tracing::warn!("Download #{}: {}", id, e);
+                return;
+            }
+        }
+        match name {
+            Some(n) => {
+                self.categories.write().insert(id, n.to_string());
+                let folder = self.torrent_settings().categories.into_iter().find(|c| c.name == n).map(|c| c.save_path);
+                if let Some(dir) = folder.filter(|f| !f.trim().is_empty()) {
+                    if move_files && self.torrents.read().contains_key(&id) {
+                        let dir = std::path::PathBuf::from(dir.trim());
+                        let _ = std::fs::create_dir_all(&dir);
+                        self.move_torrent(id, &dir);
+                    }
+                }
+            }
+            None => {
+                self.categories.write().remove(&id);
+            }
+        }
+    }
+
+    /// Deletes a category: removed from the settings and from every download.
+    pub fn remove_category(&self, name: &str) {
+        let mut s = self.torrent_settings();
+        s.categories.retain(|c| c.name != name);
+        let _ = self.update_torrent_settings(s);
+        if let Ok(mut c) = self.conn.lock() {
+            let _ = crate::model::CategoryItem::rename(&mut c, name, None);
+        }
+        self.categories.write().retain(|_, v| v != name);
     }
 
     /// Tags of one download (empty when it has none).

@@ -252,6 +252,7 @@ void idr_torrent_apply_settings(const struct CTorrentSessionSettings* s) {
         x.utp = s->utp != 0;
         x.upnp = s->upnp != 0;
         x.natpmp = s->natpmp != 0;
+        x.anonymousMode = s->anonymous_mode != 0;
         x.encryption = s->encryption;
         x.maxConnections = s->max_connections;
         x.maxPeersPerTorrent = s->max_peers_per_torrent;
