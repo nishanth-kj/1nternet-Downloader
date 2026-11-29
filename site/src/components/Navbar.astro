@@ -1,0 +1,109 @@
+---
+import Icon from "./Icon.astro";
+import Logo from "./Logo.astro";
+import ThemeToggle from "./ThemeToggle.astro";
+import { SITE_CONFIG, withBase } from "@/lib/site";
+
+const repositoryUrl = SITE_CONFIG.repositoryUrl;
+const navLinks = [
+  { label: "Features", href: withBase("/#features") },
+  { label: "How it works", href: withBase("/#how-it-works") },
+  { label: "Download", href: withBase("/#download") },
+];
+---
+
+<header class="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
+    <a href={withBase("/")} class="flex items-center gap-2 font-semibold tracking-tight">
+      <Logo size={32} alt="1IDM — 1nternet Downloader logo" />
+      <span>1IDM</span>
+    </a>
+
+    <nav aria-label="Primary" class="hidden items-center gap-6 text-sm md:flex">
+      {navLinks.map((link) => (
+        <a href={link.href} class="text-muted-foreground transition-colors hover:text-foreground">
+          {link.label}
+        </a>
+      ))}
+      <a
+        href={repositoryUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-muted-foreground transition-colors hover:text-foreground"
+      >
+        GitHub
+      </a>
+      <ThemeToggle />
+    </nav>
+
+    <div class="flex items-center gap-2 md:hidden">
+      <ThemeToggle />
+      <button
+        type="button"
+        id="mobile-menu-toggle"
+        class="rounded-md p-2 hover:bg-muted"
+        aria-label="Toggle menu"
+        aria-expanded="false"
+        aria-controls="mobile-nav-drawer"
+      >
+        <span data-menu-icon-open>
+          <Icon name="menu" class="h-5 w-5" />
+        </span>
+        <span data-menu-icon-close class="hidden">
+          <Icon name="x" class="h-5 w-5" />
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <nav
+    id="mobile-nav-drawer"
+    aria-label="Mobile"
+    class="hidden border-t bg-background px-5 py-3 md:hidden"
+  >
+    {navLinks.map((link) => (
+      <a
+        href={link.href}
+        data-mobile-nav-link
+        class="block rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        {link.label}
+      </a>
+    ))}
+    <a
+      href={repositoryUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="block rounded-md px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      GitHub
+    </a>
+  </nav>
+</header>
+
+<script is:inline>
+  (() => {
+    const toggleBtn = document.getElementById("mobile-menu-toggle");
+    const drawer = document.getElementById("mobile-nav-drawer");
+    if (!toggleBtn || !drawer) return;
+
+    const openIcon = toggleBtn.querySelector("[data-menu-icon-open]");
+    const closeIcon = toggleBtn.querySelector("[data-menu-icon-close]");
+
+    const setOpen = (isOpen) => {
+      drawer.classList.toggle("hidden", !isOpen);
+      toggleBtn.setAttribute("aria-expanded", String(isOpen));
+      openIcon?.classList.toggle("hidden", isOpen);
+      closeIcon?.classList.toggle("hidden", !isOpen);
+    };
+
+    toggleBtn.addEventListener("click", () => {
+      const isOpen = toggleBtn.getAttribute("aria-expanded") !== "true";
+      setOpen(isOpen);
+    });
+
+    drawer.querySelectorAll("[data-mobile-nav-link]").forEach((el) => {
+      el.addEventListener("click", () => setOpen(false));
+    });
+  })();
+</script>

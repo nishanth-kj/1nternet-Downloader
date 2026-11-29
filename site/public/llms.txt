@@ -1,0 +1,20 @@
+# 1IDM — 1nternet Downloader
+
+> A native Windows and Android download manager with segmented HTTP(S) downloads, pause/resume recovery, BitTorrent support, and browser extension handoff.
+
+## Overview
+
+1IDM (1nternet Downloader) focuses on download correctness and speed:
+- Multi-segment HTTP and HTTPS downloading with dynamic work-stealing and byte-range response validation (`206 Partial Content` and exact `Content-Range` checks).
+- Pause, resume, and queue management backed by persistent SQLite storage.
+- BitTorrent and magnet link support on desktop via `libtorrent`.
+- Browser extensions for Chrome, Edge, Brave, Opera, Firefox, and Safari that hand links off via the `idr://` protocol.
+- Companion Android app with a native C++ (`libcurl` + JNI) download engine.
+
+## Key Links
+
+- [Home](https://nishanth-kj.github.io/1nternet-Downloader/): Product overview and release links.
+- [GitHub Repository](https://github.com/nishanth-kj/1nternet-Downloader): Source code for desktop (`core/`), Android (`android/`), browser extensions (`browser/`), and website (`site/`).
+- [Releases](https://github.com/nishanth-kj/1nternet-Downloader/releases): Prebuilt installers and release notes.
+- [Documentation](https://github.com/nishanth-kj/1nternet-Downloader/tree/main/docs): Architecture, building, and contributor guides.
+- [License](https://github.com/nishanth-kj/1nternet-Downloader/blob/main/LICENSE): Non-commercial license (personal, educational, and research use).

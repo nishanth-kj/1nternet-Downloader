@@ -1,19 +1,20 @@
 # Project website
 
-This directory contains the 1nternet Downloader static website.
+This directory contains the 1nternet Downloader static website built with Astro, TypeScript, and Tailwind CSS.
 
 ## Development
 
-Requires Node.js 20 or newer.
+Requires Node.js 22 or newer.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-## Production build
+## Typecheck and build
 
 ```bash
+npm run lint
 npm run build
 ```
 
