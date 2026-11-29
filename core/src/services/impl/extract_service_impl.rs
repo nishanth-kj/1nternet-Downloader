@@ -93,7 +93,19 @@ impl ExtractServiceImpl {
             &crate::services::LinkGrabberServiceImpl,
             &archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         );
-        let target = if settings.into_subfolder { dir.join(&stem) } else { dir.clone() };
+        let folder_name = if settings.sub_path.trim().is_empty() {
+            stem.clone()
+        } else {
+            let archive_name = archive.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            settings
+                .sub_path
+                .trim()
+                .replace("{package}", &stem)
+                .replace("{archive}", &archive_name)
+                .replace("{date}", &chrono::Local::now().format("%Y-%m-%d").to_string())
+                .replace(['<', '>', ':', '"', '|', '?', '*'], "_")
+        };
+        let target = if settings.into_subfolder { dir.join(&folder_name) } else { dir.clone() };
         let _ = std::fs::create_dir_all(&target);
         let low = settings.low_priority;
         let quiet = |cmd: &mut Command| {
@@ -161,14 +173,36 @@ impl ExtractServiceImpl {
         }
         if settings.delete_after {
             for part in self.archive_parts(archive) {
+                use crate::services::PlatformServiceTrait;
+                if settings.to_recycle_bin && crate::services::PlatformServiceImpl.to_trash(&part) {
+                    continue;
+                }
                 if let Err(e) = std::fs::remove_file(&part) {
                     warn!("Couldn't delete {}: {}", part.display(), e);
                 }
             }
         }
+        // One file or folder inside: put it next to the archive instead of in an extra folder.
+        let mut target = target;
+        if settings.into_subfolder && settings.flatten_single {
+            let entries: Vec<PathBuf> = std::fs::read_dir(&target).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            if let [only] = entries.as_slice() {
+                if let Some(name) = only.file_name() {
+                    let dest = dir.join(name);
+                    if !dest.exists() && std::fs::rename(only, &dest).is_ok() {
+                        let _ = std::fs::remove_dir(&target);
+                        target = if dest.is_dir() { dest } else { dir.clone() };
+                    }
+                }
+            }
+        }
         if settings.deep {
             // Archives that were inside the archive (one level deep is enough in practice).
-            let inner: Vec<PathBuf> = walk_files(&target, 3).into_iter().filter(|p| self.is_archive_start(p)).collect();
+            let skip = |p: &Path| {
+                let n = lower_name(p);
+                settings.deep_skip_patterns.iter().any(|pat| !pat.trim().is_empty() && crate::config::wildcard_match(&pat.trim().to_lowercase(), &n))
+            };
+            let inner: Vec<PathBuf> = walk_files(&target, 3).into_iter().filter(|p| self.is_archive_start(p) && !skip(p)).collect();
             let once = ExtractionSettings { deep: false, custom_folder: String::new(), ..settings.clone() };
             for a in inner {
                 if let Err(e) = self.extract(&a, &once) {
@@ -177,6 +211,28 @@ impl ExtractServiceImpl {
             }
         }
         Ok(target)
+    }
+}
+
+impl ExtractServiceImpl {
+    /// Tests an archive with 7-Zip (all saved passwords tried). Ok(message) or Err(reason).
+    pub fn test(&self, archive: &Path, settings: &ExtractionSettings) -> Result<String, String> {
+        let seven = Self::seven_zip(settings).ok_or("7-Zip isn't installed")?;
+        let mut passwords: Vec<String> = vec![String::new()];
+        passwords.extend(settings.passwords.iter().filter(|p| !p.is_empty()).cloned());
+        for pw in passwords {
+            let mut cmd = Command::new(&seven);
+            cmd.arg("t").arg(format!("-p{}", pw)).arg(archive);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            if cmd.output().map(|o| o.status.success()).unwrap_or(false) {
+                return Ok("The archive is OK".into());
+            }
+        }
+        Err("damaged, incomplete or protected by an unknown password".into())
     }
 }
 

@@ -1,6 +1,6 @@
 //! Modal dialogs shown over the main window.
 
-use crate::ui::i18n::tr;
+use crate::ui::i18n::{self, tr};
 use crate::config::system::{
     APP_VERSION, MAX_CONCURRENT_DOWNLOADS, MAX_RETRIES_LIMIT, MAX_SEGMENTS, MIN_CONCURRENT_DOWNLOADS, MIN_RETRIES,
     MIN_SEGMENTS,
@@ -69,12 +69,12 @@ impl IcedApp {
         let p = self.palette;
         let title = tr(&title);
         let title_bar = container(
-            row![
-                icon(glyph, 13.0, p.accent),
-                text(title).size(13).shaping(crate::ui::i18n::shaping()),
-                horizontal_space(),
-                button(icon("\u{E8BB}", 11.0, p.text)).padding([2, 8]).on_press(Message::CloseDialog).style(flat_button(p, false)),
-            ]
+            i18n::row(vec![
+                icon(glyph, 13.0, p.accent).into(),
+                text(title).size(13).shaping(i18n::shaping()).align_x(i18n::align_x()).into(),
+                horizontal_space().into(),
+                button(icon("\u{E8BB}", 11.0, p.text)).padding([2, 8]).on_press(Message::CloseDialog).style(flat_button(p, false)).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
         )
@@ -121,12 +121,12 @@ impl IcedApp {
     }
 
     fn label<'a>(&self, s: &'a str) -> Element<'a, Message> {
-        text(s).size(11.5).color(self.palette.muted).width(Length::Fixed(120.0)).into()
+        text(tr(s)).size(11.5).color(self.palette.muted).width(Length::Fixed(120.0)).shaping(i18n::shaping()).align_x(i18n::align_x()).into()
     }
 
     fn footer<'a>(&self, primary: &'a str, msg: Option<Message>, danger: bool) -> Element<'a, Message> {
         let p = self.palette;
-        let mut primary_btn = button(text(primary).size(12)).padding([6, 18]).on_press_maybe(msg);
+        let mut primary_btn = button(text(tr(primary)).shaping(i18n::shaping()).size(12)).padding([6, 18]).on_press_maybe(msg);
         primary_btn = if danger {
             primary_btn.style(move |_t, status| button::Style {
                 background: Some(Background::Color(if status == button::Status::Hovered {
@@ -141,11 +141,11 @@ impl IcedApp {
         } else {
             primary_btn.style(primary_button(p))
         };
-        row![
-            horizontal_space(),
-            button(text(tr("Cancel")).shaping(crate::ui::i18n::shaping()).size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p)),
-            primary_btn,
-        ]
+        i18n::row(vec![
+            horizontal_space().into(),
+            button(text(tr("Cancel")).shaping(i18n::shaping()).size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p)).into(),
+            primary_btn.into(),
+        ])
         .spacing(8)
         .into()
     }
@@ -173,7 +173,7 @@ impl IcedApp {
         };
 
         let mut body = column![
-            row![
+            i18n::row(vec![
                 self.label("Address"),
                 text_input("https://example.com/file.zip", &a.url)
                     .id(add_url_input_id())
@@ -181,102 +181,110 @@ impl IcedApp {
                     .on_submit(Message::SubmitAdd)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-                button(text(tr("Paste")).shaping(crate::ui::i18n::shaping()).size(11.5)).padding([6, 10]).on_press(Message::PasteIntoAdd).style(secondary_button(p)),
-            ]
+                    .style(input_style(p))
+                    .into(),
+                button(text(tr("Paste")).shaping(i18n::shaping()).size(11.5)).padding([6, 10]).on_press(Message::PasteIntoAdd).style(secondary_button(p)).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![self.label(""), hint],
-            row![
+            i18n::row(vec![self.label(""), hint]),
+            i18n::row(vec![
                 self.label("Save as"),
                 text_input("Name from the address or server", &a.filename)
                     .on_input(Message::AddFilenameChanged)
                     .on_submit(Message::SubmitAdd)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-            ]
+                    .style(input_style(p))
+                    .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label("Category"),
                 pick_list(&FileCategory::ALL[..], Some(a.category.unwrap_or(category)), Message::AddCategoryPicked)
                     .text_size(11.5)
-                    .padding([4, 8]),
-                text(if a.category.is_some() { "chosen" } else { "detected from the name" }).size(10.5).color(p.muted),
-            ]
+                    .padding([4, 8])
+                    .into(),
+                text(if a.category.is_some() { "chosen" } else { "detected from the name" }).size(10.5).color(p.muted).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label("Save to folder"),
                 text_input("Folder", &a.folder)
                     .on_input(Message::AddFolderChanged)
                     .on_submit(Message::SubmitAdd)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::AddFolderChanged).placeholder("Recent").text_size(11.5).padding([4, 8]),
-            ]
+                    .style(input_style(p))
+                    .into(),
+                pick_list(&self.prefs.recent_folders[..], None::<String>, Message::AddFolderChanged).placeholder("Recent").text_size(11.5).padding([4, 8]).into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label("Mirrors"),
                 text_input("optional: other addresses of the same file, separated by spaces", &a.mirrors)
                     .on_input(Message::AddMirrors)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-            ]
+                    .style(input_style(p))
+                    .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label("From page"),
                 text_input("optional: the web page the link came from (some sites need it)", &a.referer)
                     .on_input(Message::AddReferer)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-            ]
+                    .style(input_style(p))
+                    .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label("Checksum"),
                 text_input("optional: MD5, SHA-1 or SHA-256 to verify the file", &a.checksum)
                     .on_input(Message::AddChecksum)
                     .padding([6, 8])
                     .size(12)
-                    .style(input_style(p)),
-            ]
+                    .style(input_style(p))
+                    .into(),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
-            row![
+            i18n::row(vec![
                 self.label(""),
                 column![
-                    checkbox(tr("Put it in a category subfolder (e.g. …\\Video)"), a.category_subfolder).text_shaping(crate::ui::i18n::shaping())
-                        .on_toggle(Message::AddCategorySubfolder)
-                        .size(13)
-                        .text_size(11.5),
+                    i18n::check(tr("Put it in a category subfolder (e.g. …\\Video)"), a.category_subfolder, Message::AddCategorySubfolder, 13.0, 11.5),
                 ]
-                .spacing(6),
-            ],
+                .spacing(6)
+                .into(),
+            ]),
         ]
-        .spacing(8);
+        .spacing(8)
+        .align_x(i18n::align_x());
         if let Some(err) = &a.error {
-            body = body.push(row![self.label(""), text(err).size(11.5).color(p.danger)]);
+            body = body.push(i18n::row(vec![self.label(""), text(err).size(11.5).color(p.danger).into()]));
         }
 
-        let footer = row![
-            horizontal_space(),
-            button(text(tr("Cancel")).shaping(crate::ui::i18n::shaping()).size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p)),
-            button(text(tr("Download Later")).shaping(crate::ui::i18n::shaping()).size(12))
+        let footer = i18n::row(vec![
+            horizontal_space().into(),
+            button(text(tr("Cancel")).shaping(i18n::shaping()).size(12)).padding([6, 16]).on_press(Message::CloseDialog).style(secondary_button(p)).into(),
+            button(text(tr("Download Later")).shaping(i18n::shaping()).size(12))
                 .padding([6, 16])
                 .on_press_maybe(url_ok.then_some(Message::AddLater))
-                .style(secondary_button(p)),
-            button(text(tr("Start Download")).shaping(crate::ui::i18n::shaping()).size(12))
+                .style(secondary_button(p))
+                .into(),
+            button(text(tr("Start Download")).shaping(i18n::shaping()).size(12))
                 .padding([6, 18])
                 .on_press_maybe(url_ok.then_some(Message::SubmitAdd))
-                .style(primary_button(p)),
-        ]
+                .style(primary_button(p))
+                .into(),
+        ])
         .spacing(8);
         self.dialog_frame("Add New Download".into(), 600.0, body.into(), footer.into())
     }
@@ -285,30 +293,28 @@ impl IcedApp {
         let p = self.palette;
         let links = format::extract_links(&self.batch.text());
         let body = column![
-            text(tr("Paste links, one per line. Anything that isn't an http(s) or magnet link is skipped, and duplicates are merged.")).shaping(crate::ui::i18n::shaping())
+            text(tr("Paste links, one per line. Anything that isn't an http(s) or magnet link is skipped, and duplicates are merged.")).shaping(i18n::shaping())
                 .size(11.5)
-                .color(p.muted),
+                .color(p.muted)
+                .align_x(i18n::align_x()),
             text_editor(&self.batch)
                 .placeholder("https://example.com/part1.zip\nhttps://example.com/part2.zip")
                 .on_action(Message::BatchAction)
                 .height(Length::Fixed(220.0))
                 .size(11.5),
-            row![
-                text(format!("{} link(s) found", links.len())).size(11.5).color(if links.is_empty() { p.muted } else { p.text }),
-                horizontal_space(),
-                checkbox(tr("Start downloading now"), self.batch_start_now).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::BatchStartNow)
-                    .size(13)
-                    .text_size(11.5),
-            ]
+            i18n::row(vec![
+                text(format!("{} link(s) found", links.len())).size(11.5).color(if links.is_empty() { p.muted } else { p.text }).into(),
+                horizontal_space().into(),
+                i18n::check(tr("Start downloading now"), self.batch_start_now, Message::BatchStartNow, 13.0, 11.5),
+            ])
             .align_y(Alignment::Center),
-            row![
-                text(tr("Name")).shaping(crate::ui::i18n::shaping()).size(11.5).width(Length::Fixed(48.0)),
-                text_input("prefix", &self.batch_prefix).on_input(Message::BatchPrefix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)),
-                text_input("suffix", &self.batch_suffix).on_input(Message::BatchSuffix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)),
-                checkbox(tr("Number 01, 02…"), self.batch_numbered).text_shaping(crate::ui::i18n::shaping()).on_toggle(Message::BatchNumbered).size(13).text_size(11.5),
-                checkbox(tr("Keep the original name"), self.batch_keep_name).text_shaping(crate::ui::i18n::shaping()).on_toggle(Message::BatchKeepName).size(13).text_size(11.5),
-            ]
+            i18n::row(vec![
+                text(tr("Name")).shaping(i18n::shaping()).size(11.5).width(Length::Fixed(48.0)).align_x(i18n::align_x()).into(),
+                text_input("prefix", &self.batch_prefix).on_input(Message::BatchPrefix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)).into(),
+                text_input("suffix", &self.batch_suffix).on_input(Message::BatchSuffix).padding([4, 8]).size(11.5).width(Length::Fixed(120.0)).style(input_style(p)).into(),
+                i18n::check(tr("Number 01, 02…"), self.batch_numbered, Message::BatchNumbered, 13.0, 11.5),
+                i18n::check(tr("Keep the original name"), self.batch_keep_name, Message::BatchKeepName, 13.0, 11.5),
+            ])
             .spacing(8)
             .align_y(Alignment::Center),
             text(match links.first().and_then(|l| format::batch_name(l, 1, links.len().to_string().len().max(2), &self.batch_prefix, &self.batch_suffix, self.batch_numbered, self.batch_keep_name)) {
@@ -319,7 +325,8 @@ impl IcedApp {
             .color(p.muted),
             text(format!("Files go to {}", self.settings.download_dir)).size(10.5).color(p.muted),
         ]
-        .spacing(8);
+        .spacing(8)
+        .align_x(i18n::align_x());
         let label: &'static str = if links.is_empty() { "Add Links" } else { "Add All" };
         self.dialog_frame(
             "Add Batch Download".into(),
@@ -333,7 +340,7 @@ impl IcedApp {
         let p = self.palette;
         let o = &self.options;
         let tab = |label: &'static str, t: OptionsTab| {
-            button(text(crate::ui::i18n::tr(label)).size(12))
+            button(container(text(tr(label)).shaping(i18n::shaping()).size(12).align_x(i18n::align_x())).width(Length::Fill).align_x(i18n::align_x()))
                 .width(Length::Fill)
                 .padding([6, 12])
                 .on_press(Message::SetOptionsTab(t))
@@ -341,86 +348,56 @@ impl IcedApp {
         };
         let field = |label: &'static str, value: &str, on: fn(String) -> Message, hint: String| {
             column![
-                row![
-                    text(label).size(11.5).color(p.muted).width(Length::Fixed(190.0)),
+                i18n::row(vec![
+                    text(tr(label)).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)).align_x(i18n::align_x()).into(),
                     text_input("", value)
                         .on_input(on)
                         .on_submit(Message::SaveOptions)
                         .padding([5, 8])
                         .size(12)
                         .width(Length::Fixed(120.0))
-                        .style(input_style(p)),
-                ]
+                        .style(input_style(p))
+                        .into(),
+                ])
                 .spacing(8)
                 .align_y(Alignment::Center),
-                row![text("").width(Length::Fixed(198.0)), text(hint).size(10.5).color(p.muted)],
+                i18n::row(vec![text("").width(Length::Fixed(198.0)).into(), text(hint).size(10.5).color(p.muted).align_x(i18n::align_x()).into()]),
             ]
             .spacing(2)
+            .align_x(i18n::align_x())
         };
 
         let page: Element<'_, Message> = match self.options_tab {
             OptionsTab::General => column![
-                text(tr("Default download folder")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted),
+                text(tr("Default download folder")).shaping(i18n::shaping()).size(11.5).color(p.muted).align_x(i18n::align_x()),
                 text_input("C:\\Users\\you\\Downloads", &o.download_dir)
                     .on_input(Message::OptDownloadDir)
                     .on_submit(Message::SaveOptions)
                     .padding([6, 8])
                     .size(12)
                     .style(input_style(p)),
-                row![
-                    text(tr("If the file name exists")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(150.0)),
-                    pick_list(&crate::constants::FileExistsAction::ALL[..], Some(o.if_file_exists), Message::OptFileExists).text_size(12),
-                ]
+                i18n::row(vec![
+                    text(tr("If the file name exists")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(150.0)).align_x(i18n::align_x()).into(),
+                    pick_list(&crate::constants::FileExistsAction::ALL[..], Some(o.if_file_exists), Message::OptFileExists).text_size(12).into(),
+                ])
                 .spacing(8)
                 .align_y(Alignment::Center),
-                checkbox(tr("Add the date to new file names"), o.add_date_to_names).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptAddDate)
-                    .size(14)
-                    .text_size(12),
-                checkbox(tr("Sort new downloads into category subfolders by default"), o.category_subfolders).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptCategorySubfolders)
-                    .size(13)
-                    .text_size(11.5),
-                text(tr("Browser links (idr://) and batch downloads always use the default folder.")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
+                i18n::check(tr("Add the date to new file names"), o.add_date_to_names, Message::OptAddDate, 14.0, 12.0),
+                i18n::check(tr("Sort new downloads into category subfolders by default"), o.category_subfolders, Message::OptCategorySubfolders, 13.0, 11.5),
+                text(tr("Browser links (idr://) and batch downloads always use the default folder.")).shaping(i18n::shaping()).size(10.5).color(p.muted).align_x(i18n::align_x()),
                 horizontal_rule(1),
-                checkbox(tr("Open the download window when a download starts"), o.show_progress_on_start).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptShowProgress)
-                    .size(13)
-                    .text_size(11.5),
-                checkbox(tr("Show the file in Explorer when a download finishes"), o.open_folder_when_done).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptOpenFolderDone)
-                    .size(13)
-                    .text_size(11.5),
-                checkbox(tr("Show the \"Download complete\" dialog"), o.show_complete_dialog).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptShowComplete)
-                    .size(13)
-                    .text_size(11.5),
-                checkbox(tr("Watch the clipboard and offer to download copied links"), o.monitor_clipboard).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptMonitorClipboard)
-                    .size(13)
-                    .text_size(11.5),
-                checkbox(tr("Ask before removing downloads"), o.confirm_remove).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptConfirmRemove)
-                    .size(13)
-                    .text_size(11.5),
-                checkbox(tr("Keep running in the system tray when the window is closed"), o.close_to_tray).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptCloseToTray)
-                    .size(14)
-                    .text_size(12),
-                checkbox(tr("Start minimized to the tray"), o.start_minimized).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptStartMinimized)
-                    .size(14)
-                    .text_size(12),
-                checkbox(tr("Check for a newer version when the app starts"), o.check_updates).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptCheckUpdates)
-                    .size(14)
-                    .text_size(12),
-                checkbox(tr("Start 1nternet Downloader when I sign in"), o.start_with_windows).text_shaping(crate::ui::i18n::shaping())
-                    .on_toggle(Message::OptStartWithWindows)
-                    .size(13)
-                    .text_size(11.5),
+                i18n::check(tr("Open the download window when a download starts"), o.show_progress_on_start, Message::OptShowProgress, 13.0, 11.5),
+                i18n::check(tr("Show the file in Explorer when a download finishes"), o.open_folder_when_done, Message::OptOpenFolderDone, 13.0, 11.5),
+                i18n::check(tr("Show the \"Download complete\" dialog"), o.show_complete_dialog, Message::OptShowComplete, 13.0, 11.5),
+                i18n::check(tr("Watch the clipboard and offer to download copied links"), o.monitor_clipboard, Message::OptMonitorClipboard, 13.0, 11.5),
+                i18n::check(tr("Ask before removing downloads"), o.confirm_remove, Message::OptConfirmRemove, 13.0, 11.5),
+                i18n::check(tr("Keep running in the system tray when the window is closed"), o.close_to_tray, Message::OptCloseToTray, 14.0, 12.0),
+                i18n::check(tr("Start minimized to the tray"), o.start_minimized, Message::OptStartMinimized, 14.0, 12.0),
+                i18n::check(tr("Check for a newer version when the app starts"), o.check_updates, Message::OptCheckUpdates, 14.0, 12.0),
+                i18n::check(tr("Start 1nternet Downloader when I sign in"), o.start_with_windows, Message::OptStartWithWindows, 13.0, 11.5),
             ]
             .spacing(8)
+            .align_x(i18n::align_x())
             .into(),
             OptionsTab::Connection => column![
                 field(
@@ -441,20 +418,21 @@ impl IcedApp {
                     Message::OptRetries,
                     format!("{}–{}", MIN_RETRIES, MAX_RETRIES_LIMIT)
                 ),
-                row![
-                    text(tr("Speed mode")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)),
-                    pick_list(&crate::constants::SpeedMode::ALL[..], Some(o.speed_mode), Message::OptSpeedMode).text_size(12),
-                ]
+                i18n::row(vec![
+                    text(tr("Speed mode")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)).align_x(i18n::align_x()).into(),
+                    pick_list(&crate::constants::SpeedMode::ALL[..], Some(o.speed_mode), Message::OptSpeedMode).text_size(12).into(),
+                ])
                 .spacing(8)
                 .align_y(Alignment::Center),
-                row![
-                    text(tr("User agent")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)),
+                i18n::row(vec![
+                    text(tr("User agent")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)).align_x(i18n::align_x()).into(),
                     text_input("Built-in (browser-like)", &o.user_agent)
                         .on_input(Message::OptUserAgent)
                         .padding([4, 8])
                         .size(12)
-                        .style(input_style(p)),
-                ]
+                        .style(input_style(p))
+                        .into(),
+                ])
                 .spacing(8)
                 .align_y(Alignment::Center),
                 field(
@@ -464,24 +442,22 @@ impl IcedApp {
                     "Used when the speed mode is Custom. Applies to all downloads at once.".into()
                 ),
                 horizontal_rule(1),
-                row![
-                    checkbox(tr("Download quota: stop starting downloads after"), o.quota_enabled).text_shaping(crate::ui::i18n::shaping())
-                        .on_toggle(Message::OptQuotaEnabled)
-                        .size(14)
-                        .text_size(12),
-                    text_input("2048", &o.quota_mb).on_input(Message::OptQuotaMb).padding([3, 6]).size(12).width(Length::Fixed(70.0)).style(input_style(p)),
-                    text(tr("MB in")).shaping(crate::ui::i18n::shaping()).size(12),
-                    text_input("24", &o.quota_hours).on_input(Message::OptQuotaHours).padding([3, 6]).size(12).width(Length::Fixed(50.0)).style(input_style(p)),
-                    text(tr("hours")).shaping(crate::ui::i18n::shaping()).size(12),
-                ]
+                i18n::row(vec![
+                    i18n::check(tr("Download quota: stop starting downloads after"), o.quota_enabled, Message::OptQuotaEnabled, 14.0, 12.0),
+                    text_input("2048", &o.quota_mb).on_input(Message::OptQuotaMb).padding([3, 6]).size(12).width(Length::Fixed(70.0)).style(input_style(p)).into(),
+                    text(tr("MB in")).shaping(i18n::shaping()).size(12).into(),
+                    text_input("24", &o.quota_hours).on_input(Message::OptQuotaHours).padding([3, 6]).size(12).width(Length::Fixed(50.0)).style(input_style(p)).into(),
+                    text(tr("hours")).shaping(i18n::shaping()).size(12).into(),
+                ])
                 .spacing(6)
                 .align_y(Alignment::Center),
                 horizontal_rule(1),
-                text(tr("Connections per server (overrides the number above; * matches anything, e.g. *.example.com)")).shaping(crate::ui::i18n::shaping()).size(11).color(p.muted),
+                text(tr("Connections per server (overrides the number above; * matches anything, e.g. *.example.com)")).shaping(i18n::shaping()).size(11).color(p.muted).align_x(i18n::align_x()),
                 self.server_limits_list(),
-                text(tr("Changes apply to downloads you add or restart from now on.")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
+                text(tr("Changes apply to downloads you add or restart from now on.")).shaping(i18n::shaping()).size(10.5).color(p.muted).align_x(i18n::align_x()),
             ]
             .spacing(8)
+            .align_x(i18n::align_x())
             .into(),
             OptionsTab::Proxy => self.options_proxy_page(),
             OptionsTab::Logins => self.options_logins_page(),
@@ -494,48 +470,52 @@ impl IcedApp {
             OptionsTab::Notifications => self.options_notifications_page(),
             OptionsTab::Torrent => self.options_torrent_page(),
             OptionsTab::Appearance => column![
-                row![
-                    text(tr("Theme")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)),
-                    pick_list(&ThemeMode::ALL[..], Some(o.theme), Message::OptTheme).text_size(12),
-                ]
+                i18n::row(vec![
+                    text(tr("Theme")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)).align_x(i18n::align_x()).into(),
+                    pick_list(&ThemeMode::ALL[..], Some(o.theme), Message::OptTheme).text_size(12).into(),
+                ])
                 .align_y(Alignment::Center),
-                row![
-                    text(tr("Download progress colour")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)),
-                    pick_list(&Accent::ALL[..], Some(o.accent), Message::OptAccent).text_size(12),
-                ]
+                i18n::row(vec![
+                    text(tr("Download progress colour")).shaping(i18n::shaping()).size(11.5).color(p.muted).width(Length::Fixed(190.0)).align_x(i18n::align_x()).into(),
+                    pick_list(&Accent::ALL[..], Some(o.accent), Message::OptAccent).text_size(12).into(),
+                ])
                 .align_y(Alignment::Center),
                 self.accent_swatches(o.accent, o.theme),
-                text(tr("Column choice, sort order and pane visibility are under the View menu and are remembered automatically.")).shaping(crate::ui::i18n::shaping())
+                text(tr("Column choice, sort order and pane visibility are under the View menu and are remembered automatically.")).shaping(i18n::shaping())
                     .size(10.5)
-                    .color(p.muted),
+                    .color(p.muted)
+                    .align_x(i18n::align_x()),
             ]
             .spacing(10)
+            .align_x(i18n::align_x())
             .into(),
         };
 
-        // Tabs as a list on the left: all of them stay readable however many there are.
+        // Tabs rail on the start side (left in LTR, right in RTL).
+        let tabs_col: Element<'_, Message> = column![
+            tab("General", OptionsTab::General),
+            tab("Connection", OptionsTab::Connection),
+            tab("Proxy", OptionsTab::Proxy),
+            tab("Site logins", OptionsTab::Logins),
+            tab("Scheduler", OptionsTab::Scheduler),
+            tab("RSS", OptionsTab::Rss),
+            tab("Web interface", OptionsTab::WebUi),
+            tab("Link grabber", OptionsTab::LinkRules),
+            tab("Advanced", OptionsTab::Advanced),
+            tab("Files", OptionsTab::Files),
+            tab("Notifications", OptionsTab::Notifications),
+            tab("Torrent", OptionsTab::Torrent),
+            tab("Appearance", OptionsTab::Appearance),
+        ]
+        .spacing(2)
+        .width(Length::Fixed(150.0))
+        .into();
         let mut body = column![
-            row![
-            column![
-                tab("General", OptionsTab::General),
-                tab("Connection", OptionsTab::Connection),
-                tab("Proxy", OptionsTab::Proxy),
-                tab("Site logins", OptionsTab::Logins),
-                tab("Scheduler", OptionsTab::Scheduler),
-                tab("RSS", OptionsTab::Rss),
-                tab("Web interface", OptionsTab::WebUi),
-                tab("Link grabber", OptionsTab::LinkRules),
-                tab("Advanced", OptionsTab::Advanced),
-                tab("Files", OptionsTab::Files),
-                tab("Notifications", OptionsTab::Notifications),
-                tab("Torrent", OptionsTab::Torrent),
-                tab("Appearance", OptionsTab::Appearance)
-            ]
-            .spacing(2)
-            .width(Length::Fixed(150.0)),
-            vertical_rule(1),
-            container(scrollable(page)).height(Length::Fixed(440.0)).width(Length::Fill).padding([6, 4]),
-            ]
+            i18n::row(vec![
+                tabs_col,
+                vertical_rule(1).into(),
+                container(scrollable(page)).height(Length::Fixed(440.0)).width(Length::Fill).padding([6, 4]).into(),
+            ])
             .spacing(10),
         ]
         .spacing(6);
@@ -1383,6 +1363,7 @@ impl IcedApp {
             crate::ui::app::PromptKind::EditAddress => ("Edit address", "New address (the same file from another link)"),
             crate::ui::app::PromptKind::Comment => ("Comment", "A note for this download (search finds it)"),
             crate::ui::app::PromptKind::ArchivePassword => ("Archive password", "None of the saved passwords opened this archive. Password:"),
+            crate::ui::app::PromptKind::SpeedLimit => ("Speed limit", "KB/s for this download (0 = only the global limit)"),
             crate::ui::app::PromptKind::RemoteAddress => ("Another computer's 1IDM", "Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)"),
         };
         let body = column![
@@ -1497,6 +1478,12 @@ impl IcedApp {
             .align_y(Alignment::Center),
             numb("Highest resolution", s.video_max_height, "pixels high, e.g. 1080 (0 = best)", N::VideoMaxHeight),
             numb("Convert to MP3 at", s.mp3_bitrate_kbps, "kbit/s", N::Mp3Bitrate),
+            row![
+                text(tr("Subtitles (languages)")).shaping(crate::ui::i18n::shaping()).size(12).width(Length::Fixed(230.0)),
+                text_input("en,hi (empty = none)", &s.video_subtitles).on_input(Message::SetSubtitles).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
             horizontal_rule(1),
             text(tr("More downloads, reconnect, silent mode")).shaping(crate::ui::i18n::shaping()).size(12.5),
             numb("Start more downloads while the total is below", s.extra_when_below_kbps, "KB/s (0 = off)", N::ExtraBelowKbps),
@@ -1515,6 +1502,27 @@ impl IcedApp {
             .spacing(8)
             .align_y(Alignment::Center),
             toggle("Extract at low priority (keeps the computer responsive)", s.extraction.low_priority, T::ExtractLowPriority),
+            checkbox(tr("No extra folder when the archive holds a single file or folder"), s.extraction.flatten_single).on_toggle(|v| Message::ToggleExtract(0, v)).size(14).text_size(12).text_shaping(crate::ui::i18n::shaping()),
+            checkbox(tr("Deleted archives go to the Recycle Bin"), s.extraction.to_recycle_bin).on_toggle(|v| Message::ToggleExtract(1, v)).size(14).text_size(12).text_shaping(crate::ui::i18n::shaping()),
+            row![
+                text(tr("Extraction folder name")).shaping(crate::ui::i18n::shaping()).size(12).width(Length::Fixed(230.0)),
+                text_input("{package}  ({archive}, {date})", &s.extraction.sub_path).on_input(Message::SetSubPath).padding([4, 8]).size(12).style(input_style(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(tr("Archives inside archives to leave packed (e.g. *.exe.zip)")).shaping(crate::ui::i18n::shaping()).size(11.5).color(p.muted),
+            {
+                let mut c = column![].spacing(4);
+                for (i, sk) in s.extraction.deep_skip_patterns.iter().enumerate() {
+                    c = c.push(row![small(sk.clone()).width(Length::Fill), button(text(tr("Remove")).shaping(crate::ui::i18n::shaping()).size(11)).padding([2, 8]).on_press(Message::DeepSkipRemove(i)).style(secondary_button(p))].spacing(8).align_y(Alignment::Center));
+                }
+                c
+            },
+            row![
+                text_input("*.exe.zip", &self.deep_skip_input).on_input(Message::DeepSkipInput).on_submit(Message::DeepSkipAdd).padding([4, 8]).size(12).style(input_style(p)),
+                button(text(tr("Add")).shaping(crate::ui::i18n::shaping()).size(12)).padding([4, 12]).on_press(Message::DeepSkipAdd).style(secondary_button(p)),
+            ]
+            .spacing(6),
             text(tr("Folders can use %server%, %date%, %year%, %month%, %day% and %content_type%.")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
             horizontal_rule(1),
             text(tr("Site rules (own user agent and proxy per site)")).shaping(crate::ui::i18n::shaping()).size(12.5),
@@ -1530,6 +1538,7 @@ impl IcedApp {
                 text_input("*.example.com", &self.site_from).on_input(Message::SiteFrom).padding([4, 8]).size(12).width(Length::Fixed(150.0)).style(input_style(p)),
                 text_input("user agent (optional)", &self.site_ua).on_input(Message::SiteUa).padding([4, 8]).size(12).style(input_style(p)),
                 text_input("proxy: socks5://h:1080, direct", &self.site_proxy).on_input(Message::SiteProxy).padding([4, 8]).size(12).width(Length::Fixed(190.0)).style(input_style(p)),
+                text_input("cookies (sign-in)", &self.site_cookies).on_input(Message::SiteCookies).padding([4, 8]).size(12).width(Length::Fixed(130.0)).style(input_style(p)),
                 button(text(tr("Add")).shaping(crate::ui::i18n::shaping()).size(12)).padding([4, 12]).on_press(Message::SiteRuleAdd).style(secondary_button(p)),
             ]
             .spacing(6)
@@ -1597,6 +1606,20 @@ impl IcedApp {
                     Message::SetLanguage,
                 ).text_size(12),
                 button(text(tr("Export language template")).shaping(crate::ui::i18n::shaping()).size(11)).padding([3, 10]).on_press(Message::ExportLanguageTemplate).style(secondary_button(p)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text(tr("Row height")).shaping(crate::ui::i18n::shaping()).size(12).width(Length::Fixed(230.0)),
+                text_input("22", &self.prefs.row_height.to_string()).on_input(Message::SetRowHeight).padding([4, 8]).size(12).width(Length::Fixed(80.0)).style(input_style(p)),
+                text(tr("pixels (18–40)")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text(tr("Look for updates every")).shaping(crate::ui::i18n::shaping()).size(12).width(Length::Fixed(230.0)),
+                text_input("24", &self.prefs.update_every_hours.to_string()).on_input(Message::SetUpdateHours).padding([4, 8]).size(12).width(Length::Fixed(80.0)).style(input_style(p)),
+                text(tr("hours while running (0 = only at start)")).shaping(crate::ui::i18n::shaping()).size(10.5).color(p.muted),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

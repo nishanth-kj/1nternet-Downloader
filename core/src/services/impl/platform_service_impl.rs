@@ -460,37 +460,160 @@ impl PlatformServiceTrait for PlatformServiceImpl {
         }
     }
 
-    fn script_fonts(&self) -> Vec<std::path::PathBuf> {
-        let candidates: &[&str] = if cfg!(windows) {
-            &[r"C:\Windows\Fonts\Nirmala.ttc", r"C:\Windows\Fonts\Nirmala.ttf", r"C:\Windows\Fonts\mangal.ttf"]
+    fn script_font_family(&self, script: &str) -> &'static str {
+        if cfg!(windows) {
+            match script {
+                "Arabic" => "Segoe UI",
+                "Chinese" => "Microsoft YaHei",
+                "Japanese" => "Yu Gothic",
+                "Korean" => "Malgun Gothic",
+                _ => "Nirmala UI",
+            }
         } else if cfg!(target_os = "macos") {
-            &["/System/Library/Fonts/Kohinoor.ttc", "/System/Library/Fonts/Supplemental/DevanagariMT.ttc", "/Library/Fonts/Arial Unicode.ttf"]
+            match script {
+                "Arabic" => "Geeza Pro",
+                "Chinese" => "PingFang SC",
+                "Japanese" => "Hiragino Sans",
+                "Korean" => "Apple SD Gothic Neo",
+                "Kannada" => "Kannada MN",
+                "Tamil" => "Tamil MN",
+                "Telugu" => "Kohinoor Telugu",
+                "Malayalam" => "Malayalam MN",
+                "Bengali" => "Kohinoor Bangla",
+                "Gujarati" => "Kohinoor Gujarati",
+                "Gurmukhi" => "Gurmukhi MN",
+                "Oriya" => "Oriya MN",
+                _ => "Kohinoor Devanagari",
+            }
+        } else {
+            crate::ui::i18n::noto_family(script)
+        }
+    }
+
+    fn script_fonts(&self, script: &str) -> Vec<std::path::PathBuf> {
+        let candidates: &[&str] = if cfg!(windows) {
+            match script {
+                "Arabic" => &[
+                    r"C:\Windows\Fonts\segoeui.ttf",
+                    r"C:\Windows\Fonts\tahoma.ttf",
+                    r"C:\Windows\Fonts\arial.ttf",
+                ],
+                "Chinese" => &[r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\simsun.ttc"],
+                "Japanese" => &[
+                    r"C:\Windows\Fonts\YuGothR.ttc",
+                    r"C:\Windows\Fonts\meiryo.ttc",
+                    r"C:\Windows\Fonts\msgothic.ttc",
+                ],
+                "Korean" => &[r"C:\Windows\Fonts\malgun.ttf"],
+                _ => &[
+                    r"C:\Windows\Fonts\Nirmala.ttc",
+                    r"C:\Windows\Fonts\Nirmala.ttf",
+                    r"C:\Windows\Fonts\mangal.ttf",
+                ],
+            }
+        } else if cfg!(target_os = "macos") {
+            match script {
+                "Arabic" => &[
+                    "/System/Library/Fonts/GeezaPro.ttc",
+                    "/System/Library/Fonts/SFArabic.ttf",
+                    "/Library/Fonts/Arial Unicode.ttf",
+                ],
+                "Chinese" => &[
+                    "/System/Library/Fonts/PingFang.ttc",
+                    "/System/Library/Fonts/STHeiti Light.ttc",
+                    "/System/Library/Fonts/Supplemental/Songti.ttc",
+                ],
+                "Japanese" => &[
+                    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+                    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+                ],
+                "Korean" => &["/System/Library/Fonts/AppleSDGothicNeo.ttc"],
+                _ => &[
+                    "/System/Library/Fonts/Kohinoor.ttc",
+                    "/System/Library/Fonts/Supplemental/DevanagariMT.ttc",
+                    "/System/Library/Fonts/Supplemental/KohinoorBangla.ttc",
+                    "/System/Library/Fonts/Supplemental/KohinoorGujarati.ttc",
+                    "/System/Library/Fonts/Supplemental/KohinoorTelugu.ttc",
+                    "/System/Library/Fonts/Supplemental/Tamil MN.ttc",
+                    "/System/Library/Fonts/Supplemental/Kannada MN.ttc",
+                    "/System/Library/Fonts/Supplemental/Malayalam MN.ttc",
+                    "/System/Library/Fonts/Supplemental/Gurmukhi MN.ttc",
+                    "/System/Library/Fonts/Supplemental/Oriya MN.ttc",
+                    "/Library/Fonts/Arial Unicode.ttf",
+                ],
+            }
         } else {
             &[]
         };
         let mut out: Vec<std::path::PathBuf> = candidates.iter().map(std::path::PathBuf::from).filter(|p| p.is_file()).collect();
         if !cfg!(windows) {
-            // Noto Sans for each Indian script, wherever the distribution put it.
-            fn walk(dir: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>) {
+            // Noto Sans / CJK / Arabic in system and user font folders (Linux / macOS).
+            let wanted: &[&str] = match script {
+                "Arabic" => &["Arabic", "Amiri", "Vazirmatn"],
+                "Chinese" | "Japanese" | "Korean" => &["CJK", "NotoSansSC", "NotoSansJP", "NotoSansKR", "WenQuanYi", "Nanum"],
+                _ => &["Devanagari", "Kannada", "Tamil", "Telugu", "Malayalam", "Bengali", "Gujarati", "Gurmukhi", "Oriya"],
+            };
+            fn walk(dir: &std::path::Path, depth: u32, wanted: &[&str], out: &mut Vec<std::path::PathBuf>) {
                 for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                     let p = e.path();
                     if p.is_dir() && depth > 0 {
-                        walk(&p, depth - 1, out);
+                        walk(&p, depth - 1, wanted, out);
                     } else if p.file_name().is_some_and(|n| {
                         let n = n.to_string_lossy();
-                        n.starts_with("NotoSans")
-                            && n.contains("-Regular")
-                            && ["Devanagari", "Kannada", "Tamil", "Telugu", "Malayalam", "Bengali", "Gujarati", "Gurmukhi", "Oriya"].iter().any(|s| n.contains(s))
+                        (n.ends_with(".ttf") || n.ends_with(".otf") || n.ends_with(".ttc"))
+                            && (n.contains("-Regular") || n.ends_with(".ttc"))
+                            && wanted.iter().any(|s| n.contains(s))
                     }) {
                         out.push(p);
                     }
                 }
             }
-            for root in ["/usr/share/fonts", "/usr/local/share/fonts", "/Library/Fonts"] {
-                walk(std::path::Path::new(root), 4, &mut out);
+            let mut roots = vec![
+                std::path::PathBuf::from("/usr/share/fonts"),
+                std::path::PathBuf::from("/usr/local/share/fonts"),
+                std::path::PathBuf::from("/Library/Fonts"),
+            ];
+            if let Ok(home) = std::env::var("HOME") {
+                roots.push(std::path::Path::new(&home).join(".local/share/fonts"));
+                roots.push(std::path::Path::new(&home).join(".fonts"));
+                roots.push(std::path::Path::new(&home).join("Library/Fonts"));
+            }
+            for root in roots {
+                if root.is_dir() {
+                    walk(&root, 4, wanted, &mut out);
+                }
             }
         }
         out
+    }
+
+    fn to_trash(&self, path: &Path) -> bool {
+        // The path goes through an environment variable, never into the script.
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("powershell");
+            c.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:IDR_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')",
+            ]);
+            c
+        } else if cfg!(target_os = "macos") {
+            let mut c = std::process::Command::new("osascript");
+            c.args(["-e", "tell application \"Finder\" to delete (POSIX file (system attribute \"IDR_PATH\"))"]);
+            c
+        } else {
+            let mut c = std::process::Command::new("gio");
+            c.arg("trash").arg(path);
+            c
+        };
+        cmd.env("IDR_PATH", path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        cmd.status().map(|s| s.success()).unwrap_or(false) && !path.exists()
     }
 
     fn notify(&self, title: &str, body: &str) {

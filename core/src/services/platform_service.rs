@@ -21,8 +21,12 @@ pub trait PlatformServiceTrait: Send + Sync {
     /// Proxy a PAC script (or WPAD with "auto") chooses for `url`: Some(Some("host:port")),
     /// Some(None) = go direct, None = couldn't tell (not supported here, or the script failed).
     fn pac_proxy(&self, pac_url: &str, url: &str) -> Option<Option<String>>;
-    /// System fonts with Indian and other non-Latin scripts, loaded for translated UIs.
-    fn script_fonts(&self) -> Vec<std::path::PathBuf>;
+    /// System fonts covering `script` (Devanagari, Arabic, CJK, etc.), loaded for translated UIs.
+    fn script_fonts(&self, script: &str) -> Vec<std::path::PathBuf>;
+    /// Preferred system font family name on this OS for `script`.
+    fn script_font_family(&self, script: &str) -> &'static str;
+    /// Moves a file to the Recycle Bin / Trash; false if that isn't possible (then it stays).
+    fn to_trash(&self, path: &Path) -> bool;
     /// Desktop notification (Windows toast, macOS Notification Center, notify-send).
     fn notify(&self, title: &str, body: &str);
     /// Puts the computer to sleep (`shutdown` = false) or shuts it down.

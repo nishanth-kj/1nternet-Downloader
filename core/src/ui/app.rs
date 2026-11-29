@@ -169,14 +169,13 @@ impl Default for GrabberState {
     }
 }
 
-/// The UI font: the system default, or one with the chosen language's script (Nirmala UI on
-/// Windows covers Latin and Indian scripts). Fonts are loaded at start (see IcedApp::new).
+/// The UI font: the system default, or one covering the chosen language's script. Fonts
+/// are loaded at start (see `IcedApp::new`).
 pub fn ui_default_font() -> iced::Font {
     let lang = UiPrefs::load().language;
     match crate::ui::i18n::script_of(&lang) {
         None => iced::Font::DEFAULT,
-        Some(_) if cfg!(windows) => iced::Font::with_name("Nirmala UI"),
-        Some(script) => iced::Font::with_name(crate::ui::i18n::noto_family(script)),
+        Some(script) => iced::Font::with_name(PlatformServiceImpl.script_font_family(script)),
     }
 }
 
@@ -236,6 +235,7 @@ pub enum PromptKind {
     Comment,
     ArchivePassword,
     RemoteAddress,
+    SpeedLimit,
 }
 
 /// What the main area shows (tabs above the list).
@@ -492,6 +492,18 @@ pub enum Message {
     CreatePortable,
     PortableCreated(Option<Result<String, String>>),
     Zoom(i32),
+    TestArchive,
+    ArchiveTested(Result<String, String>),
+    SetRowHeight(String),
+    SetUpdateHours(String),
+    UpdateTick,
+    SetSubtitles(String),
+    SetSubPath(String),
+    DeepSkipInput(String),
+    DeepSkipAdd,
+    DeepSkipRemove(usize),
+    SiteCookies(String),
+    ToggleExtract(u8, bool),
     FontLoaded,
     LoadIcons,
     IconLoaded(String, Option<Vec<u8>>),
@@ -829,6 +841,10 @@ pub struct IcedApp {
     pub(super) site_from: String,
     pub(super) site_ua: String,
     pub(super) site_proxy: String,
+    pub(super) site_cookies: String,
+    pub(super) deep_skip_input: String,
+    /// Last automatic update check (Instant), for the hourly timer.
+    pub(super) last_update_check: std::time::Instant,
     pub(super) crawl_from: String,
     pub(super) crawl_types: String,
     pub(super) crawl_action: crate::constants::CrawlAction,
@@ -875,6 +891,7 @@ impl IcedApp {
         let settings = Config::load().get();
         let prefs = UiPrefs::load();
         crate::ui::i18n::init(&prefs.language);
+        crate::ui::view::set_row_height(prefs.row_height);
         let mut app = Self {
             queue_manager,
             downloads: Vec::new(),
@@ -944,6 +961,9 @@ impl IcedApp {
             site_from: String::new(),
             site_ua: String::new(),
             site_proxy: String::new(),
+            site_cookies: String::new(),
+            deep_skip_input: String::new(),
+            last_update_check: std::time::Instant::now(),
             crawl_from: String::new(),
             crawl_types: String::new(),
             crawl_action: Default::default(),
@@ -970,9 +990,9 @@ impl IcedApp {
         app.tray = Tray::new();
         tracing::info!("System tray icon: {}", if app.tray.is_some() { "ready" } else { "unavailable" });
         let mut startup = vec![sync_title_bar(dark)];
-        // Translated UIs: load system fonts for their script (Devanagari etc.) so text isn't boxes.
-        if crate::ui::i18n::script_of(&app.prefs.language).is_some() {
-            for f in PlatformServiceImpl.script_fonts() {
+        // Translated UIs: load system fonts for their script (Devanagari, Arabic, CJK, etc.) so text isn't boxes.
+        if let Some(script) = crate::ui::i18n::script_of(&app.prefs.language) {
+            for f in PlatformServiceImpl.script_fonts(script) {
                 if let Ok(bytes) = std::fs::read(&f) {
                     startup.push(iced::font::load(bytes).map(|_| Message::FontLoaded));
                 }
@@ -1600,6 +1620,7 @@ impl IcedApp {
                         PromptKind::Comment => self.queue_manager.comment(d.id).unwrap_or_default(),
                         PromptKind::ArchivePassword => String::new(),
                         PromptKind::RemoteAddress => String::new(),
+                        PromptKind::SpeedLimit => self.queue_manager.speed_limit(d.id).to_string(),
                     })
                 });
                 if let Some((id, value)) = found {
@@ -1617,6 +1638,13 @@ impl IcedApp {
                             self.queue_manager.set_comment(id, &self.prompt_input);
                             Ok(())
                         }
+                        PromptKind::SpeedLimit => match self.prompt_input.trim().parse::<u64>() {
+                            Ok(k) => {
+                                self.queue_manager.set_speed_limit(id, k);
+                                Ok(())
+                            }
+                            Err(_) => Err("type a number of KB/s (0 = no limit)".to_string()),
+                        },
                         PromptKind::RemoteAddress => {
                             let mut addr = self.prompt_input.trim().to_string();
                             if !addr.contains("://") {
@@ -1658,6 +1686,7 @@ impl IcedApp {
                                 PromptKind::Comment => "Comment saved",
                                 PromptKind::ArchivePassword => "Password saved",
                                 PromptKind::RemoteAddress => "Opened the other computer's web interface",
+                                PromptKind::SpeedLimit => "Speed limit set for this download",
                             });
                         }
                         Err(e) => self.set_note(format!("Not changed: {}", e)),
@@ -1928,6 +1957,56 @@ impl IcedApp {
             }
             Message::SetPacUrl(v) => self.edit_settings(|s| s.proxy.pac_url = v),
             Message::FontLoaded => {}
+            Message::TestArchive => {
+                self.close_overlays();
+                if let Some(d) = self.selected.first().and_then(|id| self.find(*id)) {
+                    let path = PathBuf::from(&d.destination);
+                    let ex = self.settings.extraction.clone();
+                    self.set_note("Testing the archive…");
+                    return Task::perform(
+                        async move { tokio::task::spawn_blocking(move || crate::services::ExtractServiceImpl.test(&path, &ex)).await.unwrap_or_else(|e| Err(e.to_string())) },
+                        Message::ArchiveTested,
+                    );
+                }
+            }
+            Message::ArchiveTested(Ok(m)) => self.set_note(m),
+            Message::ArchiveTested(Err(e)) => self.set_note(format!("Archive test failed: {}", e)),
+            Message::SetRowHeight(v) => {
+                self.prefs.row_height = v.trim().parse().unwrap_or(22);
+                crate::ui::view::set_row_height(self.prefs.row_height);
+                self.prefs.save();
+            }
+            Message::SetUpdateHours(v) => {
+                self.prefs.update_every_hours = v.trim().parse().unwrap_or(0);
+                self.prefs.save();
+            }
+            Message::UpdateTick => {
+                let h = self.prefs.update_every_hours;
+                if self.prefs.check_updates && h > 0 && self.last_update_check.elapsed() >= Duration::from_secs(h as u64 * 3600) {
+                    self.last_update_check = std::time::Instant::now();
+                    return check_updates_task(false);
+                }
+            }
+            Message::SetSubtitles(v) => self.edit_settings(|s| s.video_subtitles = v),
+            Message::SetSubPath(v) => self.edit_settings(|s| s.extraction.sub_path = v),
+            Message::DeepSkipInput(v) => self.deep_skip_input = v,
+            Message::DeepSkipAdd => {
+                let p = self.deep_skip_input.trim().to_string();
+                if !p.is_empty() {
+                    self.edit_settings(|s| s.extraction.deep_skip_patterns.push(p));
+                    self.deep_skip_input.clear();
+                }
+            }
+            Message::DeepSkipRemove(i) => self.edit_settings(|s| {
+                if i < s.extraction.deep_skip_patterns.len() {
+                    s.extraction.deep_skip_patterns.remove(i);
+                }
+            }),
+            Message::SiteCookies(v) => self.site_cookies = v,
+            Message::ToggleExtract(which, on) => self.edit_settings(|s| match which {
+                0 => s.extraction.flatten_single = on,
+                _ => s.extraction.to_recycle_bin = on,
+            }),
             Message::Zoom(step) => {
                 self.prefs.ui_scale = if step == 0 { 1.0 } else { (self.prefs.ui_scale + step as f32 * 0.1).clamp(0.75, 2.0) };
                 self.prefs.save();
@@ -1966,7 +2045,12 @@ impl IcedApp {
             Message::SiteUa(v) => self.site_ua = v,
             Message::SiteProxy(v) => self.site_proxy = v,
             Message::SiteRuleAdd => {
-                let rule = crate::config::SiteRule { pattern: self.site_from.trim().into(), user_agent: self.site_ua.trim().into(), proxy: self.site_proxy.trim().into() };
+                let rule = crate::config::SiteRule {
+                    pattern: self.site_from.trim().into(),
+                    user_agent: self.site_ua.trim().into(),
+                    proxy: self.site_proxy.trim().into(),
+                    cookies: std::mem::take(&mut self.site_cookies).trim().into(),
+                };
                 if rule.pattern.is_empty() {
                     return Task::none();
                 }
@@ -3720,6 +3804,7 @@ impl IcedApp {
         Subscription::batch([
             iced::time::every(Duration::from_millis(crate::config::system::UI_TICK_INTERVAL_MS)).map(|_| Message::Tick),
             iced::time::every(Duration::from_secs(2)).map(|_| Message::LoadIcons),
+            iced::time::every(Duration::from_secs(600)).map(|_| Message::UpdateTick),
             Subscription::run_with_id(
                 "queue_events",
                 futures::stream::unfold(sub, |mut sub| async move {
