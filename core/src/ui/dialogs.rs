@@ -9,7 +9,7 @@ use crate::ui::app::{add_url_input_id, Dialog, IcedApp, Message, OptionsTab};
 use crate::ui::format::{self, CategoryGlyph, FileCategory};
 use crate::ui::theme::{Accent, ThemeMode};
 use crate::services::{WebUiServiceImpl, WebUiServiceTrait};
-use crate::ui::view::{flat_button, icon, input_style, primary_button, secondary_button, status_label};
+use crate::ui::view::{flat_button, icon, input_style, panel, primary_button, secondary_button, status_label};
 use iced::widget::text::Wrapping;
 use iced::widget::{
     button, checkbox, column, container, horizontal_rule, horizontal_space, pick_list, row, scrollable, text,
@@ -36,6 +36,7 @@ impl IcedApp {
             Dialog::About => self.dialog_about(),
             Dialog::Statistics => self.dialog_statistics(),
             Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
+            Dialog::Search => self.dialog_search(),
         }
     }
 
@@ -1186,6 +1187,97 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
+    }
+
+    fn dialog_search(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let s = &self.tsearch;
+        let sources = self.queue_manager.torrent_settings().search_sources;
+        let bar = row![
+            text_input("Search torrents", &s.query)
+                .on_input(Message::SearchQuery)
+                .on_submit(Message::RunSearch)
+                .padding([6, 8])
+                .size(12)
+                .style(input_style(p)),
+            button(text(if s.busy { "Searching…" } else { "Search" }).size(12))
+                .padding([6, 14])
+                .on_press_maybe((!s.busy).then_some(Message::RunSearch))
+                .style(primary_button(p)),
+            button(text(format!("Sources ({})", sources.len())).size(12))
+                .padding([6, 12])
+                .on_press(Message::SearchToggleSources)
+                .style(secondary_button(p)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let mut body = column![bar].spacing(10);
+
+        if s.show_sources {
+            let mut list = column![text("Search sources: Torznab addresses, e.g. from a self-hosted indexer manager. None are built in.").size(11).color(p.muted)].spacing(4);
+            for (i, src) in sources.iter().enumerate() {
+                list = list.push(
+                    row![
+                        checkbox("", src.enabled).on_toggle(move |b| Message::SearchSrcEnabled(i, b)).size(14),
+                        column![text(src.name.clone()).size(12), text(src.url.clone()).size(10.5).color(p.muted).wrapping(Wrapping::Glyph)].width(Length::Fill),
+                        button(text("Remove").size(11)).padding([2, 8]).on_press(Message::SearchSrcRemove(i)).style(secondary_button(p)),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
+            let inp = |ph: &'static str, v: &str, f: fn(String) -> Message| text_input(ph, v).on_input(f).padding([4, 8]).size(12).style(input_style(p));
+            list = list.push(
+                row![
+                    inp("Name", &s.new_name, Message::SearchSrcName).width(Length::Fixed(120.0)),
+                    inp("http://localhost:9117/…/torznab", &s.new_url, Message::SearchSrcUrl),
+                    text_input("API key (optional)", &s.new_key).on_input(Message::SearchSrcKey).secure(true).padding([4, 8]).size(12).width(Length::Fixed(150.0)).style(input_style(p)),
+                    button(text("Add").size(12)).padding([4, 12]).on_press(Message::SearchSrcAdd).style(secondary_button(p)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+            body = body.push(container(list).padding(8).style(panel(p, p.sidebar))).push(horizontal_rule(1));
+        }
+        for e in &s.errors {
+            body = body.push(text(e.clone()).size(11.5).color(p.danger));
+        }
+        let h = |t: &'static str, w: Length| text(t).size(11).color(p.muted).width(w);
+        let mut rows = column![row![
+            h("Name", Length::Fill),
+            h("Size", Length::Fixed(80.0)),
+            h("Seeds", Length::Fixed(50.0)),
+            h("Peers", Length::Fixed(50.0)),
+            h("Source", Length::Fixed(90.0)),
+            h("", Length::Fixed(80.0)),
+        ]
+        .spacing(6)]
+        .spacing(3);
+        if s.searched && s.results.is_empty() && !s.busy {
+            rows = rows.push(text("No results.").size(12).color(p.muted));
+        }
+        for (i, r) in s.results.iter().enumerate().take(300) {
+            rows = rows.push(
+                row![
+                    text(r.title.clone()).size(11.5).wrapping(Wrapping::Glyph).width(Length::Fill),
+                    text(if r.size == 0 { "–".into() } else { format::bytes(r.size) }).size(11.5).width(Length::Fixed(80.0)),
+                    text(r.seeders.to_string()).size(11.5).width(Length::Fixed(50.0)),
+                    text(r.leechers.to_string()).size(11.5).width(Length::Fixed(50.0)),
+                    text(r.source.clone()).size(11).color(p.muted).width(Length::Fixed(90.0)),
+                    button(text("Download").size(11)).padding([2, 8]).width(Length::Fixed(80.0)).on_press(Message::SearchDownload(i)).style(secondary_button(p)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        body = body.push(scrollable(rows).height(Length::Fixed(360.0)));
+        let footer = row![
+            text("Only download what you have the right to.").size(10.5).color(p.muted),
+            horizontal_space(),
+            button(text("Close").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
+        ]
+        .align_y(Alignment::Center);
+        self.dialog_frame_icon("\u{E721}", "Search torrents".into(), 820.0, body.into(), footer.into())
     }
 
     fn dialog_edit_tags(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {
