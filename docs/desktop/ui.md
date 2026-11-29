@@ -90,6 +90,15 @@ value under `HKCU\…\Run`, not in `ui.json`.
 - **Export / import** (File menu): the download list (imported ones wait, already-listed
   addresses are skipped) and all settings in one JSON file (passwords stay in the keychain).
 
+## Tags
+
+Select one or more rows (files or torrents), then File › Tags… or right-click › Tags….
+Tags are typed comma-separated; the dialog also offers existing tags as toggle buttons.
+With several rows selected, the field starts with the tags they all share, and Save
+gives every selected row exactly the typed tags. Tags in use appear under TAGS in the
+sidebar with counts; clicking one filters the list (on top of the search box), and
+clicking any other sidebar entry clears the tag filter.
+
 ## RSS feeds
 
 Options › RSS: feeds checked every N minutes (minimum 5). Each feed has a rule: title

@@ -112,6 +112,8 @@ pub enum Dialog {
     CreateTorrent,
     About,
     Statistics,
+    /// Tags for the selected downloads.
+    EditTags(Vec<DownloadId>),
 }
 
 /// Per-row facts the engine snapshot doesn't carry, tracked while the app runs.
@@ -229,6 +231,10 @@ pub enum Message {
     OpenFile,
     OpenFolder,
     CopyUrls,
+    OpenEditTags,
+    TagsInput(String),
+    SaveTags,
+    SelectTag(String),
     ShowProperties,
     PauseOne(DownloadId),
     ResumeOne(DownloadId),
@@ -446,6 +452,10 @@ pub struct IcedApp {
     /// The ▾ menu next to the Torrent toolbar button is open.
     pub(super) torrent_dropdown: bool,
     pub(super) torrent_draft: TorrentDraft,
+    /// Sidebar tag filter (applies on top of `filter`).
+    pub(super) tag_filter: Option<String>,
+    /// Text of the Edit tags dialog.
+    pub(super) tags_input: String,
     tray: Option<Tray>,
     window_hidden: bool,
 }
@@ -511,6 +521,8 @@ impl IcedApp {
             create_form: CreateTorrentForm::default(),
             torrent_dropdown: false,
             torrent_draft: TorrentDraft::from_settings(crate::config::TorrentSettings::default()),
+            tag_filter: None,
+            tags_input: String::new(),
             tray: None,
             window_hidden: false,
         };
@@ -633,6 +645,7 @@ impl IcedApp {
             .downloads
             .iter()
             .filter(|d| self.filter.matches(d))
+            .filter(|d| self.tag_filter.as_deref().is_none_or(|t| self.queue_manager.has_tag(d.id, t)))
             .filter(|d| q.is_empty() || d.filename.to_lowercase().contains(&q) || d.url.to_lowercase().contains(&q))
             .collect();
 
@@ -792,7 +805,43 @@ impl IcedApp {
             Message::ModifiersChanged(m) => self.modifiers = m,
             Message::KeyPressed(key, mods) => return self.on_key(key, mods),
 
+            Message::SelectTag(t) => {
+                self.filter = Filter::All;
+                self.tag_filter = Some(t);
+                self.close_overlays();
+            }
+            Message::OpenEditTags => {
+                self.close_overlays();
+                if !self.selected.is_empty() {
+                    // Start from the tags all selected items share.
+                    let ids = self.selected.clone();
+                    let mut common = self.queue_manager.tags_of(ids[0]);
+                    common.retain(|t| ids.iter().all(|id| self.queue_manager.has_tag(*id, t)));
+                    self.tags_input = common.join(", ");
+                    self.dialog = Some(Dialog::EditTags(ids));
+                }
+            }
+            Message::TagsInput(v) => self.tags_input = v,
+            Message::SaveTags => {
+                if let Some(Dialog::EditTags(ids)) = self.dialog.take() {
+                    let new_tags = crate::model::database::tags::parse_tags(&self.tags_input);
+                    for id in &ids {
+                        self.queue_manager.set_tags(*id, new_tags.clone());
+                    }
+                    if let Some(t) = &self.tag_filter {
+                        if !self.queue_manager.tag_counts().iter().any(|(n, _)| n == t) {
+                            self.tag_filter = None;
+                        }
+                    }
+                    self.set_note(if new_tags.is_empty() {
+                        format!("Tags cleared on {} item(s)", ids.len())
+                    } else {
+                        format!("Tagged {} item(s): {}", ids.len(), new_tags.join(", "))
+                    });
+                }
+            }
             Message::SelectFilter(f) => {
+                self.tag_filter = None;
                 self.filter = f;
                 self.close_overlays();
             }

@@ -34,6 +34,7 @@ impl IcedApp {
             Dialog::CreateTorrent => self.dialog_create_torrent(),
             Dialog::About => self.dialog_about(),
             Dialog::Statistics => self.dialog_statistics(),
+            Dialog::EditTags(ids) => self.dialog_edit_tags(ids),
         }
     }
 
@@ -1112,6 +1113,44 @@ impl IcedApp {
         ]
         .spacing(8);
         self.dialog_frame_icon("", "Download complete".into(), 520.0, body.into(), footer.into())
+    }
+
+    fn dialog_edit_tags(&self, ids: &[crate::model::DownloadId]) -> Element<'_, Message> {
+        let p = self.palette;
+        let mut known = row![].spacing(6);
+        for (name, _) in self.queue_manager.tag_counts().into_iter().take(8) {
+            let mut next = crate::model::database::tags::parse_tags(&self.tags_input);
+            let on = next.iter().any(|t| t.eq_ignore_ascii_case(&name));
+            if on {
+                next.retain(|t| !t.eq_ignore_ascii_case(&name));
+            } else {
+                next.push(name.clone());
+            }
+            known = known.push(
+                button(text(name).size(11))
+                    .padding([2, 8])
+                    .on_press(Message::TagsInput(next.join(", ")))
+                    .style(flat_button(p, on)),
+            );
+        }
+        let body = column![
+            text(format!("Tags for {} item(s), separated by commas. Leave empty to remove all tags.", ids.len())).size(12).color(p.muted),
+            text_input("e.g. work, linux, movies", &self.tags_input)
+                .on_input(Message::TagsInput)
+                .on_submit(Message::SaveTags)
+                .padding([6, 8])
+                .size(12)
+                .style(input_style(p)),
+            known,
+        ]
+        .spacing(10);
+        let footer = row![
+            horizontal_space(),
+            button(text("Save").size(12)).padding([6, 16]).on_press(Message::SaveTags).style(primary_button(p)),
+            button(text("Cancel").size(12)).padding([6, 14]).on_press(Message::CloseDialog).style(secondary_button(p)),
+        ]
+        .spacing(8);
+        self.dialog_frame_icon("\u{E8EC}", "Tags".into(), 420.0, body.into(), footer.into())
     }
 
     fn dialog_statistics(&self) -> Element<'_, Message> {
