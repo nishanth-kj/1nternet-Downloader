@@ -2,7 +2,7 @@
 
 use crate::config::{Config, Settings};
 use crate::services::{SecretServiceImpl, SecretServiceTrait};
-use crate::services::{PlatformServiceImpl, PlatformServiceTrait};
+use crate::services::{PlatformServiceImpl, PlatformServiceTrait, WebUiServiceImpl, WebUiServiceTrait};
 use crate::config::system::{
     MAX_CONCURRENT_DOWNLOADS, MAX_RETRIES_LIMIT, MAX_SEGMENTS, MIN_CONCURRENT_DOWNLOADS, MIN_RETRIES, MIN_SEGMENTS,
 };
@@ -94,6 +94,7 @@ pub enum OptionsTab {
     Logins,
     Scheduler,
     Rss,
+    WebUi,
     Files,
     Notifications,
     Torrent,
@@ -170,6 +171,10 @@ pub struct OptionsDraft {
     pub rss_new_url: String,
     pub rss_new_contains: String,
     pub rss_new_not: String,
+    pub web_ui: crate::config::WebUiSettings,
+    pub web_port: String,
+    /// Typed now; empty keeps the saved password.
+    pub web_password: String,
     /// (category label, folder); empty folder = the default download folder.
     pub category_folders: Vec<(&'static str, String)>,
     pub move_finished_to: String,
@@ -287,6 +292,12 @@ pub enum Message {
     OptUserAgent(String),
     SchedEnabled(bool),
     RssEnabled(bool),
+    WebEnabled(bool),
+    WebAllowLan(bool),
+    WebPort(String),
+    WebUser(String),
+    WebPassword(String),
+    OpenWebUi,
     RssRefresh(String),
     RssNewUrl(String),
     RssNewContains(String),
@@ -1277,6 +1288,9 @@ impl IcedApp {
                     rss_new_url: String::new(),
                     rss_new_contains: String::new(),
                     rss_new_not: String::new(),
+                    web_ui: s.web_ui.clone(),
+                    web_port: s.web_ui.port.to_string(),
+                    web_password: String::new(),
                     category_folders: crate::utils::file_category::FileCategory::ALL
                         .iter()
                         .map(|c| (c.label(), s.category_folders.get(c.label()).cloned().unwrap_or_default()))
@@ -1332,6 +1346,16 @@ impl IcedApp {
             Message::OptUserAgent(v) => self.options.user_agent = v,
             Message::SchedEnabled(b) => self.options.scheduler.enabled = b,
             Message::RssEnabled(b) => self.options.rss.enabled = b,
+            Message::WebEnabled(b) => self.options.web_ui.enabled = b,
+            Message::WebAllowLan(b) => self.options.web_ui.allow_lan = b,
+            Message::WebPort(v) => self.options.web_port = v,
+            Message::WebUser(v) => self.options.web_ui.username = v,
+            Message::WebPassword(v) => self.options.web_password = v,
+            Message::OpenWebUi => {
+                if let Some(addr) = WebUiServiceImpl::global().address() {
+                    PlatformServiceImpl.open_path(std::path::Path::new(&addr), false);
+                }
+            }
             Message::RssRefresh(v) => self.options.rss_refresh = v,
             Message::RssNewUrl(v) => self.options.rss_new_url = v,
             Message::RssNewContains(v) => self.options.rss_new_contains = v,
@@ -1683,6 +1707,17 @@ impl IcedApp {
                             }
                         }
                     }
+                    if !o.web_password.is_empty() {
+                        if let Err(e) = SecretServiceImpl.set(crate::config::SECRET_WEB_UI, &new_settings.web_ui.username, &o.web_password) {
+                            self.options.error = Some(format!("Couldn't store the web interface password: {}", e));
+                            return Task::none();
+                        }
+                    }
+                    let web_pw = SecretServiceImpl.get(crate::config::SECRET_WEB_UI, &new_settings.web_ui.username);
+                    if let Err(e) = WebUiServiceImpl::global().apply(Arc::clone(&self.queue_manager), &new_settings.web_ui, web_pw) {
+                        self.options.error = Some(format!("Web interface: {}", e));
+                        return Task::none();
+                    }
                     self.queue_manager.update_settings(new_settings.clone());
                     self.settings = new_settings;
                     self.prefs.theme = self.options.theme;
@@ -2027,6 +2062,22 @@ impl IcedApp {
         let mut rss = o.rss.clone();
         rss.refresh_minutes = parse("RSS check interval (minutes)", &o.rss_refresh, 5, 1440)?;
         s.rss = rss;
+        let mut web = o.web_ui.clone();
+        web.username = web.username.trim().to_string();
+        web.port = parse("Web interface port", &o.web_port, 1024, 65535)? as u16;
+        if web.enabled {
+            if web.username.is_empty() {
+                return Err("Set a user name for the web interface.".into());
+            }
+            let has_saved = SecretServiceImpl.get(crate::config::SECRET_WEB_UI, &web.username).is_some_and(|p| !p.is_empty());
+            if o.web_password.is_empty() && !has_saved {
+                return Err("Set a password for the web interface.".into());
+            }
+            if !o.web_password.is_empty() && o.web_password.chars().count() < 8 {
+                return Err("Use at least 8 characters for the web interface password.".into());
+            }
+        }
+        s.web_ui = web;
         s.category_folders = o
             .category_folders
             .iter()

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1nternet Downloader</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f4f5f7; --panel: #fff; --text: #1d2125; --muted: #626b75; --line: #dde1e6; --accent: #2e7d4f; --bar: #e6e9ed; --danger: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #15171a; --panel: #1d2024; --text: #e6e8eb; --muted: #9aa3ad; --line: #2c3036; --accent: #4caf7a; --bar: #2c3036; --danger: #ef7a72; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  input { flex: 1 1 260px; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+  button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { padding: 12px 16px; max-width: 1100px; margin: 0 auto; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .top { display: flex; gap: 8px; align-items: center; }
+  .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  .bar { height: 5px; background: var(--bar); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .err { color: var(--danger); }
+  #note { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; min-height: 1.2em; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>1nternet Downloader</h1>
+  <input id="url" placeholder="Paste a link or magnet to download" autocomplete="off">
+  <button class="primary" id="add">Download</button>
+  <button id="pauseAll">Pause all</button>
+  <button id="resumeAll">Resume all</button>
+</header>
+<main>
+  <p id="note" role="status"></p>
+  <div id="list"></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const note = (t) => { $("note").textContent = t; };
+  const bytes = (n) => { if (!n) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + " " + u[i]; };
+  const eta = (s) => s == null ? "" : s < 60 ? s + " s left" : s < 3600 ? Math.round(s / 60) + " min left" : (s / 3600).toFixed(1) + " h left";
+  async function act(path, body) {
+    const r = await fetch(path, { method: "POST", headers: { "X-IDR-Request": "1", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) note(await r.text()); else refresh();
+    return r.ok;
+  }
+  function row(d) {
+    const el = document.createElement("div");
+    el.className = "item";
+    const top = document.createElement("div"); top.className = "top";
+    const name = document.createElement("div"); name.className = "name"; name.textContent = d.name; name.title = d.url;
+    top.appendChild(name);
+    const running = d.status === "Downloading" || d.status === "Queued";
+    const toggle = document.createElement("button");
+    toggle.textContent = running ? "Pause" : "Resume";
+    toggle.disabled = d.status === "Completed";
+    toggle.onclick = () => act((running ? "/api/pause/" : "/api/resume/") + d.id);
+    const remove = document.createElement("button");
+    remove.textContent = "Remove";
+    remove.title = "Remove from the list (the file stays on the computer)";
+    remove.onclick = () => act("/api/remove/" + d.id);
+    top.appendChild(toggle); top.appendChild(remove);
+    const meta = document.createElement("div"); meta.className = "meta";
+    const size = d.total ? bytes(d.done) + " of " + bytes(d.total) : bytes(d.done);
+    meta.textContent = [d.torrent ? "Torrent" : null, d.status, size, d.status === "Downloading" ? bytes(d.speed) + "/s" : null, d.status === "Downloading" ? eta(d.eta) : null].filter(Boolean).join(" · ");
+    el.appendChild(top); el.appendChild(meta);
+    if (d.error) { const e = document.createElement("div"); e.className = "meta err"; e.textContent = d.error; el.appendChild(e); }
+    const bar = document.createElement("div"); bar.className = "bar";
+    const fill = document.createElement("div"); fill.style.width = Math.max(0, Math.min(100, d.progress || 0)) + "%";
+    bar.appendChild(fill); el.appendChild(bar);
+    return el;
+  }
+  async function refresh() {
+    try {
+      const r = await fetch("/api/downloads", { cache: "no-store" });
+      if (!r.ok) { note("The app answered " + r.status); return; }
+      const items = await r.json();
+      const list = $("list");
+      list.textContent = "";
+      if (!items.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "No downloads yet."; list.appendChild(e); }
+      for (const d of items) list.appendChild(row(d));
+    } catch { note("Can't reach the app. Is it still running?"); }
+  }
+  $("add").onclick = async () => { const u = $("url").value.trim(); if (!u) return; if (await act("/api/add", { url: u })) { $("url").value = ""; note("Added"); } };
+  $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") $("add").click(); });
+  $("pauseAll").onclick = () => act("/api/pause-all");
+  $("resumeAll").onclick = () => act("/api/resume-all");
+  refresh();
+  setInterval(refresh, 1500);
+</script>
+</body>
+</html>
