@@ -101,3 +101,14 @@ encrypted streams are refused), and `DownloadServiceImpl::run_hls` downloads the
 in parallel (up to the connection setting, max 8, 3 tries each), writes them in order to
 one `.ts` file, and then runs `ffmpeg -c copy` to make an `.mp4` when FFmpeg is on the PATH
 (Options › Files can keep `.ts`). Resuming a stream starts it over.
+
+## Video streams (DASH)
+
+Links ending in `.mpd` go to `DashServiceImpl`, which reads a static manifest
+(`SegmentTemplate` with `$Number$` or `SegmentTimeline`, `SegmentList`, or a single
+`BaseURL` file) and picks the highest-bandwidth video and audio track of the first period.
+Protected (`ContentProtection`) and live (`type="dynamic"`) manifests are refused.
+`DownloadServiceImpl::run_dash` downloads each track with the same segment helper as HLS,
+then joins video and audio into one `.mp4` with `ffmpeg -c copy`. Without FFmpeg, it keeps
+`<name>.video.mp4` and `<name>.audio.m4a`. Converted or kept files never overwrite an
+existing file; they get a ` (2)` suffix instead.
