@@ -301,3 +301,29 @@ static build on Linux) and puts it next to `1idm.exe` when that folder is writab
   reconnect (the reconnect command) when a server answers 429 / 503, then retry (at most every
   5 minutes); silent mode while the window is hidden; ask for the password when no saved one
   opens an archive (the answer is saved and extraction runs again).
+
+## Batch naming, zoom, shortcuts, languages, site and crawler rules, UPnP, remote
+
+- Add Batch Download: **Name** with a prefix, a suffix (before the extension), numbering
+  (01, 02… padded to the count) and "keep the original name"; the dialog shows the first
+  name (`format::batch_name`).
+- View › **Zoom in / out / Actual size** (Ctrl + = / - / 0): Iced's window scale factor,
+  saved in `ui.json`.
+- Options › Advanced:
+  - **Keyboard shortcuts**: Ctrl + letter per action (`SHORTCUT_ACTIONS`);
+  - **Hide menu items**: labels separated by commas;
+  - **Language**: `lang\<code>.json` maps English text to the translation (menus and Options
+    tabs now; more screens as they adopt `i18n::tr`). **Export language template** writes
+    every text shown so far to `lang\template.json`. Changes apply after a restart;
+  - **Site rules**: a user agent and a proxy (`http://…`, `socks5://…`, or `direct`) per site
+    (`NetworkServiceImpl::for_url`);
+  - **Crawler rules**: matching links are left out, or their page is opened and the linked
+    files (optionally only some types) are taken instead;
+  - **Site grabber projects**: Site grabber › Save as project scans again every 24 h and adds
+    files not in the list yet;
+  - **UPnP reconnect**: `upnp` as the reconnect command asks the router (SSDP, then SOAP
+    ForceTermination / RequestConnection); **Find router** checks it is reachable.
+- Packagizer rules can be limited to one site and rename files with `{name}`, `{ext}`,
+  `{host}`, `{date}`.
+- Tasks › **Open another computer's 1IDM…** opens its web interface (default port when none
+  is given).

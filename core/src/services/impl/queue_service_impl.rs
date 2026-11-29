@@ -81,6 +81,16 @@ pub struct QueueServiceImpl {
 
 /// Runs the reconnect command (Options › Link grabber); true when it succeeded.
 pub fn run_reconnect_command(cmd: &str) -> bool {
+    // "upnp": ask the router itself for a new connection.
+    if cmd.trim().eq_ignore_ascii_case("upnp") {
+        return match crate::services::r#impl::network_service_impl::upnp_reconnect() {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("UPnP reconnect: {}", e);
+                false
+            }
+        };
+    }
     let mut c = if cfg!(windows) {
         let mut c = std::process::Command::new("cmd");
         c.arg("/C").arg(cmd);
@@ -153,6 +163,43 @@ impl QueueServiceImpl {
             for id in ids {
                 qm.resume_download(id);
             }
+        }
+        {
+            // Site grabber projects: scan again when due and add files that aren't in the list.
+            let weak = Arc::downgrade(&qm);
+            let _ = std::thread::Builder::new().name("grabber-projects".into()).spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(600));
+                let Some(qm) = weak.upgrade() else { break };
+                let now = chrono::Utc::now().timestamp();
+                let due: Vec<(usize, crate::config::GrabberProject)> = qm
+                    .settings
+                    .read()
+                    .grabber_projects
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .filter(|(_, p)| p.every_hours > 0 && now - p.last_run >= p.every_hours as i64 * 3600)
+                    .collect();
+                for (i, p) in due {
+                    let qm2 = Arc::clone(&qm);
+                    crate::services::get_runtime().block_on(async move {
+                        let exts = crate::services::GrabberServiceImpl::parse_extensions(&p.extensions);
+                        if let Ok(found) = crate::services::GrabberServiceImpl.crawl(&p.url, p.depth, 300, &exts, |_| {}).await {
+                            let known: std::collections::HashSet<String> = qm2.tasks.read().values().map(|m| m.task.url.clone()).collect();
+                            for link in found.into_iter().filter(|l| !known.contains(l)) {
+                                let _ = qm2.add_download(&link, None, true).await;
+                            }
+                        }
+                    });
+                    let mut s = qm.settings.write();
+                    if let Some(proj) = s.grabber_projects.get_mut(i) {
+                        proj.last_run = now;
+                    }
+                    let snapshot = s.clone();
+                    drop(s);
+                    let _ = crate::config::Config::load().update(move |cfg| *cfg = snapshot);
+                }
+            });
         }
         {
             // Options › Advanced: copy the download list every N minutes, keep the last 5.
