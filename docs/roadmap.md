@@ -47,7 +47,7 @@ qBittorrent is used as a reference, not copied.
 3. **Stage 3:** categories and tags; global and per-torrent speed limits; an
    alternative-speed schedule; queue limits.
 4. **Stage 4:** RSS feeds with auto-download rules; a torrent creator.
-5. **Stage 5:** torrent search in Rust. You add the search sources; none are bundled.
+5. **Stage 5 (done):** torrent search in Rust. You add the search sources; none are bundled.
 
 ## Desktop features after that
 

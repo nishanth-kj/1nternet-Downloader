@@ -86,6 +86,24 @@ pub struct TorrentSettings {
     pub watch_folder: String,
     /// Peer addresses the user banned (IPv4 or IPv6, no port).
     pub banned_peers: Vec<String>,
+    /// Torrent search sources the user added (none are built in).
+    pub search_sources: Vec<SearchSource>,
+}
+
+/// A Torznab search address, e.g. a self-hosted indexer manager. Its API key, if any, is
+/// in the OS keychain (`SECRET_SEARCH_SOURCE`, keyed by the address).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchSource {
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+}
+
+impl Default for SearchSource {
+    fn default() -> Self {
+        Self { name: String::new(), url: String::new(), enabled: true }
+    }
 }
 
 impl Default for TorrentSettings {
@@ -123,6 +141,7 @@ impl Default for TorrentSettings {
             ip_filter_file: String::new(),
             watch_folder: String::new(),
             banned_peers: Vec::new(),
+            search_sources: Vec::new(),
         }
     }
 }
