@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.w3c.dom.Document;
@@ -96,30 +97,24 @@ public class RssReceiver extends BroadcastReceiver {
         return true;
     }
 
-    /** A parser for untrusted XML: DOCTYPEs (and so external entities) are refused. */
-    static DocumentBuilderFactory safeFactory(String xml) throws Exception {
+    /** Untrusted XML with a DOCTYPE (and so any external entity) is refused. */
+    static void rejectDoctype(String xml) throws Exception {
         if (xml.toUpperCase(Locale.US).contains("<!DOCTYPE")) {
             throw new Exception("documents with a DOCTYPE aren't accepted");
         }
-        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
-        f.setExpandEntityReferences(false);
-        f.setXIncludeAware(false);
-        for (String feature : new String[] {
-                "http://apache.org/xml/features/disallow-doctype-decl",
-                "http://xml.org/sax/features/external-general-entities",
-                "http://xml.org/sax/features/external-parameter-entities"}) {
-            try {
-                f.setFeature(feature, !feature.contains("external"));
-            } catch (Exception ignored) {
-                // Android's parser doesn't know every feature; the DOCTYPE check above still holds.
-            }
-        }
-        return f;
     }
 
     /** {id, title, link} for RSS items and Atom entries. Link prefers a magnet, then an enclosure. */
     static List<String[]> parse(String xml) throws Exception {
-        DocumentBuilderFactory f = safeFactory(xml);
+        RssReceiver.rejectDoctype(xml);
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        try {
+            f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        } catch (ParserConfigurationException ignored) {
+            // Android's parser has no such feature; rejectDoctype already refused any DOCTYPE.
+        }
+        f.setExpandEntityReferences(false);
+        f.setXIncludeAware(false);
         Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         List<String[]> out = new ArrayList<>();
         for (String tag : new String[] {"item", "entry"}) {

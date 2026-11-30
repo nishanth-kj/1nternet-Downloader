@@ -30,7 +30,9 @@ fn get(kind: &str, key: &str) -> Option<String> {
 }
 
 fn remove(kind: &str, key: &str) {
-    let _ = set(kind, key, "");
+    if let Some(e) = entry(kind, key) {
+        let _ = e.delete_credential();
+    }
 }
 
 /// Secrets in the OS keychain (Windows Credential Manager, macOS SecretServiceImpl, Linux Secret Service).

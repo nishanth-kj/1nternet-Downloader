@@ -20,6 +20,7 @@ import java.util.concurrent.Future;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -435,9 +436,17 @@ public final class HlsEngine {
                 seq >>= 8;
             }
         }
-        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        if (data.length == 0 || data.length % 16 != 0) throw new Exception("encrypted segment has a bad length");
+        Cipher c = Cipher.getInstance("AES/CBC/NoPadding");
         c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(k, "AES"), new IvParameterSpec(iv));
-        return c.doFinal(data);
+        byte[] plain = c.doFinal(data);
+        // HLS (RFC 8216) pads with PKCS#7; strip it, keeping the data if the padding looks wrong.
+        int pad = plain[plain.length - 1] & 0xff;
+        if (pad < 1 || pad > 16) return plain;
+        for (int i = plain.length - pad; i < plain.length; i++) {
+            if ((plain[i] & 0xff) != pad) return plain;
+        }
+        return Arrays.copyOf(plain, plain.length - pad);
     }
 
     /** Highest-bandwidth variant of a master playlist, or null for a media playlist. */

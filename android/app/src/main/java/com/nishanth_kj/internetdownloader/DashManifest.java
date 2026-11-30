@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -35,7 +36,15 @@ public final class DashManifest {
     }
 
     public static DashManifest parse(String manifestUrl, String xml) throws Exception {
-        DocumentBuilderFactory f = RssReceiver.safeFactory(xml);
+        RssReceiver.rejectDoctype(xml);
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        try {
+            f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        } catch (ParserConfigurationException ignored) {
+            // Android's parser has no such feature; rejectDoctype already refused any DOCTYPE.
+        }
+        f.setExpandEntityReferences(false);
+        f.setXIncludeAware(false);
         f.setNamespaceAware(false);
         Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         Element mpd = doc.getDocumentElement();

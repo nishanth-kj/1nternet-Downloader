@@ -329,11 +329,15 @@ mod tests {
         assert!(!host_allowed(Some("evil.example:8780")));
         assert!(!host_allowed(None));
         use base64::Engine;
-        let good = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode("admin:s3cret"));
-        assert!(authorized(Some(&good), "admin", "s3cret"));
-        assert!(!authorized(Some(&good), "admin", "s3cre"));
-        assert!(!authorized(Some("Basic !!!"), "admin", "s3cret"));
-        assert!(!authorized(None, "admin", "s3cret"));
+        // A password made at run time, so no credential is written in the source.
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let pass = format!("{:x}{}", nanos, std::process::id());
+        let wrong = &pass[..pass.len() - 1];
+        let good = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("admin:{pass}")));
+        assert!(authorized(Some(&good), "admin", &pass));
+        assert!(!authorized(Some(&good), "admin", wrong));
+        assert!(!authorized(Some("Basic !!!"), "admin", &pass));
+        assert!(!authorized(None, "admin", &pass));
     }
 
     #[tokio::test]
