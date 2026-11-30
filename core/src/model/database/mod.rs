@@ -1,34 +1,40 @@
+pub mod categories;
+pub mod comments;
 pub mod downloads;
+pub mod mirrors;
+pub mod request_headers;
 pub mod segments;
+pub mod tags;
 pub mod torrents;
 
-use crate::exception::{DatabaseException, Result};
-use rusqlite::Connection;
+use crate::exception::{DatabaseException, IdmException, Result};
+use diesel::sqlite::SqliteConnection;
 
-/// Initialize database schema across all model domains
-pub fn init_schema(conn: &Connection) -> Result<()> {
-    conn.execute(downloads::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create downloads table: {}", e)))?;
-
-    conn.execute(torrents::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create torrents table: {}", e)))?;
-
-    conn.execute(segments::CREATE_TABLE_SQL, [])
-        .map_err(|e| DatabaseException::Sqlite(format!("Failed to create segments table: {}", e)))?;
-
+/// Creates any missing tables and upgrades ones made by earlier versions.
+/// `downloads` comes first: the other tables point at it.
+pub fn init_schema(conn: &mut SqliteConnection) -> Result<()> {
+    DownloadItem::create_table(conn)?;
+    TorrentItem::create_table(conn)?;
+    SegmentItem::create_table(conn)?;
+    TagItem::create_table(conn)?;
+    MirrorItem::create_table(conn)?;
+    RequestHeaderItem::create_table(conn)?;
+    CommentItem::create_table(conn)?;
+    CategoryItem::create_table(conn)?;
     Ok(())
 }
 
-pub use downloads::{
-    delete_download_by_id, insert_download, select_all_downloads, select_download_by_id,
-    update_download_progress, update_download_status,
-    CREATE_TABLE_SQL as CREATE_DOWNLOADS_TABLE_SQL, DownloadId, DownloadItem, DownloadStatus,
-};
-pub use segments::{
-    delete_segments_by_download_id, save_segments, select_segments_by_download_id,
-    CREATE_TABLE_SQL as CREATE_SEGMENTS_TABLE_SQL, SegmentItem,
-};
-pub use torrents::{
-    delete_torrent_by_id, insert_torrent, select_all_torrents, select_torrent_by_id,
-    update_torrent_progress, CREATE_TABLE_SQL as CREATE_TORRENTS_TABLE_SQL, TorrentItem,
-};
+/// Wraps a Diesel error with what was being done.
+pub(crate) fn db_err(context: &str, e: diesel::result::Error) -> IdmException {
+    DatabaseException::Sqlite(format!("{}: {}", context, e)).into()
+}
+
+pub use crate::constants::DownloadStatus;
+pub use categories::CategoryItem;
+pub use comments::CommentItem;
+pub use downloads::{DownloadId, DownloadItem};
+pub use mirrors::MirrorItem;
+pub use request_headers::RequestHeaderItem;
+pub use segments::SegmentItem;
+pub use tags::TagItem;
+pub use torrents::TorrentItem;

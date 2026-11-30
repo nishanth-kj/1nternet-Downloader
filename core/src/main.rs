@@ -1,5 +1,9 @@
+// Release builds are GUI programs (no console window); debug keeps the console for logs.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use idm_lib::config::Config;
-use idm_lib::service::{decode_idr_url, get_runtime, spawn, windows, QueueManager};
+
+use idm_lib::services::{decode_idr_request, decode_idr_url, get_runtime, single_instance, spawn, PlatformServiceImpl, PlatformServiceTrait, QueueServiceImpl};
 use idm_lib::ui::IcedApp;
 use std::sync::Arc;
 use tracing::info;
@@ -16,16 +20,16 @@ fn main() -> anyhow::Result<()> {
 
     if args.len() > 1 {
         let arg = &args[1];
-        if let Some(decoded) = decode_idr_url(arg) {
-            forwarded_url = Some(decoded);
+        if decode_idr_url(arg).is_some() {
+            forwarded_url = Some(arg.clone());
         }
     }
 
     // 2. Windows Single-Instance Guard & IPC Handoff
-    if windows::another_instance_is_running() {
+    if single_instance::another_instance_is_running() {
         if let Some(ref url) = forwarded_url {
             println!("Another instance is running. Forwarding URL: {}", url);
-            if windows::send_url_to_running_instance(url) {
+            if single_instance::send_url_to_running_instance(url) {
                 println!("Successfully forwarded URL to active instance.");
             } else {
                 eprintln!("Failed to send URL to running instance via named pipe");
@@ -39,10 +43,21 @@ fn main() -> anyhow::Result<()> {
     // 3. Setup Logging
     let log_dir = Config::app_data_dir().join("logs");
     let _ = std::fs::create_dir_all(&log_dir);
+    let early = Config::load().get();
+    // Options › Advanced › Logs: drop old log files, and log everything only when asked.
+    let keep = std::time::Duration::from_secs(86_400 * early.log_keep_days.max(1) as u64);
+    for e in std::fs::read_dir(&log_dir).into_iter().flatten().flatten() {
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > keep);
+        if old && e.path().is_file() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let level = if early.debug_log { tracing_subscriber::filter::LevelFilter::DEBUG } else { tracing_subscriber::filter::LevelFilter::INFO };
     let file_appender = tracing_appender::rolling::never(&log_dir, "idr.log");
     let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
 
     let subscriber = tracing_subscriber::registry()
+        .with(level)
         .with(tracing_subscriber::fmt::layer().with_writer(std::io::stdout))
         .with(tracing_subscriber::fmt::layer().with_writer(non_blocking).with_ansi(false));
 
@@ -55,38 +70,65 @@ fn main() -> anyhow::Result<()> {
     let config = Config::load();
     let settings = config.get();
 
-    let db_conn = idm_lib::utils::connect_default_sqlite()
+    let mut db_conn = idm_lib::utils::connect_default_sqlite()
         .expect("Failed to open SQLite connection from utils");
-    idm_lib::model::database::init_schema(&db_conn)
+    idm_lib::model::database::init_schema(&mut db_conn)
         .expect("Failed to initialize database schema");
     let conn = Arc::new(std::sync::Mutex::new(db_conn));
     info!("Initialized SQLite database connection from utils and schema from model");
 
+    // Make idr:// links from the browser extension open this copy of the app.
+    PlatformServiceImpl.ensure_url_handler();
+
     // 5. Initialize Core Download Queue
-    let queue_manager = QueueManager::new(conn, settings);
-    info!("Initialized Core QueueManager and FIFO Scheduler");
+    let queue_manager = QueueServiceImpl::new(conn, settings);
+    info!("Initialized Core QueueServiceImpl and FIFO Scheduler");
 
     // 6. Start IPC Pipe Server to receive links from browser extensions
     let qm_ipc = Arc::clone(&queue_manager);
-    windows::start_server(move |url: String| {
+    single_instance::start_server(move |url: String| {
         let qm = Arc::clone(&qm_ipc);
-        if let Some(clean_url) = decode_idr_url(&url) {
+        if let Some((clean_url, request)) = decode_idr_request(&url) {
             info!("Received URL from IPC named pipe: {}", clean_url);
             spawn(async move {
-                let _ = qm.add_download(&clean_url, None, true).await;
+                let _ = qm.add_download_with(&clean_url, None, None, true, request).await;
             });
         }
     });
+
+    // macOS: idr:// while this copy is already running arrives as kAEGetURL, not argv.
+    #[cfg(target_os = "macos")]
+    idm_lib::macos_open_url::register(Arc::clone(&queue_manager));
 
     // 7. Handle initial forwarded URL if any
     if let Some(url) = forwarded_url {
         let qm_initial = Arc::clone(&queue_manager);
         spawn(async move {
-            let _ = qm_initial.add_download(&url, None, true).await;
+            if let Some((url, request)) = decode_idr_request(&url) {
+                let _ = qm_initial.add_download_with(&url, None, None, true, request).await;
+            }
         });
     }
 
-    // 8. Launch Native Iced Desktop UI
+    // 8. Web interface (Options › Web interface), if turned on
+    {
+        use idm_lib::services::{SecretServiceImpl, SecretServiceTrait, WebUiServiceImpl, WebUiServiceTrait};
+        let web = idm_lib::config::Config::load().get().web_ui;
+        if web.enabled {
+            let pw = SecretServiceImpl.get(idm_lib::config::SECRET_WEB_UI, web.username.trim());
+            if let Err(e) = WebUiServiceImpl::global().apply(Arc::clone(&queue_manager), &web, pw) {
+                tracing::warn!("Web interface not started: {}", e);
+            }
+        }
+    }
+
+    // 8a. Click'n'Load listener (Options › Link grabber)
+    if idm_lib::config::Config::load().get().click_n_load {
+        use idm_lib::services::{ClickNLoadServiceImpl, ClickNLoadServiceTrait};
+        ClickNLoadServiceImpl::global().set_enabled(true);
+    }
+
+    // 8b. Launch Native Iced Desktop UI
     info!("Launching Iced Native GUI");
     let qm_ui = Arc::clone(&queue_manager);
 
@@ -96,8 +138,19 @@ fn main() -> anyhow::Result<()> {
         IcedApp::view,
     )
     .theme(IcedApp::theme)
+    .default_font(idm_lib::ui::app::ui_default_font())
+    .scale_factor(IcedApp::scale_factor)
     .subscription(IcedApp::subscription)
-    .window_size(iced::Size::new(1100.0, 720.0))
+    .window(iced::window::Settings {
+        // A classic download-manager window size; fits 1366x768 and 1080p at 125% scaling.
+        size: iced::Size::new(1000.0, 620.0),
+        min_size: Some(iced::Size::new(820.0, 500.0)),
+        position: iced::window::Position::Centered,
+        // The app decides what closing means (hide to tray or exit); see ui::app.
+        exit_on_close_request: false,
+        icon: iced::window::icon::from_file_data(include_bytes!("../assets/icons/logo.png"), None).ok(),
+        ..Default::default()
+    })
     .run_with(move || IcedApp::new(qm_ui))?;
 
     info!("1IDM cleanly shut down");

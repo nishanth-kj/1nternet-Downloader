@@ -1,7 +1,7 @@
 use idm_lib::config::Settings;
 use idm_lib::model::database::init_schema;
 use idm_lib::model::DownloadStatus;
-use idm_lib::service::QueueManager;
+use idm_lib::services::QueueServiceImpl;
 use idm_lib::utils::connect_sqlite;
 use std::sync::{Arc, Mutex};
 
@@ -17,14 +17,14 @@ async fn test_queue_manager_with_native_database_queries() {
     let _ = std::fs::create_dir_all(&temp_dir);
     let db_path = temp_dir.join("queue_test.db");
 
-    let conn = connect_sqlite(&db_path).expect("Database must open");
-    init_schema(&conn).expect("Schema must initialize cleanly");
+    let mut conn = connect_sqlite(&db_path).expect("Database must open");
+    init_schema(&mut conn).expect("Schema must initialize cleanly");
     let conn = Arc::new(Mutex::new(conn));
 
     let mut settings = Settings::default();
     settings.download_dir = temp_dir.to_string_lossy().to_string();
 
-    let qm = QueueManager::new(Arc::clone(&conn), settings.clone());
+    let qm = QueueServiceImpl::new(Arc::clone(&conn), settings.clone());
 
     // 1. Add download into queue (auto_start = false for predictable state)
     let download_id = qm
@@ -36,11 +36,11 @@ async fn test_queue_manager_with_native_database_queries() {
 
     // 2. Verify download is persisted via model query
     {
-        let conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&conn_guard, download_id)
+        let mut conn_guard = conn.lock().unwrap();
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id)
             .expect("Query download must succeed")
             .expect("Item must exist in database");
-        assert_eq!(item.id, download_id);
+        assert_eq!(item.download_id, download_id);
         assert_eq!(item.status, DownloadStatus::Queued);
         assert_eq!(item.filename, "test_file.zip");
     }
@@ -48,8 +48,8 @@ async fn test_queue_manager_with_native_database_queries() {
     // 3. Test pause download
     qm.pause_download(download_id);
     {
-        let conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&conn_guard, download_id)
+        let mut conn_guard = conn.lock().unwrap();
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id)
             .unwrap()
             .unwrap();
         assert_eq!(item.status, DownloadStatus::Paused);
@@ -58,8 +58,8 @@ async fn test_queue_manager_with_native_database_queries() {
     // 4. Test delete download
     qm.delete_download(download_id, false);
     {
-        let conn_guard = conn.lock().unwrap();
-        let item = idm_lib::model::database::downloads::select_download_by_id(&conn_guard, download_id).unwrap();
+        let mut conn_guard = conn.lock().unwrap();
+        let item = idm_lib::model::DownloadItem::find(&mut conn_guard, download_id).unwrap();
         assert!(item.is_none());
     }
 

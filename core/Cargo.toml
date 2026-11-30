@@ -1,6 +1,6 @@
 [package]
 name = "internet-downloader"
-version = "1.0.0"
+version = "0.1.0"
 edition = "2021"
 authors = ["1nternet Downloader Team"]
 license = "GPL-3.0-or-later"
@@ -23,32 +23,73 @@ tokio = { version = "1.42", features = ["full"] }
 futures = "0.3"
 
 # Networking
-reqwest = { version = "0.12", features = ["stream", "rustls-tls"], default-features = false }
+reqwest = { version = "0.12", features = ["stream", "rustls-tls", "socks", "cookies"], default-features = false }
 bytes = "1.7"
 url = "2.5"
+# RSS / Atom feeds (already in the dependency tree)
+roxmltree = "0.20"
 urlencoding = "2.1"
 
 # Database
-rusqlite = { version = "0.32", features = ["bundled"] }
 
 # Serialization & System
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# Web interface sign-in (HTTP Basic)
+base64 = "0.22"
+# Click'n'Load encrypted links (AES-128-CBC)
+aes = "0.8"
+cbc = "0.1"
+# Search plugins: "html" plugins match result rows with a pattern
+regex = "1"
 directories = "5.0"
 chrono = { version = "0.4", features = ["serde"] }
 parking_lot = "0.12"
 thiserror = "2.0"
 anyhow = "1.0"
 sha2 = "0.10"
+# MD5 and SHA-1 for checking downloads against published checksums
+md-5 = "0.10"
+sha1 = "0.10"
 
 # Logging & Tracing
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
-diesel = { version = "2.4.0", features = ["sqlite"] }
+# SQLite through Diesel (ORM); the SQLite library itself is compiled in (bundled).
+diesel = { version = "2.4.0", features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
+libsqlite3-sys = { version = "0.30", features = ["bundled"] }
+
+# Native open-file dialog (Add torrent); xdg-portal on Linux, no GTK needed.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+# Site-login and proxy passwords go to the OS keychain, never to settings files.
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+# Tray PNG (Windows/macOS tray-icon, Linux StatusNotifierItem)
+image = { version = "0.24", default-features = false, features = ["png"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# System tray icon (GTK-backed on Linux, so Linux uses ksni instead)
+tray-icon = "0.25"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem over D-Bus; no GTK main loop (iced/winit owns the display)
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# kAEGetURL when idr:// opens while the app is already running
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSString"] }
+
+[target.'cfg(not(windows))'.dependencies]
+# OS light/dark mode on macOS and Linux
+dark-light = "1.1"
 
 [build-dependencies]
 cc = "1.1"
+embed-resource = "3.0"
+pkg-config = "0.3"
 
 [profile.dev]
 debug = false
@@ -69,5 +110,8 @@ panic = "abort"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Threading",
+    "Win32_System_Power",
+    "Win32_Storage_FileSystem",
+    "Win32_Networking_WinHttp",
     "Win32_Security"
 ] }

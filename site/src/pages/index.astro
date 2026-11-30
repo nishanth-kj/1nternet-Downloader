@@ -1,0 +1,173 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Navbar from "@/components/Navbar.astro";
+import Footer from "@/components/Footer.astro";
+import DownloadRow from "@/components/DownloadRow.astro";
+import Icon from "@/components/Icon.astro";
+import { SITE_CONFIG, withBase } from "@/lib/site";
+
+const releaseUrl = SITE_CONFIG.releaseUrl;
+const repositoryUrl = SITE_CONFIG.repositoryUrl;
+
+const benefits = [
+  {
+    icon: "layers" as const,
+    title: "Keep everything together",
+    text: "See active, paused, and finished downloads in one straightforward list.",
+  },
+  {
+    icon: "pause-circle" as const,
+    title: "Pick up where you left off",
+    text: "Pause a download when you need to and continue it later when the server supports it.",
+  },
+  {
+    icon: "shield" as const,
+    title: "Made for reliable downloads",
+    text: "The desktop app validates download responses before saving your files.",
+  },
+];
+
+const steps = [
+  "Install the Windows desktop app.",
+  "Add a file link or send one from the browser extension.",
+  "Follow the progress, pause, resume, or open the finished file.",
+];
+---
+
+<BaseLayout>
+  <div class="min-h-screen bg-background text-foreground">
+    <Navbar />
+    <main id="main-content">
+      <section aria-labelledby="hero-heading" class="border-b">
+        <div class="mx-auto grid max-w-6xl gap-14 px-5 py-20 sm:px-8 md:grid-cols-[1.05fr_.95fr] md:items-center md:py-28">
+          <div>
+            <p class="mb-5 text-sm font-semibold text-primary">INTERNET DOWNLOADER</p>
+            <h1 id="hero-heading" class="max-w-xl text-4xl font-bold tracking-tight sm:text-5xl">
+              Downloads, without the clutter.
+            </h1>
+            <p class="mt-6 max-w-lg text-lg leading-8 text-muted-foreground">
+              A simple Windows download manager for keeping files moving,
+              pausing when needed, and seeing what is happening at a glance.
+            </p>
+            <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+              <a
+                href={releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                <Icon name="download" class="h-4 w-4" />
+                <span>Get the desktop app</span>
+              </a>
+              <a
+                href="#how-it-works"
+                class="inline-flex items-center justify-center rounded-md border px-5 py-3 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                See how it works
+              </a>
+            </div>
+            <p class="mt-4 text-sm text-muted-foreground">
+              Windows desktop app · Browser handoff available
+            </p>
+          </div>
+
+          <div class="rounded-xl border bg-card p-3 shadow-sm" aria-label="Download queue preview">
+            <div class="overflow-hidden rounded-lg border bg-background">
+              <div class="flex items-center justify-between border-b px-4 py-3 text-sm">
+                <span class="font-semibold">Downloads</span>
+                <span class="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                  2 active
+                </span>
+              </div>
+              <div class="space-y-4 p-4">
+                <DownloadRow name="holiday-photos.zip" progress="74%" status="4.8 MB/s" value="74" />
+                <DownloadRow name="project-files.tar.gz" progress="28%" status="2.1 MB/s" value="28" />
+                <DownloadRow name="readme.pdf" progress="Done" status="Finished" value="100" muted />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" aria-labelledby="features-heading" class="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+        <div class="max-w-2xl">
+          <p class="text-sm font-semibold text-primary">JUST THE ESSENTIALS</p>
+          <h2 id="features-heading" class="mt-3 text-3xl font-bold tracking-tight">
+            One place for your files.
+          </h2>
+        </div>
+        <div class="mt-10 grid gap-5 md:grid-cols-3">
+          {benefits.map((benefit) => (
+            <article class="rounded-lg border bg-card p-6">
+              <Icon name={benefit.icon} class="h-5 w-5 text-primary" />
+              <h3 class="mt-5 font-semibold">{benefit.title}</h3>
+              <p class="mt-2 text-sm leading-6 text-muted-foreground">{benefit.text}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="how-it-works" aria-labelledby="how-heading" class="border-y bg-muted/40">
+        <div class="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+          <div class="max-w-2xl">
+            <p class="text-sm font-semibold text-primary">HOW IT WORKS</p>
+            <h2 id="how-heading" class="mt-3 text-3xl font-bold tracking-tight">
+              Start in three small steps.
+            </h2>
+          </div>
+          <ol class="mt-10 grid gap-8 md:grid-cols-3">
+            {steps.map((step, index) => (
+              <li class="flex gap-4">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                  {index + 1}
+                </span>
+                <p class="pt-1 text-sm leading-6 text-muted-foreground">{step}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section id="download" aria-labelledby="download-heading" class="mx-auto max-w-3xl px-5 py-20 text-center sm:px-8">
+        <Icon name="download" class="mx-auto h-7 w-7 text-primary" />
+        <h2 id="download-heading" class="mt-5 text-3xl font-bold tracking-tight">
+          Ready when you are.
+        </h2>
+        <p class="mt-4 text-muted-foreground">
+          Build from source, grab a GitHub Release when one exists, or load the browser extension unpacked.
+          Signed installers are not published yet.
+        </p>
+        <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <a
+            href={withBase("/download/")}
+            class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Icon name="download" class="h-4 w-4" />
+            <span>How to get 1IDM</span>
+          </a>
+          <a
+            href={releaseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center rounded-md border px-5 py-3 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            GitHub Releases
+          </a>
+          <a
+            href={repositoryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-2 rounded-md border px-5 py-3 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            <Icon name="github" class="h-4 w-4" />
+            <span>Source</span>
+          </a>
+        </div>
+        <p class="mt-5 text-xs text-muted-foreground">
+          Windows desktop is the main target. Android is a sideloaded APK. Review the docs before installing.
+        </p>
+      </section>
+    </main>
+    <Footer />
+  </div>
+</BaseLayout>

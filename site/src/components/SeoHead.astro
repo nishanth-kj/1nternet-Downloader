@@ -1,0 +1,194 @@
+---
+import { SITE_CONFIG, withBase } from "@/lib/site";
+
+export interface Props {
+  title?: string;
+  description?: string;
+  canonicalPath?: string;
+  noindex?: boolean;
+  includeSoftwareSchema?: boolean;
+}
+
+const {
+  title = SITE_CONFIG.defaultTitle,
+  description = SITE_CONFIG.description,
+  canonicalPath = "/",
+  noindex = false,
+  includeSoftwareSchema = true,
+} = Astro.props;
+
+const canonicalUrl = new URL(
+  canonicalPath.replace(/^\/+/, ""),
+  SITE_CONFIG.siteUrl,
+).toString();
+
+const ogImageUrl = new URL("logo.png", SITE_CONFIG.siteUrl).toString();
+const ogImageAlt = "1IDM — 1nternet Downloader application icon and brand mark";
+const robotsContent = noindex
+  ? "noindex, follow"
+  : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_CONFIG.siteUrl}#website`,
+      url: SITE_CONFIG.siteUrl,
+      name: SITE_CONFIG.shortTitle,
+      alternateName: ["1IDM", "1nternet Downloader"],
+      description: SITE_CONFIG.description,
+      inLanguage: "en-US",
+      publisher: {
+        "@id": `${SITE_CONFIG.siteUrl}#author`,
+      },
+    },
+    {
+      "@type": "Person",
+      "@id": `${SITE_CONFIG.siteUrl}#author`,
+      name: SITE_CONFIG.authorName,
+      url: SITE_CONFIG.authorUrl,
+      sameAs: [SITE_CONFIG.authorUrl, SITE_CONFIG.repositoryUrl],
+    },
+    {
+      "@type": "WebPage",
+      "@id": `${canonicalUrl}#webpage`,
+      url: canonicalUrl,
+      name: title,
+      description,
+      isPartOf: { "@id": `${SITE_CONFIG.siteUrl}#website` },
+      about: { "@id": `${SITE_CONFIG.siteUrl}#software` },
+      inLanguage: "en-US",
+      primaryImageOfPage: {
+        "@type": "ImageObject",
+        url: ogImageUrl,
+        width: 256,
+        height: 256,
+        caption: ogImageAlt,
+      },
+    },
+    ...(includeSoftwareSchema
+      ? [
+          {
+            "@type": "SoftwareApplication",
+            "@id": `${SITE_CONFIG.siteUrl}#software`,
+            name: "1IDM (1nternet Downloader)",
+            alternateName: "1nternet Downloader",
+            applicationCategory: "UtilitiesApplication",
+            operatingSystem: "Windows 10, Windows 11, Android",
+            softwareVersion: SITE_CONFIG.version,
+            description:
+              "A fast native download manager for Windows and Android with segmented HTTP(S) downloads, pause and resume recovery, response validation, BitTorrent support, and browser extension handoff.",
+            url: SITE_CONFIG.siteUrl,
+            downloadUrl: SITE_CONFIG.releaseUrl,
+            installUrl: SITE_CONFIG.releaseUrl,
+            softwareHelp: `${SITE_CONFIG.repositoryUrl}/tree/main/docs`,
+            license: SITE_CONFIG.licenseUrl,
+            image: ogImageUrl,
+            author: { "@id": `${SITE_CONFIG.siteUrl}#author` },
+            offers: {
+              "@type": "Offer",
+              price: "0",
+              priceCurrency: "USD",
+              availability: "https://schema.org/InStock",
+            },
+            featureList: [
+              "Multi-segment HTTP and HTTPS download acceleration",
+              "Pause and resume with server byte-range validation",
+              "Queue management with active, paused, and completed views",
+              "Browser extension handoff for Chrome, Edge, Brave, Opera, Firefox, and Safari",
+              "BitTorrent and magnet link support",
+              "Companion Android download manager app",
+            ],
+          },
+          {
+            "@type": "HowTo",
+            "@id": `${SITE_CONFIG.siteUrl}#howto`,
+            name: "How to start downloading with 1IDM",
+            description: "Install 1IDM on Windows, add a file link or use the browser extension, and manage your downloads.",
+            step: [
+              {
+                "@type": "HowToStep",
+                position: 1,
+                name: "Install the Windows desktop app",
+                text: "Install the Windows desktop app.",
+                url: SITE_CONFIG.releaseUrl,
+              },
+              {
+                "@type": "HowToStep",
+                position: 2,
+                name: "Add a file link",
+                text: "Add a file link or send one from the browser extension.",
+              },
+              {
+                "@type": "HowToStep",
+                position: 3,
+                name: "Manage progress",
+                text: "Follow the progress, pause, resume, or open the finished file.",
+              },
+            ],
+          },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              {
+                "@type": "ListItem",
+                position: 1,
+                name: "Home",
+                item: SITE_CONFIG.siteUrl,
+              },
+            ],
+          },
+        ]
+      : []),
+  ],
+};
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta name="keywords" content={SITE_CONFIG.keywords.join(", ")} />
+<meta name="author" content={SITE_CONFIG.authorName} />
+<meta name="creator" content={SITE_CONFIG.authorName} />
+<meta name="publisher" content={SITE_CONFIG.brand} />
+<meta name="application-name" content={SITE_CONFIG.brand} />
+<meta name="robots" content={robotsContent} />
+<meta name="googlebot" content={robotsContent} />
+<meta name="referrer" content="strict-origin-when-cross-origin" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfcfc" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#262626" />
+
+<link rel="canonical" href={canonicalUrl} />
+<link rel="icon" type="image/svg+xml" href={withBase("/logo.svg")} />
+<link rel="icon" type="image/png" sizes="256x256" href={withBase("/logo.png")} />
+<link rel="icon" href={withBase("/favicon.ico")} sizes="any" />
+<link rel="apple-touch-icon" href={withBase("/logo.png")} />
+<link rel="sitemap" href={withBase("/sitemap-index.xml")} />
+<link rel="alternate" type="text/plain" href={withBase("/llms.txt")} title="LLMs site summary" />
+
+<!-- Open Graph -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content={SITE_CONFIG.brand} />
+<meta property="og:locale" content="en_US" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonicalUrl} />
+<meta property="og:image" content={ogImageUrl} />
+<meta property="og:image:secure_url" content={ogImageUrl} />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="256" />
+<meta property="og:image:height" content="256" />
+<meta property="og:image:alt" content={ogImageAlt} />
+
+<!-- Twitter / X Card -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImageUrl} />
+<meta name="twitter:image:alt" content={ogImageAlt} />
+
+<!-- Schema.org JSON-LD (SEO & AI Answer Engines) -->
+<script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />

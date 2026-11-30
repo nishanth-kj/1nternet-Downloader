@@ -1,0 +1,4 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/classic_chrome" />
+    <stroke android:width="0.5dp" android:color="@color/idm_divider" android:dashWidth="0dp" />
+</shape>

@@ -1,54 +1,47 @@
 use crate::exception::{DatabaseException, Result};
-use rusqlite::Connection;
+use diesel::connection::SimpleConnection;
+use diesel::Connection;
+pub use diesel::sqlite::SqliteConnection;
 use std::path::{Path, PathBuf};
 
-/// SQLite database connection helper utility for managing connections and schema pragmas
+/// Opens the app's SQLite database through Diesel.
 pub struct DbConnection;
 
 impl DbConnection {
-    /// Opens an optimized SQLite connection with WAL mode and foreign key constraints enabled
-    pub fn open<P: AsRef<Path>>(path: P) -> Result<Connection> {
+    /// Opens (creating if needed) a database with WAL, foreign keys and a busy timeout.
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<SqliteConnection> {
         let path_ref = path.as_ref();
         if let Some(parent) = path_ref.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-
-        let conn = Connection::open(path_ref).map_err(|e| {
+        let mut conn = SqliteConnection::establish(&path_ref.to_string_lossy()).map_err(|e| {
             DatabaseException::Sqlite(format!("Failed to open SQLite database at {:?}: {}", path_ref, e))
         })?;
-
-        // Enable Write-Ahead Logging (WAL) for high concurrency
-        conn.execute_batch(
+        conn.batch_execute(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              PRAGMA temp_store = MEMORY;
-             PRAGMA busy_timeout = 5000;"
+             PRAGMA busy_timeout = 5000;",
         )
-        .map_err(|e| {
-            DatabaseException::Sqlite(format!("Failed to configure SQLite connection pragmas: {}", e))
-        })?;
-
+        .map_err(|e| DatabaseException::Sqlite(format!("Failed to configure SQLite connection pragmas: {}", e)))?;
         Ok(conn)
     }
 
-    /// Resolves the canonical database path in application data directory
+    /// The database file in the app data folder.
     pub fn default_path() -> PathBuf {
         crate::config::Config::database_path()
     }
 
-    /// Opens the default persistent SQLite connection
-    pub fn open_default() -> Result<Connection> {
+    pub fn open_default() -> Result<SqliteConnection> {
         Self::open(Self::default_path())
     }
 }
 
-/// Convenience standalone function to connect to SQLite
-pub fn connect_sqlite<P: AsRef<Path>>(path: P) -> Result<Connection> {
+pub fn connect_sqlite<P: AsRef<Path>>(path: P) -> Result<SqliteConnection> {
     DbConnection::open(path)
 }
 
-/// Convenience standalone function to connect to default database
-pub fn connect_default_sqlite() -> Result<Connection> {
+pub fn connect_default_sqlite() -> Result<SqliteConnection> {
     DbConnection::open_default()
 }

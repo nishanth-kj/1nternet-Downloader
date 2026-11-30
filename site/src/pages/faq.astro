@@ -1,0 +1,55 @@
+---
+import DocPage from "@/layouts/DocPage.astro";
+import { SITE_CONFIG, withBase } from "@/lib/site";
+---
+
+<DocPage
+  title="FAQ | 1IDM"
+  description="Answers about 1IDM resume, torrents, Android, the browser extension, and the license."
+  canonicalPath="/faq/"
+>
+  <p class="text-sm font-semibold text-primary">FAQ</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Questions</h1>
+
+  <h2 class="mt-10 text-xl font-semibold">Is this Internet Download Manager (IDM)?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    No. 1IDM is an independent project. It uses its own code, icons and package name
+    (<code>com.nishanth_kj.internetdownloader</code>). It is not a clone of Tonec IDM.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Does pause and resume actually continue?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Yes, when the server answers HTTP 206 with a matching <code>Content-Range</code>, including
+    the same total size the probe saw. Segmented desktop downloads also save the segment map in
+    SQLite so a restart can continue the pre-sized <code>.idm_tmp</code> file. If the server
+    ignores <code>Range</code>, the download falls back to a single connection (or starts over).
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Are torrents supported?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Desktop uses libtorrent (magnet, HTTP <code>.torrent</code>, local file). Android uses
+    libtorrent4j. Only use torrents you have a right to download. Test magnets in this project
+    are Linux distribution images.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">Why is there no installer?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Sprint 0.1.0 still ships from source and GitHub Actions artifacts. Signed Windows/macOS/Linux
+    packages are on the roadmap, not in this tree yet. See
+    <a class="text-primary underline-offset-2 hover:underline" href={withBase("/download/")}>Download</a>.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">How does the browser extension work?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    It never saves the file. It asks the OS to open <code>idr://…</code>, which starts 1IDM or
+    hands the URL to the already-running instance.
+  </p>
+
+  <h2 class="mt-10 text-xl font-semibold">What is the license?</h2>
+  <p class="mt-3 text-muted-foreground leading-7">
+    Free for individuals, education, non-profits and companies of three people or fewer.
+    Larger companies need a Company License through GitHub Sponsors. Details:
+    <a class="text-primary underline-offset-2 hover:underline" href={withBase("/license/")}>License</a>
+    and the <a class="text-primary underline-offset-2 hover:underline" href={SITE_CONFIG.licenseUrl}>LICENSE</a> file.
+  </p>
+</DocPage>

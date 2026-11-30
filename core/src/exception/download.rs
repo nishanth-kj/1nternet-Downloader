@@ -4,6 +4,9 @@ use thiserror::Error;
 
 #[derive(Error, Debug, Clone)]
 pub enum DownloadException {
+    #[error("{0}")]
+    Unsupported(String),
+
     #[error("Download was cancelled by user")]
     Cancelled,
 
@@ -56,6 +59,7 @@ impl DownloadException {
 impl BaseException for DownloadException {
     fn code(&self) -> i32 {
         match self {
+            Self::Unsupported(_) => ErrorCode::UnsupportedContent.code(),
             Self::Cancelled => ErrorCode::Cancelled.code(),
             Self::Paused => ErrorCode::Paused.code(),
             Self::SegmentFailed { .. } => ErrorCode::SegmentFailed.code(),
@@ -70,6 +74,7 @@ impl BaseException for DownloadException {
 
     fn value(&self) -> &str {
         match self {
+            Self::Unsupported(_) => ErrorCode::UnsupportedContent.value(),
             Self::Cancelled => ErrorCode::Cancelled.value(),
             Self::Paused => ErrorCode::Paused.value(),
             Self::SegmentFailed { .. } => ErrorCode::SegmentFailed.value(),
@@ -86,7 +91,7 @@ impl BaseException for DownloadException {
         match self {
             Self::Cancelled | Self::Paused | Self::UnknownFileSize => None,
             Self::SegmentFailed { segment_id, .. } => Some(segment_id),
-            Self::SplitFailed(msg) => Some(msg),
+            Self::SplitFailed(msg) | Self::Unsupported(msg) => Some(msg),
             Self::ChecksumMismatch { expected, .. } => Some(expected),
             Self::WorkerStalled(msg) => Some(msg),
             Self::MaxRetriesExceeded { retries, .. } => Some(retries),

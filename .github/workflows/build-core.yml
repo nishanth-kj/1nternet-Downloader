@@ -2,13 +2,14 @@ name: Build Windows App
 
 on:
   push:
-    branches: [main, master, "feat/**"]
+    # Feature branches are built by their pull request; building them on push too doubled every run.
+    branches: [main, master, "sprint_*"]
     paths:
       - "core/**"
       - "browser/**"
       - ".github/workflows/build-core.yml"
   pull_request:
-    branches: [main, master]
+    branches: [main, master, "sprint_*"]
     paths:
       - "core/**"
       - "browser/**"
@@ -18,60 +19,215 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
-  CMAKE_BUILD_PARALLEL_LEVEL: 4
+permissions:
+  contents: read
 
 jobs:
-  build-windows:
-    name: Build Windows (x64)
-    runs-on: windows-latest
-
+  extensions:
+    name: Browser extensions (syntax and sync)
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Validate browser extensions
+      - name: Check every copy and their drift
         shell: bash
         run: |
           for b in chrome edge brave opera firefox safari; do
             node --check "browser/$b/background.js"
             node --check "browser/$b/popup.js"
+            node --check "browser/$b/content.js"
+            node --check "browser/$b/options.js"
           done
           for b in edge brave opera firefox safari; do
             cmp browser/chrome/popup.js "browser/$b/popup.js"
+            cmp browser/chrome/content.js "browser/$b/content.js"
+            cmp browser/chrome/popup.html "browser/$b/popup.html"
+            cmp browser/chrome/popup.css "browser/$b/popup.css"
+            cmp browser/chrome/options.html "browser/$b/options.html"
+            cmp browser/chrome/options.js "browser/$b/options.js"
             diff <(grep -v '^//' browser/chrome/background.js) <(grep -v '^//' "browser/$b/background.js")
           done
 
-      - name: Export GitHub Actions cache for vcpkg
-        uses: actions/github-script@v9
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    env:
+      # Bump when the vcpkg commit or triplet changes, to start a fresh libtorrent cache.
+      VCPKG_COMMIT: 94a541197763a4f449a1b91478df48c0584a6256
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          workspaces: core
+          cache-on-failure: true
+
+      # libtorrent with Boost and OpenSSL takes 20-40 min to compile, so CI downloads a
+      # prebuilt copy from the GitHub Release named in core/deps-prebuilt.txt, together
+      # with FFmpeg (DLL build, in x64-windows/tools/ffmpeg). vcpkg below only runs if
+      # that download fails. build.rs puts both next to 1idm.exe.
+      - name: Download prebuilt libtorrent and FFmpeg
+        id: prebuilt
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = (Get-Content core/deps-prebuilt.txt -Raw).Trim()
+          gh release download $tag --repo ${{ github.repository }} -p deps-x64-windows.zip -D $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP/deps-x64-windows.zip" -DestinationPath core/vcpkg_installed -Force
+          if (-not (Test-Path core/vcpkg_installed/x64-windows/lib/torrent-rasterbar.lib)) { throw "prebuilt archive is incomplete" }
+
+      - name: Restore libtorrent from cache
+        id: lt-cache
+        if: steps.prebuilt.outcome != 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: core/vcpkg_installed
+          key: libtorrent-${{ runner.os }}-x64-${{ env.VCPKG_COMMIT }}-${{ hashFiles('core/vcpkg.json', 'core/vcpkg-triplets/**') }}
 
       - name: Set up vcpkg
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgDirectory: ${{ runner.workspace }}/vcpkg
-          vcpkgGitCommitId: 94a541197763a4f449a1b91478df48c0584a6256
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
 
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Configure CMake
+      # Only libtorrent is needed (core/vcpkg.json). build.rs reads it from
+      # core/vcpkg_installed/x64-windows and copies the runtime DLLs.
+      - name: Install libtorrent
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
         run: |
-          cmake -S core -B core/out -G "Ninja Multi-Config" `
-            -DCMAKE_TOOLCHAIN_FILE="${{ runner.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_INSTALLED_DIR="${{ github.workspace }}/core/vcpkg_installed"
+          & "$env:VCPKG_ROOT/vcpkg" install `
+            --x-manifest-root=core `
+            --x-install-root=core/vcpkg_installed `
+            --overlay-triplets=core/vcpkg-triplets `
+            --triplet x64-windows
 
-      - name: Build Application
-        run: cmake --build core/out --config Release --parallel
+      # Saved right away, so a later build or test failure doesn't lose it.
+      - name: Save libtorrent to cache
+        if: steps.prebuilt.outcome != 'success' && steps.lt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: core/vcpkg_installed
+          key: ${{ steps.lt-cache.outputs.cache-primary-key }}
+
+      - name: Build (release)
+        working-directory: core
+        run: cargo build --release --locked
+
+      # Test executables can land outside the folders build.rs copies DLLs into, so put
+      # libtorrent's DLL folder on PATH for them.
+      - name: Test
+        working-directory: core
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\vcpkg_installed\x64-windows\bin;$env:PATH"
+          cargo test --release --locked
+
+      - name: Unsigned zip (and Inno Setup if iscc exists)
+        working-directory: core
+        shell: pwsh
+        run: powershell -File packaging/windows/pack.ps1
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: InternetDownloader-Windows-x64
+          name: 1nternet-Downloader-Windows-x64
           path: |
-            core/out/Release/InternetDownloader.exe
-            core/out/Release/*.dll
+            core/target/release/1idm.exe
+            core/target/release/torrent-rasterbar.dll
+            core/target/release/libssl-3-x64.dll
+            core/target/release/libcrypto-3-x64.dll
+            core/target/release/ffmpeg.exe
+            core/target/release/ffprobe.exe
+            core/target/release/1idm-windows-x64.zip
+
+  build-linux:
+    name: Build Linux (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install libtorrent and build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          cache-on-failure: true
+
+      - name: Build (release)
+        working-directory: core
+        run: cargo build --release --locked
+
+      - name: Test
+        working-directory: core
+        run: cargo test --release --locked
+
+      - name: Unsigned tar.gz
+        working-directory: core
+        run: bash packaging/linux/pack.sh
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1nternet-Downloader-Linux-x64
+          path: |
+            core/target/release/1idm
+            core/target/release/1idm-linux-x64.tar.gz
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install libtorrent
+        run: brew install pkg-config libtorrent-rasterbar
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          cache-on-failure: true
+
+      - name: Build (release)
+        working-directory: core
+        run: cargo build --release --locked
+
+      - name: Test
+        working-directory: core
+        run: cargo test --release --locked
+
+      - name: Unsigned .app bundle
+        working-directory: core
+        run: bash packaging/macos/build-app.sh
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: 1nternet-Downloader-macOS-arm64
+          path: |
+            core/target/release/1idm
+            core/target/release/1nternet Downloader.app

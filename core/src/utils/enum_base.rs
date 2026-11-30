@@ -84,6 +84,12 @@ macro_rules! define_code_value_enum {
             }
         }
 
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}", self.value())
+            }
+        }
+
         impl $crate::utils::BaseEnum<$code_type, $val_type> for $name {
             fn code(&self) -> $code_type {
                 self.code()

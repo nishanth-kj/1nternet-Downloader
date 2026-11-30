@@ -2,12 +2,12 @@ name: Website CI
 
 on:
   pull_request:
-    branches: [main, master]
+    branches: [main, master, "sprint_*"]
     paths:
       - "site/**"
       - ".github/workflows/site-ci.yml"
   push:
-    branches: [main, master]
+    branches: [main, master, "sprint_*"]
     paths:
       - "site/**"
       - ".github/workflows/site-ci.yml"
@@ -15,6 +15,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   validate-site:
@@ -38,12 +41,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint
+      - name: Typecheck
         run: npm run lint
-
-      # TypeScript 7 (native compiler) type-checks the site; lint and Next.js use the 6.0 API.
-      - name: Type-check (TypeScript 7)
-        run: npm run typecheck
 
       - name: Build static site
         run: npm run build

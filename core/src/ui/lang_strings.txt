@@ -1,0 +1,439 @@
+%f = file path, %n = file name, %u = address. Also runs for finished torrents.
+%f is replaced with the file's path. The default is Microsoft Defender on Windows.
+1nternet Downloader
+24-hour, empty = don't start
+7-Zip
+Actual size
+Add
+Add a feed
+Add batch download…
+Add links from clipboard
+Add magnet or .torrent link…
+Add new download…
+Add the date to new file names
+Add these trackers to every new torrent (one per line)
+Add to addresses
+Add to file names
+Address rewrite: change links before they are checked (regular expressions).
+Advanced
+All time
+Allow other devices on my network (phone, other computers)
+Also delete the downloaded files from disk
+Announce to all trackers and tiers
+Anonymous mode (hide the client name)
+Appearance
+Applies to downloads started after saving.
+Apply
+Archive passwords (tried in order)
+Archives
+Arguments
+Ask before removing downloads
+Back up now
+Ban
+Browser links (idr://) and batch downloads always use the default folder.
+Cancel
+Categories pane
+Category (save folder)…
+Changes apply to downloads you add or restart from now on.
+Changes on this page are saved right away.
+Check HTTPS tracker certificates
+Check feeds every
+Check for a newer version
+Check for a newer version when the app starts
+Check for updates
+Check now
+Clear
+Click'n'Load: accept links from websites' download buttons (127.0.0.1:9666)
+Close
+Column choice, sort order and pane visibility are under the View menu and are remembered automatically.
+Comment…
+Connect
+Connection
+Connections per server (overrides the number above; * matches anything, e.g. *.example.com)
+Control downloads from a web browser
+Convert to MP3
+Convert video streams (.m3u8) to .mp4 with FFmpeg when it's installed
+Copy
+Copy address
+Crawler rules (Link Grabber)
+Create portable version…
+Create torrent…
+Ctrl +
+DHT (distributed tracker)
+Default download folder
+Delete
+Delete the archive (all parts) after extracting
+Details pane
+Don't ask me again (change it in Options)
+Don't show this dialog again
+Download
+Download Later
+Download all
+Download first and last pieces first (preview)
+Download pieces in order (sequential)
+Download pieces in order (sequential) for new torrents
+Download progress colour
+Download quota: stop starting downloads after
+Download window / properties
+Downloads
+Each block shows a group of pieces; darker means more of that group is downloaded.
+Edit address…
+Encryption
+Exit
+Export download list…
+Export language template
+Export settings…
+Extract archives when they finish (zip, rar, 7z, tar; multi-part too)
+Extract into
+Extract now
+Extraction: if a file exists
+FFmpeg (joins video and audio, converts streams)
+File names: change names of new downloads (regular expressions).
+File types
+Files
+Files and priorities…
+Find
+Find router
+Folders can use %server%, %date%, %year%, %month%, %day% and %content_type%.
+Follow links
+Force reannounce
+Force recheck
+Force start
+Force start (ignore the limit)
+Force start (skip the queue)
+From
+General
+Get FFmpeg
+Get yt-dlp
+Hashing files… this can take a while for large folders.
+Hide menu items
+If the file name exists
+Import download list…
+Import settings…
+Import…
+Install a new one
+Installed search plugins:
+Internet protocol
+Into a folder named after the archive
+Keep running in the system tray when the window is closed
+Keep seeding finished torrents
+Keep the computer awake while downloading
+Keep the original name
+Keyboard shortcuts
+Keyboard shortcuts & about…
+Keyboard shortcuts (Ctrl + letter)
+Language
+Leave a box empty for the system's default sound; or type the path to a .wav file.
+Leave these files out when extracting (e.g. *.txt)
+Limits (KB/s, 0 = none)
+Link filter: links matching these patterns are left out (e.g. */ads/*).
+Link filter: start a pattern with ! to always keep matching links (an exception).
+Link grabber
+Link grabber…
+Loading torrent details… (a magnet link shows them once its metadata arrives)
+Local file
+Local peer discovery (LSD)
+Logs
+MB in
+Matching items (magnet, .torrent or file links) are added automatically. A feed without words only downloads items that appear after it was added. "Check now" uses the saved settings.
+More downloads, reconnect, silent mode
+Move
+Move a torrent's files to the category's folder
+Move down
+Move files to
+Move the file to
+Move to bottom
+Move to top
+Move up
+NAT-PMP port mapping
+Name
+New category
+No category
+No feeds yet.
+No file list yet.
+No saved logins.
+No search plugins installed. Click Install a new one.
+No trackers. DHT and PeX can still find peers.
+None
+None yet: Site grabber › Save as project.
+Not connected to any peers yet.
+Notifications
+Number 01, 02…
+OK
+Off: only this computer can open it. On: anyone on your network who has the password can. Open it by IP address (for example http://192.168.1.20:8780). There is no HTTPS, so use it only on networks you trust.
+One per line. Each line becomes its own tier.
+Only download what you have the right to.
+Open
+Open address in browser
+Open another computer's 1IDM…
+Open folder
+Open in browser
+Open the download window when a download starts
+Options › Advanced can turn this question off.
+Options…
+Outside these hours the normal speed mode applies. A window like 22:00–06:00 runs overnight.
+Packagizer: files whose name matches go to that folder (first match wins).
+Page
+Pages on the same site are followed (up to 300 pages). Files may be on other servers.
+Password
+Passwords are stored in the system keychain, never in settings files.
+Paste
+Paste an http(s) address or a magnet link.
+Paste links (or use Import for .crawljob / link lists). Websites' Click'n'Load buttons also land here.
+Paste links, one per line. Anything that isn't an http(s) or magnet link is skipped, and duplicates are merged.
+Pause
+Pause all
+Peer exchange (PeX)
+Peers
+Peers…
+Pieces
+Play
+Play sounds
+Plugin URL:
+Port
+Power and safety
+Preview (play while downloading)
+Private torrent (no DHT or peer exchange)
+Program
+Proxy
+Proxy script (PAC)
+Put it in a category subfolder (e.g. …\Video)
+RSS
+Reannounce
+Reconnect
+Reconnect now (new IP)
+Reconnect: type upnp as the reconnect command to use the router's UPnP.
+Remove
+Remove all completed…
+Remove finished downloads whose files are gone
+Remove it from the list after
+Remove…
+Rename…
+Reset (start over)
+Resume
+Resume all
+Run a program when a download finishes
+SHA-256
+SOCKS5 also sends name lookups through the proxy. "System settings" uses the HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables.
+Save
+Save as
+Save as project (every 24 h)
+Save each category to its own folder (empty = the default folder)
+Save to
+Scan each finished file for viruses
+Scanner
+Scheduler
+Scheduler…
+Search plugin source:
+Search plugins are small files that tell the app how to search one site; they run inside the app. Only install plugins you trust, and only download what you have the right to.
+Search plugins…
+Search torrents…
+Seeds ≥
+Segmented HTTP(S) and BitTorrent download manager.
+Select a download to see its details. Double-click a row for all properties.
+Select all
+Select none
+Send peer connections through the proxy too
+Show archive contents
+Show each site's icon next to its downloads
+Show the "Download complete" dialog
+Show the file in Explorer when a download finishes
+Show torrents only
+Site
+Site grabber projects (scanned again, new files added)
+Site grabber…
+Site icons
+Site logins
+Site rules (own user agent and proxy per site)
+Size
+Skip (Resume all leaves it)
+Skip all
+Sort new downloads into category subfolders by default
+Speed mode
+Start 1nternet Downloader when I sign in
+Start Download
+Start and stop downloads on a schedule
+Start downloading now
+Start minimized to the tray
+Start page
+Start positions and download progress by connections
+Start seeding it right away
+Statistics…
+Stop after this download
+Super seeding (when sharing a new torrent)
+Tags…
+That doesn't look like an http(s) or magnet link.
+The list now
+The script picks a proxy for each download (Windows); site rules come first.
+The start time resumes every paused or queued download. The finished action runs once, after a scheduled start, when nothing is downloading or waiting. Shut down waits 60 seconds (run "shutdown /a" to cancel on Windows).
+Theme
+Theme and colours…
+This address is already in your list. Adding it again creates a second copy.
+This download is no longer in the list.
+This download uses a single connection (no segment data yet, or the server doesn't support ranges).
+This session
+Torrent
+Torrent details…
+Torrent settings…
+Trackers
+Trackers… (add / reannounce)
+UPnP port mapping
+Uninstall
+Use a different speed at set times
+Use a random port each start
+User
+User agent
+User names and passwords for sites that ask you to sign in. The site also covers its subdomains.
+Video sites
+Waiting for libtorrent… (a magnet link shows details once its metadata arrives)
+Watch the clipboard and offer to download copied links
+Web interface
+Web link
+When a download finishes
+Zoom in
+Zoom out
+days (0 = never; the file is kept)
+down
+empty = don't stop
+hours
+minutes
+stored in the system keychain
+to
+up
+Tasks
+File
+View
+Help
+Priority
+Columns
+Comment
+Rename
+Edit address
+Archive password
+Exit 1nternet Downloader?
+Options
+Add URL
+Batch
+Resume All
+Pause All
+Clear Done
+All Downloads
+Compressed
+Documents
+Music
+Programs
+Video
+Images
+Other
+Torrents
+Seeding
+Unfinished
+Finished
+STATUS
+Downloading
+Queued
+Paused
+Failed
+Link Grabber
+Search
+No downloads yet. Click “Add URL” (Ctrl+N), paste a link, or send one from your browser.
+Nothing matches this category or search.
+Connections
+HTTP Sources
+Speed
+Ready
+items
+active
+No speed limit
+Limit
+Folder
+File Name
+Type
+Downloaded
+Progress
+Status
+Time Left
+Transfer Rate
+Conn.
+Last Try
+Added
+Save Path
+URL
+Save To
+Open .torrent file…
+Add magnet link…
+Test archive
+Speed limit for this download…
+Speed limit
+KB/s for this download (0 = only the global limit)
+Another computer's 1IDM
+Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)
+Subtitles (languages)
+No extra folder when the archive holds a single file or folder
+Deleted archives go to the Recycle Bin
+Extraction folder name
+Archives inside archives to leave packed (e.g. *.exe.zip)
+Row height
+pixels (18–40)
+Look for updates every
+hours while running (0 = only at start)
+File size
+Transfer rate
+Time left
+Address
+Category
+Save to folder
+Mirrors
+From page
+Checksum
+Simultaneous downloads
+Connections per download
+Retries after an error
+Custom limit (KB/s)
+The file was saved as
+Resume capability
+Saved to
+Last try
+Downloaded (web)
+Downloads finished
+Uploaded
+Share ratio
+Downloading / waiting
+Paused / failed
+Add New Download
+Add Batch Download
+Remove Downloads
+About
+Download complete
+Site grabber
+Search plugins
+Plugin source
+Tags
+Statistics
+μTP
+File or folder
+Save .torrent as
+Web seeds
+Piece size
+Listening port
+Maximum connections
+Peers per torrent
+Active downloads
+Active uploads (seeding)
+Active torrents in total
+User name
+Add .torrent files from
+Filter file (.dat / .p2p)
+Download limit
+Upload limit
+Stop at share ratio
+Stop after seeding
+Client name (user agent)
+Download speed
+Upload speed
+Seeds / peers
+Active for
+Seeding for
+Info hash
+Save path
+Create Torrent

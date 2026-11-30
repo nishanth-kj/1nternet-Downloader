@@ -1,0 +1,25 @@
+---
+import { withBase } from "@/lib/site";
+
+interface Props {
+  size?: number;
+  className?: string;
+  alt?: string;
+}
+
+const {
+  size = 32,
+  className = "",
+  alt = "1IDM — 1nternet Downloader logo",
+} = Astro.props;
+---
+
+<img
+  src={withBase("/logo.png")}
+  alt={alt}
+  width={size}
+  height={size}
+  decoding="async"
+  class:list={["inline-block bg-transparent", className]}
+  style="background-color: transparent;"
+/>

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <algorithm>
+#include <map>
 #include <curl/curl.h>
 #include <android/log.h>
 
@@ -61,6 +62,71 @@ namespace idr_android
 
         constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) InternetDownloader/1.0";
 
+        // Settings › Network (proxy, user agent, connect timeout, extra headers) and what the
+        // in-app browser sent with a link (page and cookies), keyed by the link.
+        struct NetOptions
+        {
+            std::string proxy;
+            std::string userAgent;
+            std::string headers; // "Name: value" lines
+            long connectTimeout = 15;
+        };
+        NetOptions g_net;
+        std::map<std::string, std::pair<std::string, std::string>> g_urlHeaders;
+        // Per-download speed limit, bytes/s for each connection of that link (0 = none).
+        std::map<std::string, int64_t> g_urlLimit;
+        std::mutex g_netMutex;
+
+        struct HeaderList
+        {
+            curl_slist *list = nullptr;
+            ~HeaderList()
+            {
+                if (list)
+                    curl_slist_free_all(list);
+            }
+        };
+
+        void ApplyNetOptions(CURL *curl, const std::string &url, HeaderList &extra)
+        {
+            NetOptions o;
+            std::pair<std::string, std::string> req;
+            {
+                std::lock_guard<std::mutex> lock(g_netMutex);
+                o = g_net;
+                auto it = g_urlHeaders.find(url);
+                if (it != g_urlHeaders.end())
+                    req = it->second;
+                auto lim = g_urlLimit.find(url);
+                if (lim != g_urlLimit.end() && lim->second > 0)
+                    curl_easy_setopt(curl, CURLOPT_MAX_RECV_SPEED_LARGE, static_cast<curl_off_t>(lim->second));
+            }
+            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, o.connectTimeout > 0 ? o.connectTimeout : 15L);
+            // libcurl copies string options, so the locals may go away after this.
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, o.userAgent.empty() ? kUserAgent : o.userAgent.c_str());
+            if (!o.proxy.empty())
+                curl_easy_setopt(curl, CURLOPT_PROXY, o.proxy.c_str());
+            if (!req.first.empty())
+                curl_easy_setopt(curl, CURLOPT_REFERER, req.first.c_str());
+            if (!req.second.empty())
+                curl_easy_setopt(curl, CURLOPT_COOKIE, req.second.c_str());
+            size_t start = 0;
+            while (start < o.headers.size())
+            {
+                size_t end = o.headers.find('\n', start);
+                if (end == std::string::npos)
+                    end = o.headers.size();
+                std::string line = o.headers.substr(start, end - start);
+                while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+                    line.pop_back();
+                if (line.find(':') != std::string::npos)
+                    extra.list = curl_slist_append(extra.list, line.c_str());
+                start = end + 1;
+            }
+            if (extra.list)
+                curl_easy_setopt(curl, CURLOPT_HTTPHEADER, extra.list);
+        }
+
         struct ProbeResult
         {
             bool ok{false};
@@ -95,11 +161,11 @@ namespace idr_android
             curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
             curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
+            HeaderList extraHeaders;
+            ApplyNetOptions(curl, url, extraHeaders);
             curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, HeaderCallback);
             curl_easy_setopt(curl, CURLOPT_HEADERDATA, &result);
 
@@ -148,6 +214,31 @@ namespace idr_android
             return total;
         }
 
+        // Shared speed limit for every transfer (bytes per second, 0 = none). Each write
+        // takes its bytes from one budget; a transfer that overdraws it sleeps off the debt.
+        std::atomic<int64_t> g_speedLimit{0};
+        std::mutex g_rateMutex;
+        double g_rateTokens = 0;
+        std::chrono::steady_clock::time_point g_rateLast = std::chrono::steady_clock::now();
+
+        void Throttle(size_t bytes)
+        {
+            const int64_t limit = g_speedLimit.load();
+            if (limit <= 0) return;
+            double waitSeconds = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_rateMutex);
+                const auto now = std::chrono::steady_clock::now();
+                const double elapsed = std::chrono::duration<double>(now - g_rateLast).count();
+                g_rateLast = now;
+                g_rateTokens = std::min(static_cast<double>(limit), g_rateTokens + elapsed * static_cast<double>(limit));
+                g_rateTokens -= static_cast<double>(bytes);
+                if (g_rateTokens < 0) waitSeconds = -g_rateTokens / static_cast<double>(limit);
+            }
+            if (waitSeconds > 0)
+                std::this_thread::sleep_for(std::chrono::duration<double>(std::min(waitSeconds, 5.0)));
+        }
+
         size_t RangeWriteCallback(char *contents, size_t size, size_t nmemb, void *userp)
         {
             auto *ctx = static_cast<RangeWriteContext *>(userp);
@@ -157,6 +248,7 @@ namespace idr_android
                 return 0; // aborts the transfer
 
             size_t total = size * nmemb;
+            Throttle(total);
             if (!ctx->out->write(contents, static_cast<std::streamsize>(total)))
                 return 0;
             if (ctx->downloadedCounter)
@@ -188,11 +280,11 @@ namespace idr_android
                 curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
             }
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-            curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
+            HeaderList extraHeaders;
+            ApplyNetOptions(curl, url, extraHeaders);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, RangeWriteCallback);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
             curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, RangeHeaderCallback);
@@ -251,6 +343,8 @@ namespace idr_android
         std::atomic<Status> status{Status::Queued};
         std::atomic<int> numThreads{4};
         std::atomic<bool> stopRequested{false};
+        /** False when the server doesn't accept ranges: a failure can't continue, only restart. */
+        std::atomic<bool> resumable{true};
 
         std::thread workerThread;
 
@@ -341,6 +435,8 @@ namespace idr_android
             }
 
             auto probe = net::Probe(url);
+            if (probe.ok)
+                resumable = probe.acceptRanges;
             if (probe.ok && probe.contentLength > 0)
             {
                 totalBytes = static_cast<uint64_t>(probe.contentLength);
@@ -582,7 +678,8 @@ namespace idr_android
                        << "\"speed\":" << t->speed.load() << ","
                        << "\"status\":" << static_cast<int>(t->status.load()) << ","
                        << "\"threads\":" << t->numThreads.load() << ","
-                       << "\"isTorrent\":" << (t->isTorrent ? "true" : "false")
+                       << "\"isTorrent\":" << (t->isTorrent ? "true" : "false") << ","
+                       << "\"resumable\":" << (t->resumable.load() ? "true" : "false")
                        << "}";
                     return ss.str();
                 }
@@ -788,6 +885,100 @@ extern "C"
         jboolean deleteFile)
     {
         idr_android::NativeDownloadEngine::GetInstance().RemoveDownload(id, deleteFile == JNI_TRUE);
+    }
+
+    // Static entry points for NativeEngine (used by the download service).
+    JNIEXPORT jstring JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_getAllDownloads(JNIEnv *env, jclass /* cls */)
+    {
+        std::string json = idr_android::NativeDownloadEngine::GetInstance().GetAllDownloadsJson();
+        return env->NewStringUTF(json.c_str());
+    }
+
+    JNIEXPORT jint JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_startDownload(JNIEnv *env, jclass /* cls */, jstring urlStr, jstring destStr, jint threads)
+    {
+        const char *url = env->GetStringUTFChars(urlStr, nullptr);
+        const char *dest = env->GetStringUTFChars(destStr, nullptr);
+        int id = idr_android::NativeDownloadEngine::GetInstance().AddDownload(url, dest, threads);
+        env->ReleaseStringUTFChars(urlStr, url);
+        env->ReleaseStringUTFChars(destStr, dest);
+        return id;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pause(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().PauseDownload(id);
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resume(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().ResumeDownload(id);
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().PauseAll();
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resumeAll(JNIEnv * /* env */, jclass /* cls */)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().ResumeAll();
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setSpeedLimit(JNIEnv * /* env */, jclass /* cls */, jlong bytesPerSecond)
+    {
+        idr_android::net::g_speedLimit.store(bytesPerSecond > 0 ? static_cast<int64_t>(bytesPerSecond) : 0);
+    }
+
+    static std::string JavaString(JNIEnv *env, jstring s)
+    {
+        if (!s)
+            return {};
+        const char *chars = env->GetStringUTFChars(s, nullptr);
+        std::string out = chars ? chars : "";
+        if (chars)
+            env->ReleaseStringUTFChars(s, chars);
+        return out;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setNetworkOptions(JNIEnv *env, jclass /* cls */, jstring proxy, jstring userAgent, jint connectTimeout, jstring headers)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        idr_android::net::g_net.proxy = JavaString(env, proxy);
+        idr_android::net::g_net.userAgent = JavaString(env, userAgent);
+        idr_android::net::g_net.headers = JavaString(env, headers);
+        idr_android::net::g_net.connectTimeout = connectTimeout > 0 ? connectTimeout : 15;
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_restart(JNIEnv * /* env */, jclass /* cls */, jint id)
+    {
+        idr_android::NativeDownloadEngine::GetInstance().RestartDownload(id);
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setUrlSpeedLimit(JNIEnv *env, jclass /* cls */, jstring url, jlong bytesPerConnection)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        std::string key = JavaString(env, url);
+        if (bytesPerConnection > 0)
+            idr_android::net::g_urlLimit[key] = static_cast<int64_t>(bytesPerConnection);
+        else
+            idr_android::net::g_urlLimit.erase(key);
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setRequestHeaders(JNIEnv *env, jclass /* cls */, jstring url, jstring referer, jstring cookies)
+    {
+        std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
+        idr_android::net::g_urlHeaders[JavaString(env, url)] = {JavaString(env, referer), JavaString(env, cookies)};
     }
 
 } // extern "C"
