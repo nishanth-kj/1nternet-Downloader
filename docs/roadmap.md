@@ -35,9 +35,9 @@ Still open:
   still runs `cargo test --release --locked` as the engine/UI unit-test gate.
 - The Astro site now has docs, download, FAQ, privacy and license pages. There is
   still no changelog feed and no generated blog.
-- Packages are unsigned: Windows zip (+ Inno Setup when `iscc` is installed),
-  macOS `.app`, Linux tar.gz. There is no code-signing certificate and no Apple
-  notarization from this Windows box.
+- Packages are unsigned: Windows installer, MSI and zip; macOS `.dmg` (ad-hoc
+  signed); Linux AppImage, `.deb` and tar.gz. There is no code-signing certificate
+  and no Apple notarization.
 
 ## Cross-platform gaps
 
@@ -46,8 +46,8 @@ Still open:
 - macOS `idr://` is declared in `core/packaging/macos/Info.plist` and handled
   while running via `kAEGetURL`. That path needs a Mac to confirm against a real
   browser hand-off.
-- Installers exist as unsigned zip / `.app` / tar.gz recipes. A signed Windows
-  setup and a notarized macOS `.dmg` still need certificates and a Mac.
+- A signed Windows installer and a notarized macOS `.dmg` still need certificates.
+  macOS builds are Apple silicon only.
 
 ## Tooling to update
 

@@ -14,9 +14,12 @@ on:
       - "core/**"
       - "browser/**"
       - ".github/workflows/build-core.yml"
+  # release.yml builds a tagged version through this workflow.
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A fixed name: when called from release.yml, github.workflow is the caller's name.
+  group: build-core-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -132,7 +135,14 @@ jobs:
           $env:PATH = "$PWD\vcpkg_installed\x64-windows\bin;$env:PATH"
           cargo test --release --locked
 
-      - name: Unsigned zip (and Inno Setup if iscc exists)
+      - name: Install Inno Setup and WiX
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          dotnet tool install --global wix --version 6.0.2
+          Join-Path $env:USERPROFILE ".dotnet/tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Unsigned zip, installer and MSI
         working-directory: core
         shell: pwsh
         run: powershell -File packaging/windows/pack.ps1
@@ -149,6 +159,9 @@ jobs:
             core/target/release/ffmpeg.exe
             core/target/release/ffprobe.exe
             core/target/release/1idm-windows-x64.zip
+            core/target/release/1idm-windows-x64.msi
+            core/target/release/1idm-setup-windows-x64.exe
+          if-no-files-found: error
 
   build-linux:
     name: Build Linux (x64)
@@ -185,6 +198,17 @@ jobs:
         working-directory: core
         run: bash packaging/linux/pack.sh
 
+      - name: Unsigned .deb and AppImage
+        working-directory: core
+        env:
+          LINUXDEPLOY_TAG: 1-alpha-20251107-1
+        run: |
+          sudo apt-get install -y --no-install-recommends dpkg-dev
+          url="https://github.com/linuxdeploy/linuxdeploy/releases/download/$LINUXDEPLOY_TAG/linuxdeploy-x86_64.AppImage"
+          curl -fsSL -o "$RUNNER_TEMP/linuxdeploy" "$url"
+          chmod +x "$RUNNER_TEMP/linuxdeploy"
+          LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy" bash packaging/linux/build-packages.sh
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -192,6 +216,9 @@ jobs:
           path: |
             core/target/release/1idm
             core/target/release/1idm-linux-x64.tar.gz
+            core/target/release/1idm-linux-amd64.deb
+            core/target/release/1idm-linux-x86_64.AppImage
+          if-no-files-found: error
 
   build-macos:
     name: Build macOS (arm64)
@@ -201,7 +228,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install libtorrent
-        run: brew install pkg-config libtorrent-rasterbar
+        run: brew install pkg-config libtorrent-rasterbar dylibbundler
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -224,6 +251,10 @@ jobs:
         working-directory: core
         run: bash packaging/macos/build-app.sh
 
+      - name: Unsigned .dmg (libraries bundled, ad-hoc signed)
+        working-directory: core
+        run: bash packaging/macos/build-dmg.sh
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -231,3 +262,5 @@ jobs:
           path: |
             core/target/release/1idm
             core/target/release/1nternet Downloader.app
+            core/target/release/1idm-macos-arm64.dmg
+          if-no-files-found: error
