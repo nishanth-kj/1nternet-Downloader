@@ -1,9 +1,11 @@
 ; Unsigned Inno Setup script. A signed installer needs a code-signing certificate
-; that this repository does not ship. Compile with:
-;   iscc core/packaging/windows/1idm.iss
-; after `cargo build --release` in core/.
+; that this repository does not ship. Build it through pack.ps1 (after
+; `cargo build --release` in core/), which stages the files and runs iscc.
 
 #define MyAppName "1nternet Downloader"
+#ifndef SourceDir
+  #error Run pack.ps1, which passes /DSourceDir
+#endif
 ; pack.ps1 passes the version from the root .version file (/DMyAppVersion=...).
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
@@ -42,14 +44,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\..\target\release\1idm.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\target\release\torrent-rasterbar.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\libssl-3-x64.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\libcrypto-3-x64.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\ffprobe.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\av*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\..\target\release\sw*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+; pack.ps1 passes the folder it staged (/DSourceDir=...): 1idm.exe, libtorrent, OpenSSL,
+; FFmpeg and the Visual C++ runtime.
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\icons\logo.png"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

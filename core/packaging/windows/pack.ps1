@@ -1,5 +1,6 @@
 # Unsigned Windows packages: always a zip; an Inno Setup installer when iscc is found;
-# an MSI when the WiX tool (wix) is on PATH.
+# an MSI when the WiX tool (wix) is on PATH. All three get the same self-contained folder:
+# 1idm.exe, libtorrent and OpenSSL, FFmpeg, and the Visual C++ runtime (app-local).
 # Run from anywhere:  powershell -File core/packaging/windows/pack.ps1
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -8,6 +9,9 @@ $Exe = Join-Path $Release "1idm.exe"
 if (-not (Test-Path $Exe)) {
     throw "missing $Exe - build with: cargo build --release"
 }
+# build.rs copies the DLLs next to 1idm.exe, but a cached CI build skips build.rs, so the
+# unpacked dependency folder is the fallback source.
+$Vcpkg = if ($env:IDR_VCPKG_INSTALLED) { $env:IDR_VCPKG_INSTALLED } else { Join-Path $Root "vcpkg_installed\x64-windows" }
 
 # The root .version file holds the version number, e.g. 0.1.0.
 $VersionFile = Join-Path (Split-Path -Parent $Root) ".version"
@@ -17,19 +21,63 @@ if (Test-Path $VersionFile) {
     if ($line) { $Version = ($line.Trim() -replace "^VERSION=", "") }
 }
 
+function Find-File([string]$Name, [string[]]$Dirs) {
+    foreach ($d in $Dirs) {
+        $p = Join-Path $d $Name
+        if (Test-Path $p) { return $p }
+    }
+    return $null
+}
+
+# Visual C++ runtime DLLs from the newest installed Visual Studio redist folder.
+function Find-VcRuntime {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { return $null }
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { return $null }
+    $crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC") -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue } |
+        Select-Object -First 1
+    if ($crt) { return $crt.FullName }
+    return $null
+}
+
 $Stage = Join-Path $env:TEMP ("1idm-pack-" + [guid]::NewGuid().ToString("n"))
 New-Item -ItemType Directory -Path $Stage | Out-Null
 try {
     Copy-Item $Exe $Stage
-    foreach ($name in @(
-        "torrent-rasterbar.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll",
-        "ffmpeg.exe", "ffprobe.exe"
-    )) {
-        $p = Join-Path $Release $name
-        if (Test-Path $p) { Copy-Item $p $Stage }
+
+    foreach ($name in @("torrent-rasterbar.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll")) {
+        $p = Find-File $name @($Release, (Join-Path $Vcpkg "bin"))
+        if (-not $p) { throw "missing $name (1idm.exe can't start without it)" }
+        Copy-Item $p $Stage
     }
-    Get-ChildItem $Release -Filter "av*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $Stage
-    Get-ChildItem $Release -Filter "sw*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $Stage
+
+    $FfmpegDir = Join-Path $Vcpkg "tools\ffmpeg"
+    if (Test-Path (Join-Path $FfmpegDir "ffmpeg.exe")) {
+        Get-ChildItem $FfmpegDir -File | Where-Object { $_.Extension -in ".dll", ".exe" } | Copy-Item -Destination $Stage
+    } else {
+        foreach ($pattern in @("ffmpeg.exe", "ffprobe.exe", "av*.dll", "sw*.dll")) {
+            Get-ChildItem $Release -Filter $pattern -ErrorAction SilentlyContinue | Copy-Item -Destination $Stage
+        }
+    }
+    if (-not (Test-Path (Join-Path $Stage "ffmpeg.exe"))) {
+        Write-Host "FFmpeg not found; the package will offer Get FFmpeg instead"
+    }
+
+    $Crt = Find-VcRuntime
+    if ($Crt) {
+        foreach ($name in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+            Copy-Item (Join-Path $Crt $name) $Stage
+        }
+    } else {
+        Write-Host "Visual C++ runtime not found; the package needs the VC++ Redistributable installed"
+    }
+
+    Write-Host "packaging:"
+    Get-ChildItem $Stage | ForEach-Object { Write-Host ("  {0,10:N0}  {1}" -f $_.Length, $_.Name) }
+
     $Zip = Join-Path $Release "1idm-windows-x64.zip"
     if (Test-Path $Zip) { Remove-Item $Zip }
     Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $Zip
@@ -49,19 +97,19 @@ try {
     } else {
         Write-Host "wix not on PATH; skipped MSI"
     }
+
+    $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
+    $DefaultIscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+    if (-not $Iscc -and (Test-Path $DefaultIscc)) {
+        $Iscc = Get-Command $DefaultIscc
+    }
+    if ($Iscc) {
+        & $Iscc.Source "/DMyAppVersion=$Version" "/DSourceDir=$Stage" (Join-Path $PSScriptRoot "1idm.iss")
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+        Write-Host "wrote $(Join-Path $Release '1idm-setup-windows-x64.exe') (unsigned)"
+    } else {
+        Write-Host "iscc not found; skipped Inno Setup installer"
+    }
 } finally {
     Remove-Item -Recurse -Force $Stage
-}
-
-$Iscc = Get-Command iscc -ErrorAction SilentlyContinue
-$DefaultIscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-if (-not $Iscc -and (Test-Path $DefaultIscc)) {
-    $Iscc = Get-Command $DefaultIscc
-}
-if ($Iscc) {
-    & $Iscc.Source "/DMyAppVersion=$Version" (Join-Path $PSScriptRoot "1idm.iss")
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
-    Write-Host "wrote $(Join-Path $Release '1idm-setup-windows-x64.exe') (unsigned)"
-} else {
-    Write-Host "iscc not found; skipped Inno Setup installer"
 }
