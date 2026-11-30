@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Unsigned .deb and .AppImage next to the release binary.
+#   .deb      installs /usr/bin/1idm; its Depends line comes from dpkg-shlibdeps, so apt
+#             pulls in libtorrent and the other shared libraries.
+#   .AppImage bundles those libraries with linuxdeploy, so it runs without installing them.
+# Needs dpkg-dev (for dpkg-shlibdeps); the AppImage step also needs LINUXDEPLOY pointing at
+# a linuxdeploy AppImage, and is skipped without it.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BIN="${1:-$ROOT/target/release/1idm}"
+OUTDIR="${2:-$ROOT/target/release}"
+if [[ ! -f "$BIN" ]]; then
+  echo "missing binary: $BIN" >&2
+  exit 1
+fi
+VERSION="$(grep -v '^#' "$ROOT/../.version" 2>/dev/null | grep -m1 . | sed 's/^VERSION=//' | tr -d '[:space:]' || true)"
+VERSION="${VERSION:-0.1.0}"
+ICON="$ROOT/assets/icons/logo.png"
+DESKTOP="$ROOT/packaging/linux/1idm.desktop"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# --- .deb ---
+PKG="$WORK/deb"
+install -Dm755 "$BIN" "$PKG/usr/bin/1idm"
+install -Dm644 "$DESKTOP" "$PKG/usr/share/applications/1idm.desktop"
+install -Dm644 "$ICON" "$PKG/usr/share/icons/hicolor/256x256/apps/1idm.png"
+
+# dpkg-shlibdeps wants a debian/control next to it.
+mkdir -p "$WORK/shlibs/debian"
+printf 'Source: 1idm\n\nPackage: 1idm\nArchitecture: amd64\n' > "$WORK/shlibs/debian/control"
+DEPENDS="$(cd "$WORK/shlibs" && dpkg-shlibdeps -O "$PKG/usr/bin/1idm" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
+
+SIZE="$(du -sk "$PKG/usr" | cut -f1)"
+mkdir -p "$PKG/DEBIAN"
+cat > "$PKG/DEBIAN/control" <<EOF
+Package: 1idm
+Version: $VERSION
+Section: net
+Priority: optional
+Architecture: amd64
+Installed-Size: $SIZE
+Depends: ${DEPENDS:-libc6}
+Recommends: ffmpeg
+Maintainer: 1nternet Downloader <https://github.com/nishanth-kj/1nternet-Downloader>
+Homepage: https://github.com/nishanth-kj/1nternet-Downloader
+Description: Download manager for HTTP, HLS, DASH and BitTorrent
+ 1nternet Downloader splits downloads into parallel connections, resumes them,
+ captures video streams and downloads torrents.
+EOF
+DEB="$OUTDIR/1idm-linux-amd64.deb"
+dpkg-deb --root-owner-group --build "$PKG" "$DEB"
+echo "wrote $DEB (unsigned)"
+
+# --- .AppImage ---
+if [[ -z "${LINUXDEPLOY:-}" || ! -x "$LINUXDEPLOY" ]]; then
+  echo "LINUXDEPLOY not set; skipped AppImage"
+  exit 0
+fi
+APPDIR="$WORK/AppDir"
+install -Dm755 "$BIN" "$APPDIR/usr/bin/1idm"
+(
+  cd "$WORK"
+  export APPIMAGE_EXTRACT_AND_RUN=1 VERSION
+  "$LINUXDEPLOY" --appdir "$APPDIR" \
+    --desktop-file "$DESKTOP" --icon-file "$ICON" --icon-filename 1idm \
+    --output appimage
+)
+APPIMAGE="$(ls "$WORK"/*.AppImage | head -n1)"
+mv "$APPIMAGE" "$OUTDIR/1idm-linux-x86_64.AppImage"
+echo "wrote $OUTDIR/1idm-linux-x86_64.AppImage (unsigned)"

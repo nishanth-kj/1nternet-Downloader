@@ -4,7 +4,10 @@
 ; after `cargo build --release` in core/.
 
 #define MyAppName "1nternet Downloader"
-#define MyAppVersion "0.1.0"
+; pack.ps1 passes the version from the root .version file (/DMyAppVersion=...).
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
 #define MyAppPublisher "1nternet Downloader"
 #define MyAppURL "https://github.com/nishanth-kj/1nternet-Downloader"
 #define MyAppExeName "1idm.exe"

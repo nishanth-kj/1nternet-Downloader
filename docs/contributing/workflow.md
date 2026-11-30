@@ -20,6 +20,7 @@ it in `core/build.rs` and warns if `core/Cargo.toml` disagrees.
 | `build-core.yml` | Checks all six extensions (syntax and drift); builds and tests the desktop app on Windows, Linux and macOS |
 | `build-android.yml` | Cross-compiles curl and builds the APK |
 | `site-ci.yml`, `deploy-site.yml` | Website lint and build, then deploy to GitHub Pages |
+| `release.yml` | On a `v<version>` tag: builds every package and publishes the GitHub release |
 
 Path filters keep, for example, a website-only PR from building the apps. Every workflow
 runs for pushes and PRs on `main` and `sprint_*` branches.
@@ -31,9 +32,24 @@ macOS), runs `cargo build --release` and `cargo test`, and uploads the binary.
 ## Releases
 
 1. Go through the [release checklist](testing.md#release-checklist).
-2. Build the release configurations. On Windows, ship `1idm.exe` together with
-   `torrent-rasterbar.dll`, `libssl-3-x64.dll` and `libcrypto-3-x64.dll`.
-3. Publish a GitHub release with the artifacts, SHA-256 checksums, notes and known limits.
-4. Update the website's download links only after the files are published.
+2. Write the notes in `docs/releases/v<version>.md` (what's new and known limits).
+3. Merge the sprint branch into `main`, then tag that commit `v<version>` (matching
+   `.version`) and push the tag.
+4. `release.yml` checks the tag against `.version`, builds everything through
+   `build-core.yml` and `build-android.yml`, and publishes the GitHub release with
+   `SHA256SUMS.txt`. Versions below 1.0 are marked as pre-releases.
+5. Update the website's download links only after the files are published.
 
-There's no Windows installer yet.
+| Platform | Packages (all unsigned) |
+| --- | --- |
+| Windows x64 | Inno Setup installer `.exe`, `.msi` (WiX), portable `.zip` |
+| macOS arm64 | `.dmg` with libtorrent bundled, ad-hoc signed, not notarized |
+| Linux x64 | `.AppImage` (libraries bundled), `.deb`, `.tar.gz` |
+| Android arm64 | `.apk`, signed with the release key from the `ANDROID_KEYSTORE_*` secrets, or a debug key without them |
+| Browser | one `.zip` per extension copy (not Safari) |
+
+Android release signing needs four repository secrets: `ANDROID_KEYSTORE_BASE64`
+(the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`. Keep the keystore safe: every later version must be signed
+with the same key or phones can't update.
+

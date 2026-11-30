@@ -1,0 +1,37 @@
+<!--
+  Unsigned MSI for 1nternet Downloader. Built by pack.ps1 when the WiX tool is on PATH:
+    wix build core/packaging/windows/1idm.wxs -arch x64 -d Version=0.1.0 -d SourceDir=<stage> -o 1idm-windows-x64.msi
+  SourceDir is the folder pack.ps1 stages (1idm.exe, its DLLs and FFmpeg).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="1nternet Downloader"
+           Manufacturer="1nternet Downloader"
+           Version="$(Version)"
+           UpgradeCode="6B1E4C2D-8A57-4F0B-9D3E-2C71A9F05B14"
+           Scope="perMachine"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of 1nternet Downloader is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="..\..\assets\icons\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nishanth-kj/1nternet-Downloader" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="1nternet Downloader">
+        <Files Include="$(SourceDir)\**" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="StartMenuEntry"
+                  Name="1nternet Downloader"
+                  Target="[INSTALLFOLDER]1idm.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\1nternet Downloader" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Package>
+</Wix>
