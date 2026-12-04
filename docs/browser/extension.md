@@ -15,7 +15,7 @@ Manifest V3, plain JavaScript, no build step. One extension, kept as six copies:
 ## Handing a link to the app
 
 `background.js` opens `idr://<encodeURIComponent(url)>` in a background tab and
-closes it after 1.5 s. Windows passes the URL to `ride.exe`.
+closes it after 1.5 s. Windows passes the URL to `1idm.exe`.
 
 Most file hosts only answer a link that comes with the page it was on and the site's
 cookies (signed, expiring or hotlink-protected links), so both go along:
