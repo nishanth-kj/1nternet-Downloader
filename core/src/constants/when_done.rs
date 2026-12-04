@@ -6,7 +6,7 @@ define_code_value_enum! {
     pub enum WhenDone(i32, &'static str) {
         #[default]
         Nothing(0, "Do nothing"),
-        ExitApp(1, "Exit 1nternet Downloader"),
+        ExitApp(1, "Exit RIDE"),
         Sleep(2, "Put the computer to sleep"),
         ShutDown(3, "Shut down the computer"),
     }

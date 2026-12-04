@@ -1352,7 +1352,7 @@ mod hls_tests {
     }
 }
 
-/// FFmpeg to run: the path set in Options › Advanced, the copy next to 1idm.exe (shipped
+/// FFmpeg to run: the path set in Options › Advanced, the copy next to ride.exe (shipped
 /// like the libtorrent DLLs), the one Get FFmpeg saved, the WinGet install, or PATH.
 /// yt-dlp arguments for Options › Advanced › Video sites (container or audio only, highest resolution).
 pub fn yt_dlp_format_args(format: crate::constants::VideoFormat, max_height: u32) -> Vec<String> {

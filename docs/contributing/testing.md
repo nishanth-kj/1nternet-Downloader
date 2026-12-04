@@ -18,7 +18,7 @@ Run this after any change under `core/src/services/` or `core/cpp/`:
 1. Start a local test server, either `node core/tests/e2e/range_server.js` (port 8765:
    segmented, flaky, small, range-ignoring and 404 files) or one of your own.
 2. Run the app with a scratch `APPDATA` (see [building](../desktop/building.md)).
-3. Send it URLs: `target\debug\1idm.exe "http://127.0.0.1:8765/big.bin"` hands the
+3. Send it URLs: `target\debug\ride.exe "http://127.0.0.1:8765/big.bin"` hands the
    URL to the running instance.
 4. Compare SHA-256s against `%TEMP%\idr-e2e-expected.json`. Check pause, resume,
    restart and remove by hand.
