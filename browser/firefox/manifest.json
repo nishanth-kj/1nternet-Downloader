@@ -44,7 +44,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "internet-downloader@local",
+      "id": "ride@local",
       "strict_min_version": "115.0"
     }
   },

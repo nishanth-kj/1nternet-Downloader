@@ -2,7 +2,6 @@
   Unsigned MSI for RIDE. Built by pack.ps1 when the WiX tool is on PATH:
     wix build core/packaging/windows/ride.wxs -arch x64 -d Version=0.1.0 -d SourceDir=<stage> -o ride-windows-x64.msi
   SourceDir is the folder pack.ps1 stages (ride.exe, its DLLs and FFmpeg).
-  UpgradeCode is kept from 1nternet Downloader so existing MSI installs upgrade in place.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="RIDE"
@@ -11,8 +10,8 @@
            UpgradeCode="6B1E4C2D-8A57-4F0B-9D3E-2C71A9F05B14"
            Scope="perMachine"
            Compressed="yes">
-    <!-- AllowSameVersionUpgrades: the first RIDE MSI may carry the same version as the
-         1IDM MSI it replaces; without it both would stay installed side by side (#158). -->
+    <!-- AllowSameVersionUpgrades: a rebuilt MSI of the same version replaces the installed
+         one instead of being installed next to it. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of RIDE is already installed." />
     <MediaTemplate EmbedCab="yes" />

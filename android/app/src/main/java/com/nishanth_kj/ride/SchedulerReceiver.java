@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -13,8 +13,8 @@ import java.util.Calendar;
  * Android may deliver these alarms a few minutes late to save battery.
  */
 public class SchedulerReceiver extends BroadcastReceiver {
-    static final String START = "com.nishanth_kj.internetdownloader.SCHEDULE_START";
-    static final String STOP = "com.nishanth_kj.internetdownloader.SCHEDULE_STOP";
+    static final String START = "com.nishanth_kj.ride.SCHEDULE_START";
+    static final String STOP = "com.nishanth_kj.ride.SCHEDULE_STOP";
 
     @Override
     public void onReceive(Context context, Intent intent) {

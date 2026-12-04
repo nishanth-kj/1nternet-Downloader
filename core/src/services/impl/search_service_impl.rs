@@ -271,7 +271,7 @@ impl SearchServiceImpl {
         std::fs::write(&path, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
-    /// `%APPDATA%\InternetDownloader\search_plugins`
+    /// `%APPDATA%\RIDE\search_plugins`
     pub fn plugins_dir() -> PathBuf {
         crate::config::Config::app_data_dir().join("search_plugins")
     }

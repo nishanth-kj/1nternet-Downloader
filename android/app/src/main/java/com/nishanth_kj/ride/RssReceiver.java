@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -35,7 +35,7 @@ import org.w3c.dom.NodeList;
  * when a feed is added are only remembered, not downloaded.
  */
 public class RssReceiver extends BroadcastReceiver {
-    static final String CHECK = "com.nishanth_kj.internetdownloader.RSS_CHECK";
+    static final String CHECK = "com.nishanth_kj.ride.RSS_CHECK";
     private static final String TAG = "IDR_Rss";
 
     @Override

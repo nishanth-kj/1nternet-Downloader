@@ -1,7 +1,7 @@
 name: Branding check
 
-# Fails when a line still uses an old product name (1nternet Downloader, 1IDM) and isn't
-# recorded as compatibility or historical in .github/branding-allowlist.json (#152).
+# Fails when a line still uses an old product name and isn't
+# allowed, with a reason, in .github/branding-allowlist.json. RIDE is the only name.
 on:
   push:
     branches: [main, master, "sprint_*"]

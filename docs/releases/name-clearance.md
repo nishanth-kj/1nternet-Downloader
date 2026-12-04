@@ -13,7 +13,6 @@ availability says nothing about trademark rights.
 
 - Proposed name: **RIDE**, expanded as **Rapid Internet Download Engine**
 - Product: download manager (desktop app for Windows, macOS and Linux, Android app, browser extension)
-- Previous name: 1nternet Downloader (1IDM)
 - First checks: 2026-12-04
 
 ## 1. Existing software named RIDE
@@ -78,7 +77,7 @@ Checked on 2026-12-04:
 | Homebrew cask | `ride` | free |
 | Flathub | `io.github.nishanth_kj.ride` | free |
 | WinGet | a `RIDE` package identifier | no match found in a code search of microsoft/winget-pkgs; verify with `winget search RIDE` |
-| Google Play | app title "RIDE" / "RIDE Download Manager" | **not checked**; the app keeps its package id `com.nishanth_kj.internetdownloader`, so only the title changes. Search the Play Console and the store before the release. |
+| Google Play | app title "RIDE" / "RIDE Download Manager" | **not checked**; the package id is `com.nishanth_kj.ride`. Search the Play Console and the store before the release. |
 | Microsoft Store, Mac App Store | "RIDE" | **not checked** (no store listing is planned for this release) |
 
 ## 5. Social handles

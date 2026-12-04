@@ -10,14 +10,11 @@ For a tagged release (`v<version>`). `release.yml` enforces the items marked **(
 4. **(CI)** Every desktop build has torrent support: builds run with
    `IDR_REQUIRE_LIBTORRENT=1`, and the packaging scripts refuse a binary whose
    `--build-info` says `torrent=no` (#146).
-5. **(CI)** The MSI upgrade test passes: `test-msi-upgrade.ps1` installs the released
-   1IDM MSI, upgrades it to the new RIDE MSI and checks data, `idr://` and downgrade
-   handling (#158).
-6. **(CI)** The branding check passes: `node .github/scripts/check-branding.mjs` (#152).
-7. Manual: on a Windows machine with an existing install, the steps in
+5. **(CI)** The branding check passes: `node .github/scripts/check-branding.mjs` (#152).
+6. Manual: on a Windows machine, the steps in
    [testing.md](../contributing/testing.md) (download, pause/resume, a torrent, a link
    from the browser extension).
-8. **(CI)** Packages are signed: Android release key and Linux GPG (required), Windows
+7. **(CI)** Packages are signed: Android release key and Linux GPG (required), Windows
    Authenticode and macOS Developer ID once their certificates exist. Builds
    on `main` and release tags fail without the Android or Linux key
    ([signing.md](signing.md)).

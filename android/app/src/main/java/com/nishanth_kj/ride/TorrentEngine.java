@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.util.Log;
 import java.io.File;

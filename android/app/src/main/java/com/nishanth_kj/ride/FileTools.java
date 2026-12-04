@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.annotation.TargetApi;
 import android.content.ContentResolver;

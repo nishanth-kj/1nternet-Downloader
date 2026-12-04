@@ -15,8 +15,8 @@
 #define MyAppExeName "ride.exe"
 
 [Setup]
-; Keep the legacy AppId so existing 1nternet Downloader installations upgrade in place.
-AppId={{8F3C2A91-4D6B-4E7A-9C11-1IDM01000000}
+; Never change the AppId: later versions find and replace the installed one by it.
+AppId={{ED7FB179-76EB-4DAF-963F-77B67FCD5848}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -43,12 +43,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-
-[InstallDelete]
-; Clean up old binary and shortcuts when upgrading an existing 1nternet Downloader install.
-Type: files; Name: "{app}\1idm.exe"
-Type: files; Name: "{autoprograms}\1nternet Downloader.lnk"
-Type: files; Name: "{autodesktop}\1nternet Downloader.lnk"
 
 [Files]
 ; pack.ps1 passes the folder it staged (/DSourceDir=...): ride.exe, libtorrent, OpenSSL,

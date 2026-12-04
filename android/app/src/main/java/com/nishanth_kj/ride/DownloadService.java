@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -50,10 +50,10 @@ public class DownloadService extends Service {
     private static final int ITEM_DIRECT = 40_000;
     private static final int MAX_ITEM_NOTIFICATIONS = 8;
 
-    static final String ACTION_PAUSE_ALL = "com.nishanth_kj.internetdownloader.PAUSE_ALL";
-    static final String ACTION_RESUME_ALL = "com.nishanth_kj.internetdownloader.RESUME_ALL";
-    static final String ACTION_PAUSE_ONE = "com.nishanth_kj.internetdownloader.PAUSE_ONE";
-    static final String ACTION_RESUME_ONE = "com.nishanth_kj.internetdownloader.RESUME_ONE";
+    static final String ACTION_PAUSE_ALL = "com.nishanth_kj.ride.PAUSE_ALL";
+    static final String ACTION_RESUME_ALL = "com.nishanth_kj.ride.RESUME_ALL";
+    static final String ACTION_PAUSE_ONE = "com.nishanth_kj.ride.PAUSE_ONE";
+    static final String ACTION_RESUME_ONE = "com.nishanth_kj.ride.RESUME_ONE";
     static final String EXTRA_KIND = "kind";
     static final String EXTRA_ID = "id";
 

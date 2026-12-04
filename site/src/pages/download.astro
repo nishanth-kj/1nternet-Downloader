@@ -3,11 +3,14 @@ import DocPage from "@/layouts/DocPage.astro";
 import { SITE_CONFIG } from "@/lib/site";
 // release.yml adds each published release on the site-data branch, and deploy-site.yml builds
 // with that copy (.github/scripts/add-release.mjs); newest first. No GitHub API calls.
-import releases from "@/data/releases.json";
+import releaseData from "@/data/releases.json";
+
+type Release = { tag: string; date: string; files: { name: string; size: number }[] };
+const releases = releaseData as Release[];
 
 type Platform = "windows" | "macos" | "linux" | "android" | "browser";
 
-// Matches both naming schemes: ride-* (0.1.1 on) and 1idm-* (0.1.0).
+// Package file names: ride-<platform>.<ext> (see release.yml).
 const KINDS: { test: RegExp; platform: Platform; label: string; note: string }[] = [
   { test: /-setup-windows-x64\.exe$/, platform: "windows", label: "Windows installer", note: "Windows 10/11, x64 · .exe" },
   { test: /-windows-x64\.msi$/, platform: "windows", label: "Windows MSI", note: "for managed installs · .msi" },
@@ -45,7 +48,7 @@ const latestFiles = latest
   <p class="text-sm font-semibold text-brand-ink">Download</p>
   <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get RIDE</h1>
   <p class="mt-4 text-muted-foreground leading-7">
-    RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader) is free for Windows, macOS, Linux, Android
+    RIDE (Rapid Internet Download Engine) is free for Windows, macOS, Linux, Android
     and the browser. The buttons download the file directly.
   </p>
 
@@ -84,8 +87,7 @@ const latestFiles = latest
 
   <h2 class="mt-12 text-xl font-semibold">All versions</h2>
   <p class="mt-3 text-sm text-muted-foreground leading-7">
-    Every published version with all of its files. Versions before 0.1.1 were published as 1nternet Downloader
-    (<code>1idm-*</code> files).
+    Every published version with all of its files.
   </p>
   <div class="mt-4 space-y-3">
     {

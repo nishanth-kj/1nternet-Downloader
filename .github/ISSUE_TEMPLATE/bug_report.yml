@@ -40,5 +40,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: For the desktop app, the end of `%APPDATA%\InternetDownloader\logs\idr.log`. Remove personal URLs first.
+      description: For the desktop app, the end of `%APPDATA%\RIDE\logs\idr.log`. Remove personal URLs first.
       render: text

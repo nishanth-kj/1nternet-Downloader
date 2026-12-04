@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 /**
  * Static access to the native HTTP engine, so the download service can read progress
@@ -6,7 +6,7 @@ package com.nishanth_kj.internetdownloader;
  */
 public final class NativeEngine {
     static {
-        System.loadLibrary("internetdownloader");
+        System.loadLibrary("ride");
     }
 
     private NativeEngine() {}

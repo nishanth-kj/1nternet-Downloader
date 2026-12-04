@@ -41,8 +41,6 @@ export const SITE_CONFIG = {
     "browser download handoff",
     "BitTorrent download manager",
     "Rust desktop downloader",
-    "1nternet Downloader",
-    "1IDM",
   ],
 } as const;
 

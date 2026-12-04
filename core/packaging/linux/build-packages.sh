@@ -48,9 +48,6 @@ Architecture: amd64
 Installed-Size: $SIZE
 Depends: ${DEPENDS:-libc6}
 Recommends: ffmpeg
-Replaces: 1idm
-Conflicts: 1idm
-Provides: 1idm
 Maintainer: RIDE <https://github.com/nishanth-kj/Rapid-Internet-Download-Engine>
 Homepage: https://github.com/nishanth-kj/Rapid-Internet-Download-Engine
 Description: Download manager for HTTP, HLS, DASH and BitTorrent

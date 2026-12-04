@@ -4,7 +4,7 @@
 
 # RIDE
 
-Rapid Internet Download Engine — a fast download manager for Windows, macOS, Linux and Android, with a browser extension (formerly 1nternet Downloader / 1IDM).
+Rapid Internet Download Engine — a fast download manager for Windows, macOS, Linux and Android, with a browser extension.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)

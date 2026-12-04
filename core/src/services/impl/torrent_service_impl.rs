@@ -159,7 +159,7 @@ impl TorrentServiceImpl {
         let _ = (id, delete_files);
     }
 
-    /// Downloads an http(s) .torrent file into `%APPDATA%\InternetDownloader\torrents\`
+    /// Downloads an http(s) .torrent file into `%APPDATA%\RIDE\torrents\`
     /// and returns its local path, so libtorrent can load it.
     pub async fn fetch_torrent_file(url: &str) -> Result<PathBuf> {
         let dir = crate::config::Config::app_data_dir().join("torrents");
