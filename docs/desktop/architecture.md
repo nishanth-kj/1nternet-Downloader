@@ -1,6 +1,6 @@
 # Desktop architecture
 
-The desktop app is one Rust crate in `core/` (`idm_lib` library plus the `1idm`
+The desktop app is one Rust crate in `core/` (`idm_lib` library plus the `ride`
 binary), with small C and C++ parts compiled by `build.rs`.
 
 ## Source layout

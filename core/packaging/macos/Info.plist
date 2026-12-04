@@ -5,9 +5,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>1nternet Downloader</string>
+	<string>RIDE</string>
 	<key>CFBundleExecutable</key>
-	<string>1idm</string>
+	<string>ride</string>
 	<key>CFBundleIconFile</key>
 	<string>logo</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>1nternet Downloader</string>
+	<string>RIDE</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -32,7 +32,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>1nternet Downloader</string>
+			<string>RIDE</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>idr</string>

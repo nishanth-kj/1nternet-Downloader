@@ -136,7 +136,7 @@ impl WebUiServiceImpl {
             return (403, "text/plain", b"Open this page by IP address (e.g. http://127.0.0.1:8780)".to_vec(), Vec::new());
         }
         if !authorized(req.header("authorization"), &b.user, &b.password) {
-            return (401, "text/plain", b"Sign in required".to_vec(), vec![("WWW-Authenticate", "Basic realm=\"1nternet Downloader\", charset=\"UTF-8\"".into())]);
+            return (401, "text/plain", b"Sign in required".to_vec(), vec![("WWW-Authenticate", "Basic realm=\"RIDE\", charset=\"UTF-8\"".into())]);
         }
         let path = req.path.split('?').next().unwrap_or("");
         if req.method == "GET" {

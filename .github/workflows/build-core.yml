@@ -74,7 +74,7 @@ jobs:
       # libtorrent with Boost and OpenSSL takes 20-40 min to compile, so CI downloads a
       # prebuilt copy from the GitHub Release named in core/deps-prebuilt.txt, together
       # with FFmpeg (DLL build, in x64-windows/tools/ffmpeg). vcpkg below only runs if
-      # that download fails. build.rs puts both next to 1idm.exe.
+      # that download fails. build.rs puts both next to ride.exe.
       - name: Download prebuilt libtorrent and FFmpeg
         id: prebuilt
         continue-on-error: true
@@ -150,17 +150,17 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: 1nternet-Downloader-Windows-x64
+          name: RIDE-Windows-x64
           path: |
-            core/target/release/1idm.exe
+            core/target/release/ride.exe
             core/target/release/torrent-rasterbar.dll
             core/target/release/libssl-3-x64.dll
             core/target/release/libcrypto-3-x64.dll
             core/target/release/ffmpeg.exe
             core/target/release/ffprobe.exe
-            core/target/release/1idm-windows-x64.zip
-            core/target/release/1idm-windows-x64.msi
-            core/target/release/1idm-setup-windows-x64.exe
+            core/target/release/ride-windows-x64.zip
+            core/target/release/ride-windows-x64.msi
+            core/target/release/ride-setup-windows-x64.exe
           if-no-files-found: error
 
   build-linux:
@@ -212,12 +212,12 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: 1nternet-Downloader-Linux-x64
+          name: RIDE-Linux-x64
           path: |
-            core/target/release/1idm
-            core/target/release/1idm-linux-x64.tar.gz
-            core/target/release/1idm-linux-amd64.deb
-            core/target/release/1idm-linux-x86_64.AppImage
+            core/target/release/ride
+            core/target/release/ride-linux-x64.tar.gz
+            core/target/release/ride-linux-amd64.deb
+            core/target/release/ride-linux-x86_64.AppImage
           if-no-files-found: error
 
   build-macos:
@@ -258,9 +258,9 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: 1nternet-Downloader-macOS-arm64
+          name: RIDE-macOS-arm64
           path: |
-            core/target/release/1idm
-            core/target/release/1nternet Downloader.app
-            core/target/release/1idm-macos-arm64.dmg
+            core/target/release/ride
+            core/target/release/RIDE.app
+            core/target/release/ride-macos-arm64.dmg
           if-no-files-found: error
