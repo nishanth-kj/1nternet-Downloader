@@ -83,7 +83,7 @@
     {
       "class": "historical",
       "reason": "this audit and its migration notes name the old brand to look for it",
-      "paths": [".github/scripts/check-branding.mjs", ".github/branding-allowlist.json", "docs/releases/ride-migration.md", "docs/contributing/branding.md"]
+      "paths": [".github/scripts/check-branding.mjs", ".github/branding-allowlist.json", ".github/workflows/branding.yml", "docs/releases/ride-migration.md", "docs/contributing/branding.md"]
     }
   ]
 }
