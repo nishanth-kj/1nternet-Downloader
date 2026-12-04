@@ -38,12 +38,15 @@ New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
 $DataDir = Join-Path $env:APPDATA "InternetDownloader"
 
 $script:failures = 0
-function Check([bool]$ok, [string]$what) {
-    if ($ok) { Write-Host "PASS  $what" } else { Write-Host "FAIL  $what"; $script:failures++ }
+# $ok may arrive as an array when a function also wrote to the pipeline: its last value
+# is the result.
+function Test-True($ok) { [bool](@($ok) | Select-Object -Last 1) }
+function Check($ok, [string]$what) {
+    if (Test-True $ok) { Write-Host "PASS  $what" } else { Write-Host "FAIL  $what"; $script:failures++ }
 }
-function Require([bool]$ok, [string]$what) {
+function Require($ok, [string]$what) {
     Check $ok $what
-    if (-not $ok) { throw "stopping: $what" }
+    if (-not (Test-True $ok)) { throw "stopping: $what" }
 }
 
 $Installer = New-Object -ComObject WindowsInstaller.Installer
@@ -82,6 +85,14 @@ function Invoke-AppUntil([string]$Exe, [scriptblock]$Until, [int]$Seconds = 90) 
     while ((Get-Date) -lt $deadline -and -not (& $Until)) { Start-Sleep -Milliseconds 500 }
     $ok = [bool](& $Until)
     Start-Sleep -Seconds 2   # let it finish writing settings and the database
+    if (-not $ok) {
+        # What the app did, to tell "didn't start" from "started but wrote elsewhere".
+        $state = if ($p.HasExited) { "exited with code $($p.ExitCode)" } else { "still running" }
+        Write-Host "  diagnostics: $(Split-Path -Leaf $Exe) $state; idr:// command = '$(Get-IdrCommand)'"
+        Write-Host "  data folder $DataDir : $((Get-ChildItem $DataDir -Name -ErrorAction SilentlyContinue) -join ', ')"
+        $log = Join-Path $DataDir "logs\idr.log"
+        if (Test-Path $log) { Get-Content $log -Tail 15 | ForEach-Object { Write-Host "  log: $_" } }
+    }
     if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Stop-Process -Force
     return $ok
@@ -150,7 +161,7 @@ try {
 
         $infoFile = Join-Path $LogDir "build-info.txt"
         Start-Process -FilePath $NewExe -ArgumentList "--build-info" -RedirectStandardOutput $infoFile -NoNewWindow -Wait
-        $info = Get-Content $infoFile -Raw
+        $info = [string](Get-Content $infoFile -Raw -ErrorAction SilentlyContinue)
         Check ($info -match "(?m)^torrent=yes") "ride.exe --build-info reports torrent=yes"
 
         # The data folder name is unchanged, so RIDE opens 1IDM's data as is.
