@@ -1,13 +1,14 @@
 [package]
-name = "internet-downloader"
+name = "ride"
 version = "0.1.0"
 edition = "2021"
-authors = ["1nternet Downloader Team"]
+authors = ["RIDE Team"]
+description = "RIDE — segmented HTTP(S), streaming, and BitTorrent download manager"
 license = "GPL-3.0-or-later"
-default-run = "1idm"
+default-run = "ride"
 
 [[bin]]
-name = "1idm"
+name = "ride"
 path = "src/main.rs"
 
 [lib]

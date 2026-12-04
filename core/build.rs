@@ -6,7 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=assets/icons/app.ico");
 
-    // Embed the app icon into 1idm.exe (Explorer, taskbar, Alt-Tab).
+    // Embed the app icon and version info into ride.exe (Explorer, taskbar, Alt-Tab).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile("app.rc", embed_resource::NONE)
             .manifest_optional()
@@ -174,7 +174,7 @@ fn build_libtorrent_bridge() {
     println!("cargo:rustc-link-lib=dylib=torrent-rasterbar");
     println!("cargo:rustc-cfg=idr_libtorrent");
 
-    // Put the runtime DLLs next to 1idm.exe and the test binaries. torrent-rasterbar.dll
+    // Put the runtime DLLs next to ride.exe and the test binaries. torrent-rasterbar.dll
     // imports libssl, which imports libcrypto (checked with `dumpbin /dependents`).
     const RUNTIME_DLLS: [&str; 3] = ["torrent-rasterbar.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll"];
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -203,7 +203,7 @@ fn build_libtorrent_bridge() {
     }
 }
 
-/// Puts FFmpeg (ffmpeg, ffprobe and their DLLs) next to 1idm.exe and the test binaries, like
+/// Puts FFmpeg (ffmpeg, ffprobe and their DLLs) next to ride.exe and the test binaries, like
 /// the libtorrent DLLs and from the same package: `vcpkg_installed/x64-windows/tools/ffmpeg`
 /// (where vcpkg's own ffmpeg port puts it), unpacked from the release in
 /// `core/deps-prebuilt.txt`. Missing files are fine: the app then looks in its tools folder

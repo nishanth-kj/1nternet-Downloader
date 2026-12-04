@@ -39,7 +39,7 @@ fn load_icon() -> Option<Icon> {
 impl Tray {
     /// Creates the tray icon. Returns None if the shell refuses it (the app keeps working).
     pub fn new() -> Option<Self> {
-        let show = MenuItem::new("Show 1nternet Downloader", true, None);
+        let show = MenuItem::new("Show RIDE", true, None);
         let add = MenuItem::new("Add URL…", true, None);
         let resume = MenuItem::new("Resume all", true, None);
         let pause = MenuItem::new("Pause all", true, None);
@@ -57,7 +57,7 @@ impl Tray {
         .ok()?;
 
         let icon = TrayIconBuilder::new()
-            .with_tooltip("1nternet Downloader")
+            .with_tooltip("RIDE")
             .with_icon(load_icon()?)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)

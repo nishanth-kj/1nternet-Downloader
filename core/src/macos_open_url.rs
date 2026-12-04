@@ -14,7 +14,7 @@ use objc2_foundation::NSString;
 use std::sync::{Arc, OnceLock};
 
 static QUEUE: OnceLock<Arc<QueueServiceImpl>> = OnceLock::new();
-static HANDLER: OnceLock<Retained<IdmUrlHandler>> = OnceLock::new();
+static HANDLER: OnceLock<Retained<RideUrlHandler>> = OnceLock::new();
 
 const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 const KINTERNET_EVENT_CLASS: u32 = u32::from_be_bytes(*b"GURL");
@@ -34,10 +34,10 @@ fn enqueue(raw: String) {
 define_class!(
     // SAFETY: NSObject has no extra subclassing rules; this type does not implement Drop.
     #[unsafe(super(NSObject))]
-    #[name = "IdmUrlHandler"]
-    struct IdmUrlHandler;
+    #[name = "RideUrlHandler"]
+    struct RideUrlHandler;
 
-    impl IdmUrlHandler {
+    impl RideUrlHandler {
         #[unsafe(method(handleGetURLEvent:withReplyEvent:))]
         fn handle_get_url(&self, event: &AnyObject, _reply: Option<&AnyObject>) {
             let desc: Option<Retained<AnyObject>> =
@@ -51,7 +51,7 @@ define_class!(
     }
 );
 
-impl IdmUrlHandler {
+impl RideUrlHandler {
     fn create() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
         unsafe { msg_send![super(this), init] }
@@ -64,7 +64,7 @@ pub fn register(queue: Arc<QueueServiceImpl>) {
     if HANDLER.get().is_some() {
         return;
     }
-    let handler = IdmUrlHandler::create();
+    let handler = RideUrlHandler::create();
     let manager: Retained<AnyObject> =
         unsafe { msg_send![class!(NSAppleEventManager), sharedAppleEventManager] };
     let selector = sel!(handleGetURLEvent:withReplyEvent:);
