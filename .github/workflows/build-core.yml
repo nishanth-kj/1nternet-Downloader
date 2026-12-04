@@ -195,12 +195,18 @@ jobs:
         run: |
           dotnet tool install --global wix --version 6.0.2
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
-          $stage = New-Item -ItemType Directory -Force -Path stage
-          Get-ChildItem ride -File | Where-Object { $_.Extension -in ".exe", ".dll" -and $_.Name -notlike "ride-setup-*" } | Copy-Item -Destination $stage
+          $stage = Join-Path $PWD "stage"
+          # The exact files the shipped MSI installs (with the app-local VC++ runtime and
+          # FFmpeg), taken out of it with an administrative install.
+          $p = Start-Process msiexec.exe -ArgumentList "/a `"$(Resolve-Path ride/ride-windows-x64.msi)`" /qn TARGETDIR=`"$stage`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /a failed ($($p.ExitCode))" }
+          $files = Split-Path -Parent (Get-ChildItem $stage -Recurse -Filter ride.exe | Select-Object -First 1).FullName
+          Get-ChildItem $stage -Recurse -Filter *.msi | Remove-Item
+          Get-ChildItem $files | ForEach-Object { Write-Host "  $($_.Name)" }
           $out = Join-Path $PWD "samever/ride-0.1.0.msi"
           # ride.wxs refers to its icon relative to its own folder, as pack.ps1 runs it.
           Push-Location core/packaging/windows
-          wix build ride.wxs -arch x64 -d Version=0.1.0 -d SourceDir="$($stage.FullName)" -o $out
+          wix build ride.wxs -arch x64 -d Version=0.1.0 -d SourceDir="$files" -o $out
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { throw "wix build failed ($code)" }

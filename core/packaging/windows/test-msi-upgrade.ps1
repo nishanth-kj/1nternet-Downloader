@@ -135,7 +135,15 @@ try {
 
         # Use 1IDM once: it creates its data folder and registers idr://.
         $seeded = Invoke-AppUntil $OldExe { (Test-Path (Join-Path $DataDir "downloads.db")) -and ((Get-IdrCommand) -like "*1idm.exe*") }
-        Check $seeded "1IDM created downloads.db and registered idr:// for 1idm.exe"
+        if (Test-True $seeded) {
+            Write-Host "PASS  1IDM created downloads.db and registered idr:// for 1idm.exe"
+        } else {
+            # The released 1IDM 0.1.0 package lacks runtime DLLs on some machines (fixed
+            # in later packages), so it may not start. That's a fault of the old package,
+            # not of the upgrade: carry on with 1IDM's data and idr:// recreated below.
+            Write-Host "NOTE  1IDM $oldVersion didn't start here; recreating its idr:// entry and data instead"
+            Write-Host "      installed files: $((Get-ChildItem (Split-Path $OldExe) -Name) -join ', ')"
+        }
         if (-not ((Get-IdrCommand) -like "*1idm.exe*")) {
             # Recreate what 1IDM registers, so the migration below is still exercised.
             New-Item -Force -Path "HKCU:\Software\Classes\idr\shell\open\command" -Value "`"$OldExe`" `"%1`"" | Out-Null
