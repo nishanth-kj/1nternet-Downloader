@@ -332,7 +332,17 @@ impl IcedApp {
         let bar = i18n::row(vec![
             tool("\u{E710}", "Add URL", "Add a new download (Ctrl+N)", Some(Message::OpenAddDialog), p.accent),
             tool("\u{E8FD}", "Batch", "Add many links at once (Ctrl+B)", Some(Message::OpenBatchDialog), p.accent),
-            tool("\u{E8AB}", "Torrent", "Open a .torrent file", Some(Message::AddTorrentFile), p.accent),
+            tool(
+                "\u{E8AB}",
+                "Torrent",
+                if crate::services::TorrentServiceImpl::available() {
+                    "Open a .torrent file"
+                } else {
+                    "Torrent support (libtorrent) isn't included in this build"
+                },
+                Some(Message::AddTorrentFile),
+                p.accent,
+            ),
             // ▾: more torrent actions (magnet link, create a torrent).
             button(container(icon("\u{E70D}", 9.0, p.text)).center_y(Length::Fixed(38.0)))
                 .width(Length::Fixed(TORRENT_DROPDOWN_W))

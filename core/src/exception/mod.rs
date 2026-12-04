@@ -42,6 +42,11 @@ pub enum IdmException {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    /// A feature compiled out of this build, such as torrents without libtorrent.
+    /// Not a network or download failure: retrying won't help.
+    #[error("{0} isn't included in this build")]
+    Unsupported(String),
+
     #[error("General exception: {0}")]
     Other(String),
 }
@@ -57,6 +62,7 @@ impl BaseException for IdmException {
             Self::Base(e) => e.code(),
             Self::Config(_) => ErrorCode::ConfigError.code(),
             Self::Validation(_) => ErrorCode::ValidationError.code(),
+            Self::Unsupported(_) => ErrorCode::UnsupportedInBuild.code(),
             Self::Other(_) => ErrorCode::Unknown.code(),
         }
     }
@@ -71,6 +77,7 @@ impl BaseException for IdmException {
             Self::Base(e) => e.value(),
             Self::Config(_) => ErrorCode::ConfigError.value(),
             Self::Validation(_) => ErrorCode::ValidationError.value(),
+            Self::Unsupported(_) => ErrorCode::UnsupportedInBuild.value(),
             Self::Other(_) => ErrorCode::Unknown.value(),
         }
     }
@@ -85,6 +92,7 @@ impl BaseException for IdmException {
             Self::Base(e) => e.object(),
             Self::Config(msg) => Some(msg),
             Self::Validation(msg) => Some(msg),
+            Self::Unsupported(msg) => Some(msg),
             Self::Other(msg) => Some(msg),
         }
     }

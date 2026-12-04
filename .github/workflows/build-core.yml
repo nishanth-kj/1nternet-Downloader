@@ -25,6 +25,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # build.rs fails instead of quietly building without torrent support (#146).
+  IDR_REQUIRE_LIBTORRENT: "1"
+
 jobs:
   extensions:
     name: Browser extensions (syntax and sync)
@@ -170,12 +174,38 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install libtorrent and build libraries
+      # Ubuntu packages libtorrent 2.0; the bridge needs 2.1, so it's built from source
+      # (static) by packaging/linux/build-libtorrent.sh and cached.
+      - name: Install build libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev \
-            libxkbcommon-dev libwayland-dev libx11-dev
+            pkg-config cmake ninja-build libboost-dev libssl-dev \
+            libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev
+
+      - name: Restore libtorrent from cache
+        id: lt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: core/libtorrent-linux
+          key: libtorrent-linux-x64-${{ hashFiles('core/packaging/linux/build-libtorrent.sh') }}
+
+      - name: Build libtorrent 2.1
+        if: steps.lt-cache.outputs.cache-hit != 'true'
+        working-directory: core
+        run: bash packaging/linux/build-libtorrent.sh
+
+      - name: Save libtorrent to cache
+        if: steps.lt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: core/libtorrent-linux
+          key: ${{ steps.lt-cache.outputs.cache-primary-key }}
+
+      - name: Use the static libtorrent
+        run: |
+          echo "PKG_CONFIG_PATH=$GITHUB_WORKSPACE/core/libtorrent-linux/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LIBTORRENT_RASTERBAR_STATIC=1" >> "$GITHUB_ENV"
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable

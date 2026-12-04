@@ -54,6 +54,18 @@ try {
         Copy-Item $p $Stage
     }
 
+    # The DLLs being present doesn't prove the exe uses them: a build made without
+    # libtorrent (or a stale cached target/) still packages. Ask the staged exe itself.
+    $InfoFile = Join-Path $Stage "build-info.txt"
+    $proc = Start-Process -FilePath (Join-Path $Stage "ride.exe") -ArgumentList "--build-info" `
+        -RedirectStandardOutput $InfoFile -NoNewWindow -Wait -PassThru
+    $Info = if (Test-Path $InfoFile) { Get-Content $InfoFile -Raw } else { "" }
+    Remove-Item $InfoFile -ErrorAction SilentlyContinue
+    if ($proc.ExitCode -ne 0 -or $Info -notmatch "(?m)^torrent=yes\s*$") {
+        throw "ride.exe was built without torrent support (--build-info said: '$($Info.Trim())', exit $($proc.ExitCode)). Rebuild with IDR_REQUIRE_LIBTORRENT=1 and the vcpkg tree in place."
+    }
+    Write-Host "ride.exe --build-info: $($Info.Trim() -replace '\r?\n', ', ')"
+
     $FfmpegDir = Join-Path $Vcpkg "tools\ffmpeg"
     if (Test-Path (Join-Path $FfmpegDir "ffmpeg.exe")) {
         Get-ChildItem $FfmpegDir -File | Where-Object { $_.Extension -in ".dll", ".exe" } | Copy-Item -Destination $Stage
