@@ -28,7 +28,7 @@ Use flat solid colors only. Do not apply CSS gradients, SVG gradients, or glow f
 | --- | --- | --- |
 | Primary Light Orange | `#FF9E44` | Arc, download arrow, primary buttons (`--primary`), focus rings (`--ring`) |
 | Deep Orange Accent | `#D96B16` | Grounded download tray on transparent/universal icons |
-| Light-Mode Text Ink Orange | `#C2590A` | Small kicker labels, links, and inline icons on light `#FCFCFC` backgrounds |
+| Light-Mode Text Ink Orange | `#AD4B05` | Small kicker labels, links, and inline icons on light `#FCFCFC` backgrounds (~5.4:1 WCAG AA contrast) |
 | Dark-Mode Tray / Soft Peach | `#FFD2A6` | Secondary icon accent on dark surfaces |
 | Button Foreground / Dark Ink | `#18120E` | Text on `#FF9E44` primary buttons (~9.1:1 contrast) and light-mode wordmark |
 | Light Ink | `#FAF8F6` | Dark-mode wordmark and primary text |
