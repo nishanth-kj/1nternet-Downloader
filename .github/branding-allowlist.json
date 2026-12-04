@@ -43,7 +43,7 @@
       "class": "compatibility",
       "reason": "MSI upgrade regression test installs the released 1IDM MSI and checks its removal (#158)",
       "paths": ["core/packaging/windows/test-msi-upgrade.ps1", ".github/workflows/build-core.yml", "docs/releases/ride-migration.md", "docs/contributing/testing.md"],
-      "line": "1idm|1nternet Downloader"
+      "line": "1idm|1nternet Downloader|InternetDownloader"
     },
     {
       "class": "compatibility",
