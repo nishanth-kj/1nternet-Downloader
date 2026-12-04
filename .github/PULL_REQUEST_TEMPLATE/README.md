@@ -2,7 +2,7 @@
 
 Pick a template by adding `?template=<file>` to the compare URL, for example:
 
-`https://github.com/nishanth-kj/1nternet-Downloader/compare/sprint_0.1.0...my-branch?template=feature.md`
+`https://github.com/nishanth-kj/Rapid-Internet-Download-Engine/compare/sprint_0.1.0...my-branch?template=feature.md`
 
 | Template | Use for |
 | --- | --- |

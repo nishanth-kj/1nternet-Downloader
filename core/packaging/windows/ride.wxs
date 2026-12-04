@@ -19,7 +19,7 @@
 
     <Icon Id="AppIcon" SourceFile="..\..\assets\icons\app.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nishanth-kj/1nternet-Downloader" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nishanth-kj/Rapid-Internet-Download-Engine" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="RIDE">

@@ -2,7 +2,7 @@ use crate::exception::{IdmException, NetworkException, Result};
 use crate::services::{NetworkServiceImpl, UpdateServiceTrait};
 
 /// The project's latest published (non-draft, non-prerelease) release.
-const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/nishanth-kj/1nternet-Downloader/releases/latest";
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/nishanth-kj/Rapid-Internet-Download-Engine/releases/latest";
 
 /// A published release that is newer than the running app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl UpdateServiceTrait for UpdateServiceImpl {
         if latest <= version_parts(current)? {
             return None;
         }
-        let url = v["html_url"].as_str().unwrap_or("https://github.com/nishanth-kj/1nternet-Downloader/releases").to_string();
+        let url = v["html_url"].as_str().unwrap_or("https://github.com/nishanth-kj/Rapid-Internet-Download-Engine/releases").to_string();
         Some(ReleaseInfo { version: tag.trim_start_matches(['v', 'V']).to_string(), url })
     }
 }
