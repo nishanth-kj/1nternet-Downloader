@@ -23,12 +23,12 @@ request log to `%TEMP%\idr-e2e-requests.log`.
 
 ## 2. Point the app at a scratch folder
 
-Close Internet Downloader, then write `%APPDATA%\InternetDownloader\settings.json`
+Close RIDE, then write `%APPDATA%\RIDE\settings.json`
 (or use **Downloads > Options...**). Use Node or the dialog — hand-escaping
 backslashes in JSON is error-prone:
 
 ```bash
-node -e "require('fs').writeFileSync(process.env.APPDATA+'/InternetDownloader/settings.json', JSON.stringify({downloadDir: process.argv[1], maxConcurrentDownloads: 1, maxSegments: 8, maxRetries: 3, speedLimitKBps: 4096}))" "C:\\temp\\idr-e2e"
+node -e "require('fs').writeFileSync(process.env.APPDATA+'/RIDE/settings.json', JSON.stringify({downloadDir: process.argv[1], maxConcurrentDownloads: 1, maxSegments: 8, maxRetries: 3, speedLimitKBps: 4096}))" "C:\\temp\\idr-e2e"
 ```
 
 `maxConcurrentDownloads: 1` exercises the queue; `speedLimitKBps: 4096` makes
@@ -37,7 +37,7 @@ node -e "require('fs').writeFileSync(process.env.APPDATA+'/InternetDownloader/se
 ## 3. Hand off URLs like the browser extension does
 
 ```bash
-EXE=core/build/Debug/InternetDownloader.exe
+EXE=core/target/debug/ride.exe
 enc(){ node -e "console.log(encodeURIComponent(process.argv[1]))" "$1"; }
 "$EXE" "idr://$(enc http://127.0.0.1:8765/big.bin)" &      # first launch opens the window
 sleep 3
@@ -50,7 +50,7 @@ done
 ## 4. Check results
 
 - `sha256sum` of each finished file matches `%TEMP%\idr-e2e-expected.json`.
-- `%APPDATA%\InternetDownloader\logs\idr.log` shows: segment retries for `flaky.bin`,
+- `%APPDATA%\RIDE\logs\idr.log` shows: segment retries for `flaky.bin`,
   "falling back to a single stream" for `norange.bin`, `HTTP 404` for `missing.bin`,
   and (with the queue at 1) each download starting only after the previous one completes.
 - No `.partN` / `.assembling` files remain next to completed downloads.
@@ -58,5 +58,5 @@ done
 Pause/resume, restart and removal still need clicking through the GUI; see
 `docs/DOWNLOAD_CORRECTNESS_CHECKLIST.md` for the full release checklist.
 
-Afterwards delete the scratch folder and `%APPDATA%\InternetDownloader` if you
+Afterwards delete the scratch folder and `%APPDATA%\RIDE` if you
 don't want to keep the test history.

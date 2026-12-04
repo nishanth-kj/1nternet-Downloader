@@ -6,21 +6,21 @@ const repoDocs = `${SITE_CONFIG.repositoryUrl}/tree/main/docs`;
 ---
 
 <DocPage
-  title="Docs | 1IDM"
-  description="Where the 1IDM documentation lives, what the four products are, and how to build them."
+  title="Docs | RIDE"
+  description="Where the RIDE documentation lives, what the four products are, and how to build them."
   canonicalPath="/docs/"
 >
-  <p class="text-sm font-semibold text-primary">Documentation</p>
-  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">1IDM docs</h1>
+  <p class="text-sm font-semibold text-brand-ink">Documentation</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">RIDE docs</h1>
   <p class="mt-4 text-muted-foreground leading-7">
     The living documentation is in the GitHub repository under
-    <a class="text-primary underline-offset-2 hover:underline" href={repoDocs}>docs/</a>.
+    <a class="text-brand-ink underline-offset-2 hover:underline" href={repoDocs}>docs/</a>.
     This page is a short map of that tree, not a second copy of it.
   </p>
 
   <h2 class="mt-10 text-xl font-semibold">Products</h2>
   <ul class="mt-3 list-disc space-y-2 pl-5 text-muted-foreground leading-7">
-    <li><code>core/</code> — desktop app (Rust, Iced). Windows is the primary target; macOS and Linux build, without installers yet.</li>
+    <li><code>core/</code> — desktop app (Rust, Iced). Builds and packages for Windows, macOS, and Linux (<code>ride</code>).</li>
     <li><code>android/</code> — Android app (Java UI, JNI HTTP, libtorrent4j). arm64-v8a, Android 7.0+.</li>
     <li><code>browser/</code> — Manifest V3 extension. Six copies (Chrome, Edge, Brave, Opera, Firefox, Safari). Edit Chrome first.</li>
     <li><code>site/</code> — this website (Astro + Tailwind), published to GitHub Pages.</li>
@@ -28,10 +28,11 @@ const repoDocs = `${SITE_CONFIG.repositoryUrl}/tree/main/docs`;
 
   <h2 class="mt-10 text-xl font-semibold">Start here in the repo</h2>
   <ul class="mt-3 list-disc space-y-2 pl-5 text-muted-foreground leading-7">
-    <li><a class="text-primary underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/overview.md`}>overview.md</a> — how the products connect.</li>
-    <li><a class="text-primary underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/contributing/testing.md`}>testing.md</a> — how to verify a download change.</li>
-    <li><a class="text-primary underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/roadmap.md`}>roadmap.md</a> — what works and what is still open.</li>
-    <li><a class="text-primary underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/AGENTS.md`}>AGENTS.md</a> — rules for people and agents editing the code.</li>
+    <li><a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/overview.md`}>overview.md</a> — how the products connect.</li>
+    <li><a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/brand.md`}>brand.md</a> — RIDE brand colors, typography, and SVG/PNG logo assets.</li>
+    <li><a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/contributing/testing.md`}>testing.md</a> — how to verify a download change.</li>
+    <li><a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/roadmap.md`}>roadmap.md</a> — what works and what is still open.</li>
+    <li><a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/AGENTS.md`}>AGENTS.md</a> — rules for people and agents editing the code.</li>
   </ul>
 
   <h2 class="mt-10 text-xl font-semibold">Build</h2>
@@ -39,7 +40,7 @@ const repoDocs = `${SITE_CONFIG.repositoryUrl}/tree/main/docs`;
 cd android; .\gradlew.bat assembleDebug
 cd site; npm ci; npm run lint; npm run build</code></pre>
   <p class="mt-3 text-sm text-muted-foreground leading-7">
-    Desktop runtime data is stored in <code>%APPDATA%\InternetDownloader\</code>, never in the repo.
+    Desktop runtime data is stored in <code>%APPDATA%\RIDE\</code>, never in the repo.
     Full <code>cargo test --release</code> of the Iced GUI can run out of memory on some machines;
     engine tests in debug are the gate for the download core.
   </p>

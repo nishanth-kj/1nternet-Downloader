@@ -18,6 +18,13 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let mut forwarded_url: Option<String> = None;
 
+    // `--build-info`: what this binary was compiled with, for packaging checks (pack.ps1
+    // refuses an exe without torrent support). Exits before the single-instance handoff.
+    if args.get(1).map(String::as_str) == Some("--build-info") {
+        print!("{}", idm_lib::build_info());
+        return Ok(());
+    }
+
     if args.len() > 1 {
         let arg = &args[1];
         if decode_idr_url(arg).is_some() {
@@ -35,7 +42,7 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("Failed to send URL to running instance via named pipe");
             }
         } else {
-            println!("1IDM is already running.");
+            println!("RIDE is already running.");
         }
         return Ok(());
     }
@@ -64,7 +71,7 @@ fn main() -> anyhow::Result<()> {
     tracing::subscriber::set_global_default(subscriber)
         .expect("Failed to set global tracing subscriber");
 
-    info!("Starting 1nternet Downloader (1IDM) — Native Rust + Iced Architecture");
+    info!("Starting RIDE — Native Rust + Iced Architecture");
 
     // 4. Initialize Configuration & Persistence using database connection from utils
     let config = Config::load();
@@ -153,6 +160,6 @@ fn main() -> anyhow::Result<()> {
     })
     .run_with(move || IcedApp::new(qm_ui))?;
 
-    info!("1IDM cleanly shut down");
+    info!("RIDE cleanly shut down");
     Ok(())
 }

@@ -6,7 +6,7 @@ const isProd = process.env.NODE_ENV === "production" || process.argv.includes("b
 
 export default defineConfig({
   site: "https://nishanth-kj.github.io",
-  base: isProd ? "/1nternet-Downloader" : "/",
+  base: isProd ? "/Rapid-Internet-Download-Engine" : "/",
   trailingSlash: "always",
   outDir: "./out",
   output: "static",

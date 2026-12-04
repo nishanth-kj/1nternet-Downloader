@@ -25,6 +25,8 @@ compile_commands.json
 # vcpkg
 vcpkg_installed/
 vcpkg/
+# Linux: static libtorrent 2.1 from core/packaging/linux/build-libtorrent.sh
+libtorrent-linux/
 !vcpkg.json
 !CMakePresets.json
 

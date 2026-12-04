@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "1nternet Downloader Integration",
+  "name": "RIDE Integration",
   "version": "1.0.0",
-  "description": "Send downloads, videos and magnet links from your browser to 1nternet Downloader.",
+  "description": "Send downloads, videos and magnet links from your browser to RIDE.",
   "permissions": [
     "cookies",
     "contextMenus",
@@ -35,7 +35,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "1nternet Downloader"
+    "default_title": "RIDE"
   },
   "icons": {
     "16": "icons/icon16.png",
@@ -44,7 +44,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "internet-downloader@local",
+      "id": "ride@local",
       "strict_min_version": "115.0"
     }
   },

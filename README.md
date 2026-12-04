@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="site/public/logo.png" alt="1IDM" width="96" height="96">
+<img src="site/public/logo.png" alt="RIDE" width="96" height="96">
 
-# 1nternet Downloader
+# RIDE
 
-A fast download manager for Windows, macOS, Linux and Android, with a browser extension.
+Rapid Internet Download Engine — a fast download manager for Windows, macOS, Linux and Android, with a browser extension.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
@@ -34,11 +34,11 @@ cd core
 cargo run
 ```
 
-The app registers the `idr://` link handler for the browser extension by itself. Then load
+The desktop app registers the `idr://` link handler for the browser extension by itself. Then load
 `browser/chrome/` (or your browser's folder) as an unpacked extension.
 
 Torrent support needs libtorrent (vcpkg on Windows, Homebrew on macOS, apt on Linux). See
-[docs/desktop/building.md](docs/desktop/building.md).
+[docs/desktop/building.md](docs/desktop/building.md) and [docs/brand.md](docs/brand.md) for brand assets.
 
 ## Repository
 

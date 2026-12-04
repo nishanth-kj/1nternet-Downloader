@@ -24,7 +24,7 @@ Each one comes from a real bug or a deliberate decision.
 
 ### App
 
-8. **Runtime data lives in `%APPDATA%\InternetDownloader\`** (`Config::app_data_dir()`),
+8. **Runtime data lives in `%APPDATA%\RIDE\`** (`Config::app_data_dir()`),
    never in the working directory. `idr://` launches inherit the browser's directory.
 9. **Keep the `idr://` path working:** `main.rs` reads `args[1]` through
    `decode_idr_url`, and a second instance forwards it over the named pipe.

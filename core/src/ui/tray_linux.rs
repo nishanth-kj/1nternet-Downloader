@@ -52,11 +52,11 @@ impl LinuxTray {
 
 impl ksni::Tray for LinuxTray {
     fn id(&self) -> String {
-        "io.github.nishanth_kj.1idm".into()
+        "io.github.nishanth_kj.ride".into()
     }
 
     fn title(&self) -> String {
-        "1nternet Downloader".into()
+        "RIDE".into()
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
@@ -85,7 +85,7 @@ impl ksni::Tray for LinuxTray {
         use ksni::menu::*;
         vec![
             StandardItem {
-                label: "Show 1nternet Downloader".into(),
+                label: "Show RIDE".into(),
                 activate: Box::new(|t: &mut Self| t.push(TrayAction::Show)),
                 ..Default::default()
             }
@@ -132,7 +132,7 @@ impl Tray {
         let actions = Arc::new(Mutex::new(Vec::new()));
         let item = LinuxTray {
             actions: Arc::clone(&actions),
-            tooltip: "1nternet Downloader".into(),
+            tooltip: "RIDE".into(),
             icon: load_icon(),
         };
         let handle = item

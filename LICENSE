@@ -1,8 +1,8 @@
-# 1nternet Downloader License
+# RIDE License
 
 Copyright (c) 2026 Nishanth K J
 
-This license covers 1nternet Downloader ("the Software"): the desktop app, the
+This license covers RIDE (Rapid Internet Download Engine, "the Software"): the desktop app, the
 Android app, the browser extension and the website in this repository. There are
 two licenses. Which one applies depends on who uses the Software.
 
@@ -41,7 +41,7 @@ GitHub account.
 - Changed versions must say clearly that they were changed.
 - You may not sell the Software itself, or changed versions of it, as your own
   product, or remove or hide the attribution to Nishanth K J.
-- You may not use the name "1nternet Downloader" or "1IDM" for a changed
+- You may not use the name "RIDE" or "Rapid Internet Download Engine" for a changed
   version without written permission.
 
 ## Third-party components

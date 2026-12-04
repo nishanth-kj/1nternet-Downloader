@@ -1,0 +1,10 @@
+{
+  "$comment": "Lines allowed to use an old product name. RIDE is the only name: nobody installed the earlier builds, so nothing is kept for compatibility. Checked by .github/scripts/check-branding.mjs. Each rule: class, reason, optional paths (globs) and line (case-insensitive regex). A line is allowed when one rule matches both.",
+  "rules": [
+    {
+      "class": "historical",
+      "reason": "the branding check names the old brand to look for it",
+      "paths": [".github/scripts/check-branding.mjs", ".github/branding-allowlist.json"]
+    }
+  ]
+}

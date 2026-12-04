@@ -9,8 +9,8 @@ pub use unix as single_instance;
 #[cfg(not(any(windows, unix)))]
 pub use other as single_instance;
 
-pub const MUTEX_NAME: &str = "InternetDownloader_SingleInstance_Mutex";
-pub const PIPE_NAME: &str = r"\\.\pipe\InternetDownloader_IPC";
+pub const MUTEX_NAME: &str = "RIDE_SingleInstance_Mutex";
+pub const PIPE_NAME: &str = r"\\.\pipe\RIDE_IPC";
 
 /// An idr:// hand-off with what the browser sent along: `idr://<url>&idr_ref=<page>&idr_cookie=<cookies>`
 /// (each part percent-encoded, so a raw `&` only separates them). Older extensions send just the URL.
@@ -173,7 +173,7 @@ pub mod unix {
     fn socket_path() -> PathBuf {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
-        dir.join(format!("1nternet-downloader-{}.sock", user))
+        dir.join(format!("ride-{}.sock", user))
     }
 
     pub fn another_instance_is_running() -> bool {

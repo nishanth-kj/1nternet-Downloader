@@ -696,6 +696,8 @@ pub enum Message {
     ToggleTorrentDropdown,
     OpenAddMagnet,
     TorrentFilePicked(Option<std::path::PathBuf>),
+    /// Result of adding a picked .torrent file: its name, or why it wasn't added.
+    TorrentFileAdded(Result<String, String>),
     OptProxyMode(crate::constants::ProxyMode),
     OptProxyHost(String),
     OptProxyPort(String),
@@ -885,6 +887,11 @@ fn check_updates_task(asked: bool) -> Task<Message> {
     )
 }
 
+/// Status note shown when a torrent action is used in a build without libtorrent.
+pub(super) fn torrent_unavailable_note() -> String {
+    crate::services::TorrentServiceImpl::unavailable_reason()
+}
+
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -1015,10 +1022,10 @@ impl IcedApp {
         let active: Vec<&DownloadSnapshot> =
             self.downloads.iter().filter(|d| d.status == DownloadStatus::Downloading).collect();
         if active.is_empty() {
-            "1nternet Downloader".to_string()
+            "RIDE".to_string()
         } else {
             let speed: f64 = active.iter().map(|d| d.speed_bytes_per_sec).sum();
-            format!("1nternet Downloader — {} active, {}", active.len(), format::rate(speed).trim())
+            format!("RIDE — {} active, {}", active.len(), format::rate(speed).trim())
         }
     }
 
@@ -1060,11 +1067,11 @@ impl IcedApp {
         if !silent {
             let cfg = &self.settings;
             let note = if is_new && cfg.notify_added {
-                Some(("Download added", s.filename.clone()))
+                Some(("RIDE — Download added", s.filename.clone()))
             } else if just_finished && cfg.notify_finished {
-                Some(("Download finished", s.filename.clone()))
+                Some(("RIDE — Download finished", s.filename.clone()))
             } else if just_failed && cfg.notify_failed {
-                Some(("Download failed", s.filename.clone()))
+                Some(("RIDE — Download failed", s.filename.clone()))
             } else {
                 None
             };
@@ -1905,7 +1912,7 @@ impl IcedApp {
                 return Task::perform(
                     async {
                         let dir = rfd::AsyncFileDialog::new().set_title("Folder for the portable copy (e.g. on a USB drive)").pick_folder().await?;
-                        let target = dir.path().join("1nternet Downloader");
+                        let target = dir.path().join("RIDE");
                         Some(tokio::task::spawn_blocking(move || create_portable(&target)).await.unwrap_or_else(|e| Err(e.to_string())))
                     },
                     Message::PortableCreated,
@@ -3006,7 +3013,7 @@ impl IcedApp {
             Message::ExportList | Message::ExportSettings => {
                 self.close_overlays();
                 let list = matches!(message, Message::ExportList);
-                let name = if list { "downloads.json" } else { "1idm-settings.json" };
+                let name = if list { "downloads.json" } else { "ride-settings.json" };
                 return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
@@ -3169,6 +3176,10 @@ impl IcedApp {
             }
             Message::AddTorrentFile => {
                 self.close_overlays();
+                if !crate::services::TorrentServiceImpl::available() {
+                    self.set_note(torrent_unavailable_note());
+                    return Task::none();
+                }
                 return Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
@@ -3186,19 +3197,34 @@ impl IcedApp {
                 let path = file.to_string_lossy().into_owned();
                 let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.set_note(format!("Adding torrent {}…", name));
-                crate::services::spawn(async move {
-                    if let Err(e) = qm.add_download(&path, None, true).await {
-                        tracing::warn!("Couldn't add torrent {}: {}", path, e);
+                let job = crate::services::spawn(async move {
+                    match qm.add_download(&path, None, true).await {
+                        Ok(_) => Ok(name),
+                        Err(e) => {
+                            tracing::warn!("Couldn't add torrent {}: {}", path, e);
+                            Err(format!("Couldn't add torrent {}: {}", name, e))
+                        }
                     }
                 });
+                return Task::perform(
+                    async move { job.await.unwrap_or_else(|e| Err(format!("Couldn't add torrent: {}", e))) },
+                    Message::TorrentFileAdded,
+                );
             }
             Message::TorrentFilePicked(None) => {}
+            Message::TorrentFileAdded(Ok(name)) => self.set_note(format!("Added torrent {}", name)),
+            Message::TorrentFileAdded(Err(e)) => self.set_note(e),
             Message::ToggleTorrentDropdown => {
                 let open = !self.torrent_dropdown;
                 self.close_overlays();
                 self.torrent_dropdown = open;
             }
             Message::OpenAddMagnet => {
+                if !crate::services::TorrentServiceImpl::available() {
+                    self.close_overlays();
+                    self.set_note(torrent_unavailable_note());
+                    return Task::none();
+                }
                 let t = self.update(Message::OpenAddDialog);
                 if !self.add.url.trim_start().starts_with("magnet:") {
                     self.add.url = "magnet:?xt=urn:btih:".into();

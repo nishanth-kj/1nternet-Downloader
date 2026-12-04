@@ -1,4 +1,4 @@
-//! Language files: `%APPDATA%\InternetDownloader\lang\<code>.json` maps English text to
+//! Language files: `%APPDATA%\RIDE\lang\<code>.json` maps English text to
 //! the translation. Options › Appearance picks one (after a restart); Export language
 //! template writes every text the app has shown so far, ready to translate.
 

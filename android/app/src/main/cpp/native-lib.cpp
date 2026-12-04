@@ -60,7 +60,7 @@ namespace idr_android
         // desktop engine's approach (HEAD probe -> parallel byte-range GETs -> reassemble)
         // but stays in one file since Android doesn't share the desktop's network/ layer.
 
-        constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) InternetDownloader/1.0";
+        constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) RIDE/1.0";
 
         // Settings › Network (proxy, user agent, connect timeout, extra headers) and what the
         // in-app browser sent with a link (page and cookies), keyed by the link.
@@ -780,16 +780,16 @@ extern "C"
 {
 
     JNIEXPORT jstring JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_stringFromJNI(
+    Java_com_nishanth_1kj_ride_MainActivity_stringFromJNI(
         JNIEnv *env,
         jobject /* this */)
     {
-        std::string info = "1nternet Downloader Native C++ Core v1.0.0 (Multi-threaded, libcurl-backed)";
+        std::string info = "RIDE Native C++ Core v1.0.0 (Multi-threaded, libcurl-backed)";
         return env->NewStringUTF(info.c_str());
     }
 
     JNIEXPORT jint JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeStartDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeStartDownload(
         JNIEnv *env,
         jobject /* this */,
         jstring urlStr,
@@ -807,7 +807,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativePauseDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativePauseDownload(
         JNIEnv * /* env */,
         jobject /* this */,
         jint id)
@@ -816,7 +816,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeResumeDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeResumeDownload(
         JNIEnv * /* env */,
         jobject /* this */,
         jint id)
@@ -825,7 +825,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeCancelDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeCancelDownload(
         JNIEnv * /* env */,
         jobject /* this */,
         jint id)
@@ -834,7 +834,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativePauseAll(
+    Java_com_nishanth_1kj_ride_MainActivity_nativePauseAll(
         JNIEnv * /* env */,
         jobject /* this */)
     {
@@ -842,7 +842,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeResumeAll(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeResumeAll(
         JNIEnv * /* env */,
         jobject /* this */)
     {
@@ -850,7 +850,7 @@ extern "C"
     }
 
     JNIEXPORT jstring JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeGetDownloadProgress(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeGetDownloadProgress(
         JNIEnv *env,
         jobject /* this */,
         jint id)
@@ -860,7 +860,7 @@ extern "C"
     }
 
     JNIEXPORT jstring JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeGetAllDownloads(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeGetAllDownloads(
         JNIEnv *env,
         jobject /* this */)
     {
@@ -869,7 +869,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeRestartDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeRestartDownload(
         JNIEnv * /* env */,
         jobject /* this */,
         jint id)
@@ -878,7 +878,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_MainActivity_nativeRemoveDownload(
+    Java_com_nishanth_1kj_ride_MainActivity_nativeRemoveDownload(
         JNIEnv * /* env */,
         jobject /* this */,
         jint id,
@@ -889,14 +889,14 @@ extern "C"
 
     // Static entry points for NativeEngine (used by the download service).
     JNIEXPORT jstring JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_getAllDownloads(JNIEnv *env, jclass /* cls */)
+    Java_com_nishanth_1kj_ride_NativeEngine_getAllDownloads(JNIEnv *env, jclass /* cls */)
     {
         std::string json = idr_android::NativeDownloadEngine::GetInstance().GetAllDownloadsJson();
         return env->NewStringUTF(json.c_str());
     }
 
     JNIEXPORT jint JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_startDownload(JNIEnv *env, jclass /* cls */, jstring urlStr, jstring destStr, jint threads)
+    Java_com_nishanth_1kj_ride_NativeEngine_startDownload(JNIEnv *env, jclass /* cls */, jstring urlStr, jstring destStr, jint threads)
     {
         const char *url = env->GetStringUTFChars(urlStr, nullptr);
         const char *dest = env->GetStringUTFChars(destStr, nullptr);
@@ -907,31 +907,31 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pause(JNIEnv * /* env */, jclass /* cls */, jint id)
+    Java_com_nishanth_1kj_ride_NativeEngine_pause(JNIEnv * /* env */, jclass /* cls */, jint id)
     {
         idr_android::NativeDownloadEngine::GetInstance().PauseDownload(id);
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resume(JNIEnv * /* env */, jclass /* cls */, jint id)
+    Java_com_nishanth_1kj_ride_NativeEngine_resume(JNIEnv * /* env */, jclass /* cls */, jint id)
     {
         idr_android::NativeDownloadEngine::GetInstance().ResumeDownload(id);
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
+    Java_com_nishanth_1kj_ride_NativeEngine_pauseAll(JNIEnv * /* env */, jclass /* cls */)
     {
         idr_android::NativeDownloadEngine::GetInstance().PauseAll();
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_resumeAll(JNIEnv * /* env */, jclass /* cls */)
+    Java_com_nishanth_1kj_ride_NativeEngine_resumeAll(JNIEnv * /* env */, jclass /* cls */)
     {
         idr_android::NativeDownloadEngine::GetInstance().ResumeAll();
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setSpeedLimit(JNIEnv * /* env */, jclass /* cls */, jlong bytesPerSecond)
+    Java_com_nishanth_1kj_ride_NativeEngine_setSpeedLimit(JNIEnv * /* env */, jclass /* cls */, jlong bytesPerSecond)
     {
         idr_android::net::g_speedLimit.store(bytesPerSecond > 0 ? static_cast<int64_t>(bytesPerSecond) : 0);
     }
@@ -948,7 +948,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setNetworkOptions(JNIEnv *env, jclass /* cls */, jstring proxy, jstring userAgent, jint connectTimeout, jstring headers)
+    Java_com_nishanth_1kj_ride_NativeEngine_setNetworkOptions(JNIEnv *env, jclass /* cls */, jstring proxy, jstring userAgent, jint connectTimeout, jstring headers)
     {
         std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
         idr_android::net::g_net.proxy = JavaString(env, proxy);
@@ -958,13 +958,13 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_restart(JNIEnv * /* env */, jclass /* cls */, jint id)
+    Java_com_nishanth_1kj_ride_NativeEngine_restart(JNIEnv * /* env */, jclass /* cls */, jint id)
     {
         idr_android::NativeDownloadEngine::GetInstance().RestartDownload(id);
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setUrlSpeedLimit(JNIEnv *env, jclass /* cls */, jstring url, jlong bytesPerConnection)
+    Java_com_nishanth_1kj_ride_NativeEngine_setUrlSpeedLimit(JNIEnv *env, jclass /* cls */, jstring url, jlong bytesPerConnection)
     {
         std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
         std::string key = JavaString(env, url);
@@ -975,7 +975,7 @@ extern "C"
     }
 
     JNIEXPORT void JNICALL
-    Java_com_nishanth_1kj_internetdownloader_NativeEngine_setRequestHeaders(JNIEnv *env, jclass /* cls */, jstring url, jstring referer, jstring cookies)
+    Java_com_nishanth_1kj_ride_NativeEngine_setRequestHeaders(JNIEnv *env, jclass /* cls */, jstring url, jstring referer, jstring cookies)
     {
         std::lock_guard<std::mutex> lock(idr_android::net::g_netMutex);
         idr_android::net::g_urlHeaders[JavaString(env, url)] = {JavaString(env, referer), JavaString(env, cookies)};

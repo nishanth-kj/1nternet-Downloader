@@ -11,7 +11,7 @@ use tracing::{debug, info};
 use url::Url;
 use crate::services::*;
 
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 1IDM/1.0";
+const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 RIDE/1.0";
 
 /// What a browser sent with a link: the page it came from and the site's cookies.
 /// Many file hosts refuse a link without them (or send a web page instead of the file).

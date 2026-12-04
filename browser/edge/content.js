@@ -1,4 +1,4 @@
-// content.js — on-video "Download" button for Internet Downloader.
+// content.js — on-video "Download" button for RIDE.
 //
 // Shows a small button over a <video> (or large <audio> player) while it's hovered or
 // playing. Clicking it lists the media files the background script saw this tab load
@@ -70,7 +70,7 @@
       .link:hover { text-decoration: underline; }
     </style>
     <div class="wrap" part="wrap">
-      <button class="btn" type="button" title="Download with Internet Downloader">
+      <button class="btn" type="button" title="Download with RIDE">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
         <span class="label">Download video</span>
