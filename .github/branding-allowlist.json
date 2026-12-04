@@ -1,0 +1,89 @@
+{
+  "$comment": "Old product names that must stay after the RIDE rename (#147, #152). Checked by .github/scripts/check-branding.mjs. Each rule: class (compatibility = changing it breaks upgrades or integrations; historical = explains the rename), reason, optional paths (globs) and line (case-insensitive regex). A line is allowed when one rule matches both. See docs/releases/ride-migration.md.",
+  "rules": [
+    {
+      "class": "compatibility",
+      "reason": "desktop data folder name: settings, download history and queues stay where 1IDM put them",
+      "line": "%APPDATA%\\\\InternetDownloader|APPDATA\\+'/InternetDownloader|\\bInternetDownloader\\\\|join\\(\"InternetDownloader\"\\)|ProjectDirs::from\\(\"com\", \"InternetDownloader\", \"InternetDownloader\"\\)|ProgramData\\\\\\\\InternetDownloader|com\\.InternetDownloader\\.InternetDownloader|\\.local/share/internetdownloader|\"InternetDownloader\"\\)"
+    },
+    {
+      "class": "compatibility",
+      "reason": "single-instance mutex, named pipe and Unix socket: a running 1IDM copy and RIDE must find each other during the upgrade",
+      "line": "InternetDownloader_SingleInstance_Mutex|InternetDownloader_IPC|1nternet-downloader-\\{\\}\\.sock"
+    },
+    {
+      "class": "compatibility",
+      "reason": "Android applicationId, Java package, JNI symbols and native library: changing them makes a fresh install and loses user data",
+      "paths": ["android/**"],
+      "line": "internetdownloader"
+    },
+    {
+      "class": "compatibility",
+      "reason": "Android applicationId named in user-facing docs so users can find the installed app",
+      "line": "com\\.nishanth_kj\\.internetdownloader"
+    },
+    {
+      "class": "compatibility",
+      "reason": "macOS bundle id / Linux desktop-file id kept so start-at-login and settings carry over",
+      "line": "io\\.github\\.nishanth_kj\\.1idm"
+    },
+    {
+      "class": "compatibility",
+      "reason": "legacy names the app migrates from (keychain service, start-at-login entry)",
+      "paths": ["core/src/**"],
+      "line": "LEGACY_[A-Z_]+|legacy"
+    },
+    {
+      "class": "compatibility",
+      "reason": "installers replace an existing 1IDM install in place (same AppId/UpgradeCode, old files and shortcuts removed, .deb Replaces/Conflicts/Provides)",
+      "paths": ["core/packaging/windows/ride.iss", "core/packaging/windows/ride.wxs", "core/packaging/linux/build-packages.sh"],
+      "line": "1idm|1nternet Downloader"
+    },
+    {
+      "class": "compatibility",
+      "reason": "MSI upgrade regression test installs the released 1IDM MSI and checks its removal (#158)",
+      "paths": ["core/packaging/windows/test-msi-upgrade.ps1", ".github/workflows/build-core.yml", "docs/releases/ride-migration.md", "docs/contributing/testing.md"],
+      "line": "1idm|1nternet Downloader|InternetDownloader"
+    },
+    {
+      "class": "compatibility",
+      "reason": "browser-extension zip names stay 1idm-extension-*.zip so existing download links and update scripts keep working",
+      "line": "1idm-extension"
+    },
+    {
+      "class": "historical",
+      "reason": "explains the rename (\"formerly 1nternet Downloader\", upgrading from it, search aliases)",
+      "line": "formerly|rename|renamed|upgrad|alternateName|previous name|old name|legacy"
+    },
+    {
+      "class": "historical",
+      "reason": "website search aliases for the old name, so people searching for 1IDM find RIDE",
+      "paths": ["site/src/lib/site.ts", "site/src/components/SeoHead.astro"]
+    },
+    {
+      "class": "historical",
+      "reason": "FAQ answer about the rename, which spans several lines",
+      "paths": ["site/src/pages/faq.astro"]
+    },
+    {
+      "class": "historical",
+      "reason": "release notes of 1nternet Downloader 0.1.0 describe that release as published",
+      "paths": ["docs/releases/v0.1.0.md"]
+    },
+    {
+      "class": "historical",
+      "reason": "LICENSE text names the product it was granted for; changes need the owner (AGENTS.md: ask before changing LICENSE)",
+      "paths": ["LICENSE"]
+    },
+    {
+      "class": "historical",
+      "reason": "core/tests/* needs owner approval to change (AGENTS.md); the e2e README describes the pre-rename layout",
+      "paths": ["core/tests/**"]
+    },
+    {
+      "class": "historical",
+      "reason": "this audit and its migration notes name the old brand to look for it",
+      "paths": [".github/scripts/check-branding.mjs", ".github/branding-allowlist.json", ".github/workflows/branding.yml", "docs/releases/ride-migration.md", "docs/contributing/branding.md"]
+    }
+  ]
+}
