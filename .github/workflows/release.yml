@@ -32,6 +32,12 @@ jobs:
             echo "::error::missing release notes: docs/releases/$GITHUB_REF_NAME.md"
             exit 1
           fi
+          # The RIDE name isn't cleared until the owner accepts the name-clearance
+          # results (#159, docs/releases/checklist.md).
+          if ! head -n 3 docs/releases/name-clearance.md | grep -qx "Status: accepted"; then
+            echo "::error::product name not accepted yet: docs/releases/name-clearance.md must start with 'Status: accepted'"
+            exit 1
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
   desktop:
