@@ -25,5 +25,5 @@ Allow: /
 User-agent: Applebot
 Allow: /
 
-Host: https://nishanth-kj.github.io/1nternet-Downloader/
-Sitemap: https://nishanth-kj.github.io/1nternet-Downloader/sitemap-index.xml
+Host: https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/
+Sitemap: https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/sitemap-index.xml

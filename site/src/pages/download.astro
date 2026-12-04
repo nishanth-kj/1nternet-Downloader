@@ -4,38 +4,38 @@ import { SITE_CONFIG } from "@/lib/site";
 ---
 
 <DocPage
-  title="Download | 1IDM"
-  description="How to get 1IDM: GitHub releases, building the desktop app from source, the Android APK, and the browser extension."
+  title="Download | RIDE"
+  description="How to get RIDE (Rapid Internet Download Engine): GitHub releases, building the desktop app from source, the Android APK, and the browser extension."
   canonicalPath="/download/"
 >
-  <p class="text-sm font-semibold text-primary">Download</p>
-  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get 1IDM</h1>
+  <p class="text-sm font-semibold text-brand-ink">Download</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get RIDE</h1>
   <p class="mt-4 text-muted-foreground leading-7">
-    1IDM is source-first. There is no signed Windows installer, macOS .dmg, or Linux package
-    yet. Use a GitHub Release when one exists, or build from this repository.
+    RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader) ships pre-release builds on
+    GitHub Releases and can be built directly from source. Packages are not code-signed yet.
   </p>
 
   <h2 class="mt-10 text-xl font-semibold">GitHub Releases</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Published artifacts, when present, are on
-    <a class="text-primary underline-offset-2 hover:underline" href={SITE_CONFIG.releaseUrl}>GitHub Releases</a>.
-    Checksums are only valid if that release attaches them. This page does not invent hashes.
+    Published desktop installers, archives, extension zips, and Android APKs are on
+    <a class="text-brand-ink underline-offset-2 hover:underline" href={SITE_CONFIG.releaseUrl}>GitHub Releases</a>.
+    Checksums are only valid if that release attaches <code>SHA256SUMS.txt</code>. This page does not invent hashes.
   </p>
 
-  <h2 class="mt-10 text-xl font-semibold">Desktop (Windows, source)</h2>
+  <h2 class="mt-10 text-xl font-semibold">Desktop (Windows, macOS, Linux — source)</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Needs a Rust toolchain, and libtorrent via vcpkg for torrents. From the repo:
+    Needs a Rust toolchain, and libtorrent (via vcpkg on Windows, Homebrew on macOS, or apt on Linux) for torrents. From the repo:
   </p>
   <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd core
 cargo run</code></pre>
   <p class="mt-3 text-sm text-muted-foreground leading-7">
-    The binary is <code>core/target/debug/1idm.exe</code> (or <code>release</code> after
-    <code>cargo build --release</code>). macOS and Linux compile; tray and packaging are incomplete there.
+    The binary is <code>core/target/debug/ride.exe</code> on Windows (or <code>ride</code> on macOS/Linux, and under
+    <code>release/</code> after <code>cargo build --release</code>).
   </p>
 
   <h2 class="mt-10 text-xl font-semibold">Android</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Not on Google Play. Build a debug APK with JDK 21, Android SDK, NDK, and:
+    Not on Google Play. Build a debug APK with JDK 17–21, Android SDK, NDK, and:
   </p>
   <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd android
 .\gradlew.bat assembleDebug</code></pre>
@@ -47,7 +47,7 @@ cargo run</code></pre>
   <h2 class="mt-10 text-xl font-semibold">Browser extension</h2>
   <p class="mt-3 text-muted-foreground leading-7">
     Load unpacked from <code>browser/chrome/</code> (Chromium) or the matching folder for
-    Firefox / Safari. The extension does not download files itself; it hands the link to the
-    desktop app over <code>idr://</code>. You need the desktop app running for that handoff.
+    Edge, Brave, Opera, Firefox, or Safari. The extension does not download files itself; it hands the link to the
+    RIDE desktop app over <code>idr://</code>. You need the desktop app installed or running for that handoff.
   </p>
 </DocPage>
