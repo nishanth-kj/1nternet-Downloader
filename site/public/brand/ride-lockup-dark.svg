@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="640" height="160" role="img" aria-label="RIDE — Rapid Internet Download Engine">
+  <g transform="translate(16 16) scale(0.12864)">
+    <path fill="#FF9E44" d="M 145.56 703.92 A 415 415 0 1 1 849.44 703.92 L 768.03 653.04 A 319 319 0 1 0 226.97 653.04 Z"/>
+    <path fill="#FF9E44" stroke="#FF9E44" stroke-width="62" stroke-linejoin="round" d="M 441 378 H 554 V 578 H 668 L 497.5 772 L 327 578 H 441 Z"/>
+    <path fill="none" stroke="#FFD2A6" stroke-width="74" stroke-linecap="round" stroke-linejoin="round" d="M 248 762 V 816 A 72 72 0 0 0 320 888 H 675 A 72 72 0 0 0 747 816 V 762"/>
+  </g>
+  <text x="168" y="88" fill="#FAF8F6" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="4">RIDE</text>
+  <text x="170" y="120" fill="#C4B9B0" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" letter-spacing="2.2">RAPID INTERNET DOWNLOAD ENGINE</text>
+</svg>

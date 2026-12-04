@@ -1,24 +1,24 @@
-# 1IDM — 1nternet Downloader
+# RIDE — Rapid Internet Download Engine
 
-> A native Windows and Android download manager with segmented HTTP(S) downloads, pause/resume recovery, BitTorrent support, and browser extension handoff.
+> A native desktop (Windows, macOS, Linux) and Android download manager with segmented HTTP(S) downloads, pause/resume recovery, BitTorrent support, and browser extension handoff (formerly 1nternet Downloader / 1IDM).
 
 ## Overview
 
-1IDM (1nternet Downloader) focuses on download correctness and speed:
+RIDE (Rapid Internet Download Engine) focuses on download correctness and speed:
 - Multi-segment HTTP and HTTPS downloading with dynamic work-stealing and byte-range response validation (`206 Partial Content` and exact `Content-Range` checks).
 - Pause, resume, and queue management backed by persistent SQLite storage.
-- BitTorrent and magnet link support on desktop via `libtorrent`.
+- BitTorrent and magnet link support on desktop via `libtorrent`, plus HLS/DASH stream capture.
 - Browser extensions for Chrome, Edge, Brave, Opera, Firefox, and Safari that hand links off via the `idr://` protocol.
-- Companion Android app with a native C++ (`libcurl` + JNI) download engine.
+- Companion Android app with a native C++ (`libcurl` + JNI) download engine and `libtorrent4j`.
 
 ## Key Links
 
-- [Home](https://nishanth-kj.github.io/1nternet-Downloader/): Product overview.
-- [Download](https://nishanth-kj.github.io/1nternet-Downloader/download/): How to get desktop, Android, and the extension. No signed installers yet.
-- [Docs](https://nishanth-kj.github.io/1nternet-Downloader/docs/): Map of the repository documentation.
-- [FAQ](https://nishanth-kj.github.io/1nternet-Downloader/faq/): Resume, torrents, license, and how this differs from Tonec IDM.
-- [Privacy](https://nishanth-kj.github.io/1nternet-Downloader/privacy/): Local-only storage; no 1IDM account or analytics.
-- [License](https://nishanth-kj.github.io/1nternet-Downloader/license/): Free for individuals and companies of 3 or fewer; Company License via GitHub Sponsors.
-- [GitHub Repository](https://github.com/nishanth-kj/1nternet-Downloader): Source for desktop (`core/`), Android (`android/`), browser extensions (`browser/`), and website (`site/`).
-- [Releases](https://github.com/nishanth-kj/1nternet-Downloader/releases): Artifacts when a release is published.
-- [Repository docs](https://github.com/nishanth-kj/1nternet-Downloader/tree/main/docs): Architecture, building, and contributor guides.
+- [Home](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/): Product overview.
+- [Download](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/download/): How to get desktop, Android, and the extension. Releases are unsigned pre-releases.
+- [Docs](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/docs/): Map of the repository documentation.
+- [FAQ](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/faq/): Resume, torrents, license, the rename from 1nternet Downloader, and how RIDE differs from Tonec IDM.
+- [Privacy](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/privacy/): Local-only storage; no RIDE account or analytics.
+- [License](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/license/): Free for individuals and companies of 3 or fewer; Company License via GitHub Sponsors.
+- [GitHub Repository](https://github.com/nishanth-kj/Rapid-Internet-Download-Engine): Source for desktop (`core/`), Android (`android/`), browser extensions (`browser/`), and website (`site/`).
+- [Releases](https://github.com/nishanth-kj/Rapid-Internet-Download-Engine/releases): Artifacts when a release is published.
+- [Repository docs](https://github.com/nishanth-kj/Rapid-Internet-Download-Engine/tree/main/docs): Architecture, building, brand guidelines, and contributor guides.

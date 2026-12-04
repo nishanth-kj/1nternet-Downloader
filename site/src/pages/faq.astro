@@ -4,17 +4,21 @@ import { SITE_CONFIG, withBase } from "@/lib/site";
 ---
 
 <DocPage
-  title="FAQ | 1IDM"
-  description="Answers about 1IDM resume, torrents, Android, the browser extension, and the license."
+  title="FAQ | RIDE"
+  description="Answers about RIDE resume, torrents, Android, the browser extension, upgrading from 1nternet Downloader, and the license."
   canonicalPath="/faq/"
 >
-  <p class="text-sm font-semibold text-primary">FAQ</p>
+  <p class="text-sm font-semibold text-brand-ink">FAQ</p>
   <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Questions</h1>
 
-  <h2 class="mt-10 text-xl font-semibold">Is this Internet Download Manager (IDM)?</h2>
+  <h2 class="mt-10 text-xl font-semibold">What is RIDE, and is it related to Tonec IDM?</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    No. 1IDM is an independent project. It uses its own code, icons and package name
-    (<code>com.nishanth_kj.internetdownloader</code>). It is not a clone of Tonec IDM.
+    RIDE stands for <strong>Rapid Internet Download Engine</strong> (formerly named 1nternet
+    Downloader / 1IDM). It is an independent project with its own Rust and Java/C++ codebase and
+    is not affiliated with Tonec IDM. Existing identifiers such as the Android package ID
+    (<code>com.nishanth_kj.internetdownloader</code>), the desktop data directory
+    (<code>%APPDATA%\InternetDownloader\</code>), and the <code>idr://</code> protocol remain
+    unchanged so existing installs upgrade without losing data.
   </p>
 
   <h2 class="mt-10 text-xl font-semibold">Does pause and resume actually continue?</h2>
@@ -32,16 +36,18 @@ import { SITE_CONFIG, withBase } from "@/lib/site";
     are Linux distribution images.
   </p>
 
-  <h2 class="mt-10 text-xl font-semibold">Why is there no installer?</h2>
+  <h2 class="mt-10 text-xl font-semibold">Are releases code-signed?</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Sprint 0.1.0 still ships from source and GitHub Actions artifacts. Signed Windows/macOS/Linux
-    packages are on the roadmap, not in this tree yet. See
-    <a class="text-primary underline-offset-2 hover:underline" href={withBase("/download/")}>Download</a>.
+    Not yet. Pre-releases publish unsigned Windows (<code>.exe</code>, <code>.msi</code>,
+    <code>.zip</code>), macOS (<code>.dmg</code>), Linux (<code>.AppImage</code>,
+    <code>.deb</code>, <code>.tar.gz</code>), and Android (<code>.apk</code>) builds from GitHub
+    Actions. Code signing and notarization are planned for later releases. See
+    <a class="text-brand-ink underline-offset-2 hover:underline" href={withBase("/download/")}>Download</a>.
   </p>
 
   <h2 class="mt-10 text-xl font-semibold">How does the browser extension work?</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    It never saves the file. It asks the OS to open <code>idr://…</code>, which starts 1IDM or
+    It never saves the file. It asks the OS to open <code>idr://…</code>, which starts RIDE or
     hands the URL to the already-running instance.
   </p>
 
@@ -49,7 +55,7 @@ import { SITE_CONFIG, withBase } from "@/lib/site";
   <p class="mt-3 text-muted-foreground leading-7">
     Free for individuals, education, non-profits and companies of three people or fewer.
     Larger companies need a Company License through GitHub Sponsors. Details:
-    <a class="text-primary underline-offset-2 hover:underline" href={withBase("/license/")}>License</a>
-    and the <a class="text-primary underline-offset-2 hover:underline" href={SITE_CONFIG.licenseUrl}>LICENSE</a> file.
+    <a class="text-brand-ink underline-offset-2 hover:underline" href={withBase("/license/")}>License</a>
+    and the <a class="text-brand-ink underline-offset-2 hover:underline" href={SITE_CONFIG.licenseUrl}>LICENSE</a> file.
   </p>
 </DocPage>

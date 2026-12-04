@@ -5,6 +5,7 @@ Start with the overview, then open the folder for the part you're working on.
 | Document | What it covers |
 | --- | --- |
 | [overview.md](overview.md) | The four products, how they connect, platform support |
+| [brand.md](brand.md) | RIDE visual identity, solid light-orange colors, and brand assets |
 | [roadmap.md](roadmap.md) | What works, known bugs, planned stages |
 
 ## Desktop app (`core/`)
