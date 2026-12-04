@@ -60,7 +60,7 @@ namespace idr_android
         // desktop engine's approach (HEAD probe -> parallel byte-range GETs -> reassemble)
         // but stays in one file since Android doesn't share the desktop's network/ layer.
 
-        constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) InternetDownloader/1.0";
+        constexpr const char *kUserAgent = "Mozilla/5.0 (Linux; Android) RIDE/1.0";
 
         // Settings › Network (proxy, user agent, connect timeout, extra headers) and what the
         // in-app browser sent with a link (page and cookies), keyed by the link.
@@ -784,7 +784,7 @@ extern "C"
         JNIEnv *env,
         jobject /* this */)
     {
-        std::string info = "1nternet Downloader Native C++ Core v1.0.0 (Multi-threaded, libcurl-backed)";
+        std::string info = "RIDE Native C++ Core v1.0.0 (Multi-threaded, libcurl-backed)";
         return env->NewStringUTF(info.c_str());
     }
 

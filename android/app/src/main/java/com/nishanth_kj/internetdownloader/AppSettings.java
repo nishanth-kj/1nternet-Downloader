@@ -214,7 +214,7 @@ public final class AppSettings {
         }
     }
 
-    /** Move finished files to Download/1nternet Downloader (Android 10+). */
+    /** Move finished files to Download/RIDE (Android 10+). */
     public boolean moveFinished() {
         return prefs.getBoolean(MOVE_FINISHED, false);
     }

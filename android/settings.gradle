@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "InternetDownloader"
+rootProject.name = "RIDE"
 include ':app'

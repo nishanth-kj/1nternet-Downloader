@@ -84,7 +84,7 @@ public class App extends Application {
             }
         } catch (UnsatisfiedLinkError e) {
             // An older native library without these functions: keep the defaults instead of crashing.
-            Log.w("1IDM", "native network options unavailable", e);
+            Log.w("RIDE", "native network options unavailable", e);
         }
     }
 
@@ -147,7 +147,7 @@ public class App extends Application {
             });
             try {
                 prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Unlock 1nternet Downloader")
+                        .setTitle("Unlock RIDE")
                         .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
                         .build());
             } catch (RuntimeException e) {
@@ -190,7 +190,7 @@ public class App extends Application {
             logo.setImageResource(R.mipmap.ic_launcher);
             box.addView(logo, new LinearLayout.LayoutParams((int) (96 * dp), (int) (96 * dp)));
             TextView text = new TextView(a);
-            text.setText("1nternet Downloader is locked");
+            text.setText("RIDE is locked");
             text.setTextColor(0xFFE0E0E0);
             text.setTextSize(16);
             text.setPadding(0, (int) (20 * dp), 0, (int) (20 * dp));

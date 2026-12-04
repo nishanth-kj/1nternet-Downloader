@@ -437,7 +437,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         findViewById(R.id.navAbout).setOnClickListener(v -> { closeMenu(); showAbout(); });
         findViewById(R.id.navBackup).setOnClickListener(v -> {
             closeMenu();
-            backupSaver.launch("1idm-backup.json");
+            backupSaver.launch("ride-backup.json");
         });
         findViewById(R.id.navRestore).setOnClickListener(v -> {
             closeMenu();
@@ -668,7 +668,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 case 4: clearCompleted(); return true;
                 case 15: removeMissingFiles(); return true;
                 case 5: exportLinks(); return true;
-                case 6: backupSaver.launch("1idm-backup.json"); return true;
+                case 6: backupSaver.launch("ride-backup.json"); return true;
                 case 7: backupPicker.launch(new String[]{"application/json", "text/plain", "*/*"}); return true;
                 case 13: showStatistics(); return true;
                 case 8: openSettings(); return true;
@@ -787,7 +787,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         try {
             startActivity(new Intent(this, SettingsActivity.class));
         } catch (Throwable t) {
-            Log.e("1IDM", "openSettings", t);
+            Log.e("RIDE", "openSettings", t);
             Toast.makeText(this, "Couldn't open Settings: " + t.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -797,7 +797,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenu().add(0, 1, 0, "New tab");
         popup.getMenu().add(0, 2, 1, "New private tab");
-        popup.getMenu().add(0, 20, 2, "Return to 1IDM");
+        popup.getMenu().add(0, 20, 2, "Return to RIDE");
         popup.getMenu().add(0, 3, 3, "Bookmark this page");
         popup.getMenu().add(0, 4, 4, "Bookmarks");
         popup.getMenu().add(0, 5, 5, "History");
@@ -979,7 +979,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void showLinkGrabberDialog(String seed, boolean mediaOnly, List<YoutubeHelper.Format> ytFormats) {
-        Dialog dialog = new Dialog(this, R.style.Theme_InternetDownloader_GrabberDialog);
+        Dialog dialog = new Dialog(this, R.style.Theme_Ride_GrabberDialog);
         dialog.setContentView(R.layout.dialog_grabber);
         Window window = dialog.getWindow();
         if (window != null) {
@@ -2064,7 +2064,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
             filename = target.getName();
             String destPath = target.getAbsolutePath();
             // Java HTTPS uses the system CA store. Native curl on this phone fails TLS.
-            DirectFetch.get().add(url, target, "1nternetDownloader/1.0", filename);
+            DirectFetch.get().add(url, target, "RIDE/1.0", filename);
             store.upsert(url, destPath, filename, threads, false, 1);
             Toast.makeText(this, "Download added", Toast.LENGTH_SHORT).show();
         }
@@ -2456,9 +2456,14 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
     }
 
     private void showAbout() {
+        String versionName = "0.1.0";
+        try {
+            versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
         new MaterialAlertDialogBuilder(this)
-                .setTitle("About 1nternet Downloader")
-                .setMessage("1nternet Downloader v1.0.0\n\nHTTP segmented downloads and BitTorrent/magnet on Android, plus pause, resume, browser grabber, and SQLite history.")
+                .setTitle("About RIDE")
+                .setMessage("RIDE v" + versionName + "\n\nHTTP segmented downloads and BitTorrent/magnet on Android, plus pause, resume, browser grabber, and SQLite history.")
                 .setPositiveButton("OK", null)
                 .show();
     }
@@ -2601,7 +2606,7 @@ public class MainActivity extends AppCompatActivity implements DownloadAdapter.O
                 TorrentEngine.get().add(record.url, save);
             } else if (record.status != 3) {
                 File dest = record.destination != null ? new File(record.destination) : new File(destFolder, record.filename);
-                DirectFetch.get().add(record.url, dest, "1nternetDownloader/1.0",
+                DirectFetch.get().add(record.url, dest, "RIDE/1.0",
                         record.filename != null ? record.filename : dest.getName());
             }
         }

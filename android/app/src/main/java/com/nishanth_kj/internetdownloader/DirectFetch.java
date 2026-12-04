@@ -55,7 +55,7 @@ public final class DirectFetch {
         j.s.path = dest.getAbsolutePath();
         j.s.name = name == null || name.isEmpty() ? dest.getName() : name;
         j.s.status = 1;
-        j.ua = ua == null || ua.isEmpty() ? "1nternetDownloader/1.0" : ua;
+        j.ua = ua == null || ua.isEmpty() ? "RIDE/1.0" : ua;
         if (url != null && url.contains("googlevideo.com")) {
             j.referer = "https://www.youtube.com/";
         }

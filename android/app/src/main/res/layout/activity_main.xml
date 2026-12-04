@@ -60,7 +60,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:singleLine="true"
-                        android:text="1IDM"
+                        android:text="RIDE"
                         android:textColor="@color/classic_white"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -283,7 +283,7 @@
                     app:tabMode="fixed"
                     app:tabRippleColor="#33FFFFFF"
                     app:tabSelectedTextColor="@color/classic_white"
-                    app:tabTextAppearance="@style/IdmTabTextAppearance"
+                    app:tabTextAppearance="@style/RideTabTextAppearance"
                     app:tabTextColor="@color/idm_tab_unselected" />
 
                 <ImageButton
@@ -1021,7 +1021,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="1nternet Downloader"
+                        android:text="RIDE"
                         android:textColor="@color/classic_white"
                         android:textSize="15.5sp"
                         android:textStyle="bold" />

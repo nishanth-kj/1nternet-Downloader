@@ -345,10 +345,10 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         final String version = versionName;
-        addAction("1nternet Downloader", "HTTP segmented downloads, BitTorrent and a built-in browser",
+        addAction("RIDE", "HTTP segmented downloads, BitTorrent and a built-in browser",
                 "v" + version, () -> new AlertDialog.Builder(this)
-                        .setTitle("About 1nternet Downloader")
-                        .setMessage("1nternet Downloader v" + version
+                        .setTitle("About RIDE")
+                        .setMessage("RIDE v" + version
                                 + "\n\nHTTP segmented downloads and BitTorrent/magnet on Android, plus pause, resume, browser grabber, and SQLite history.")
                         .setPositiveButton("OK", null)
                         .show());

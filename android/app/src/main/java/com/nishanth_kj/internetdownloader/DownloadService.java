@@ -310,7 +310,7 @@ public class DownloadService extends Service {
         String title = active == 0
                 ? (rows.isEmpty() ? "No active downloads" : rows.size() + " in the list")
                 : active + (active == 1 ? " download" : " downloads") + " · " + rate(speed);
-        String text = total > 0 ? bytes(done) + " of " + bytes(total) : (active > 0 ? rate(speed) : "Tap to open 1IDM");
+        String text = total > 0 ? bytes(done) + " of " + bytes(total) : (active > 0 ? rate(speed) : "Tap to open RIDE");
         int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
         manager.notify(ONGOING_ID, buildSummary(title, text, pct, active, rows));
         postItemNotifications(manager, rows);
