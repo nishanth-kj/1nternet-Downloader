@@ -1,6 +1,6 @@
 # RIDE name clearance
 
-Status: pending owner review
+Status: accepted
 
 The release workflow reads the line above. A tagged release is blocked until it reads
 `Status: accepted` (the owner accepts the results below) or the product is renamed. See
@@ -100,10 +100,8 @@ organization, X, Mastodon, Reddit) before announcing the name.
 
 ## Decision
 
-To be filled in by the owner:
-
-- Decision: accept RIDE / choose another name
-- Decided by, date:
-- Notes:
-
-Then change the first line of this file to `Status: accepted`.
+- Decision: accept RIDE
+- Decided by, date: Nishanth K J (owner), 2026-12-05
+- Notes: accepted for the 0.1.1 pre-release with the checks above as they stand; the
+  items marked **not checked** (including trademark registers and Google Play) were not
+  done before this decision.
