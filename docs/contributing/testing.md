@@ -30,6 +30,37 @@ Run this after any change under `core/src/services/` or `core/cpp/`:
 `core/tests/e2e/README.md` still describes the old C++ app; follow the steps above
 instead.
 
+## Windows: MSI upgrade from 1nternet Downloader (1IDM)
+
+The `msi-upgrade` CI job (`build-core.yml`) runs
+`core/packaging/windows/test-msi-upgrade.ps1` on every Windows build. To run it by hand,
+use a disposable Windows machine or VM with no 1IDM or RIDE installed (it installs and
+removes per-machine MSIs), in an administrator PowerShell:
+
+```powershell
+gh release download v0.1.0 -p 1idm-windows-x64.msi -D old
+powershell -ExecutionPolicy Bypass -File core/packaging/windows/test-msi-upgrade.ps1 `
+    -OldMsi old/1idm-windows-x64.msi -NewMsi core/target/release/ride-windows-x64.msi `
+    -LogDir msi-logs
+```
+
+Add `-SameVersionMsi <msi>` with a RIDE MSI built as `-d Version=0.1.0` to cover the
+same-version case. Expected: every line `PASS`, ending with `All MSI upgrade checks passed`
+and exit code 0. It checks, with installer logs in `-LogDir`:
+
+- both MSIs carry UpgradeCode `6B1E4C2D-8A57-4F0B-9D3E-2C71A9F05B14`;
+- 1IDM installed and started once (data folder and `idr://` for `1idm.exe`), then RIDE
+  installed over it: exactly one registered product (RIDE, the new version), `1idm.exe`
+  and its Start menu shortcut gone, `ride.exe` and `RIDE.lnk` present,
+  `ride.exe --build-info` says `torrent=yes`;
+- the data folder (`%APPDATA%\InternetDownloader`), `settings.json` and `downloads.db`
+  are kept, and the first RIDE start points `idr://` at `ride.exe`;
+- installing the older 1IDM MSI over RIDE is refused and leaves RIDE installed;
+- uninstalling RIDE leaves user data alone; a clean RIDE install works.
+
+User data goes to a scratch `APPDATA`, never the real one. The script refuses to start if
+any 1IDM or RIDE product is already installed.
+
 ## Release checklist
 
 ### HTTP(S)

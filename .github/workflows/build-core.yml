@@ -167,6 +167,67 @@ jobs:
             core/target/release/ride-setup-windows-x64.exe
           if-no-files-found: error
 
+  # Installs the released 1nternet Downloader (1IDM) MSI, upgrades it to the RIDE MSI
+  # built above and checks that one product stays registered, user data and idr://
+  # survive, and a downgrade is refused (#158). Also covers the same-version case: a
+  # RIDE MSI built as 0.1.0 over 1IDM 0.1.0.
+  msi-upgrade:
+    name: MSI upgrade from 1IDM (Windows)
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download the RIDE build
+        uses: actions/download-artifact@v8
+        with:
+          name: RIDE-Windows-x64
+          path: ride
+
+      - name: Download the released 1IDM MSI (v0.1.0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.1.0 -R "${{ github.repository }}" -p 1idm-windows-x64.msi -D old
+
+      - name: Build a same-version (0.1.0) RIDE MSI
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $stage = Join-Path $PWD "stage"
+          # The exact files the shipped MSI installs (with the app-local VC++ runtime and
+          # FFmpeg), taken out of it with an administrative install.
+          $p = Start-Process msiexec.exe -ArgumentList "/a `"$(Resolve-Path ride/ride-windows-x64.msi)`" /qn TARGETDIR=`"$stage`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /a failed ($($p.ExitCode))" }
+          $files = Split-Path -Parent (Get-ChildItem $stage -Recurse -Filter ride.exe | Select-Object -First 1).FullName
+          Get-ChildItem $stage -Recurse -Filter *.msi | Remove-Item
+          Get-ChildItem $files | ForEach-Object { Write-Host "  $($_.Name)" }
+          $out = Join-Path $PWD "samever/ride-0.1.0.msi"
+          # ride.wxs refers to its icon relative to its own folder, as pack.ps1 runs it.
+          Push-Location core/packaging/windows
+          wix build ride.wxs -arch x64 -d Version=0.1.0 -d SourceDir="$files" -o $out
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "wix build failed ($code)" }
+
+      - name: Upgrade, downgrade and clean-install checks
+        shell: pwsh
+        run: >-
+          powershell -ExecutionPolicy Bypass -File core/packaging/windows/test-msi-upgrade.ps1
+          -OldMsi old/1idm-windows-x64.msi
+          -NewMsi ride/ride-windows-x64.msi
+          -SameVersionMsi samever/ride-0.1.0.msi
+          -LogDir msi-logs
+
+      - name: Upload installer logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: msi-upgrade-logs
+          path: msi-logs
+          if-no-files-found: ignore
+
   build-linux:
     name: Build Linux (x64)
     runs-on: ubuntu-latest
