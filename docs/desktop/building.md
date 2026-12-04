@@ -35,7 +35,7 @@ gh release download (Get-Content deps-prebuilt.txt) -p deps-x64-windows.zip -D $
 Expand-Archive $env:TEMP\deps-x64-windows.zip -DestinationPath vcpkg_installed -Force
 ```
 
-`build.rs` copies the libtorrent DLLs and FFmpeg next to `ride.exe` (and the test binaries).
+`build.rs` copies the libtorrent DLLs and FFmpeg next to `1idm.exe` (and the test binaries).
 CI does the same. To change a version: build libtorrent with vcpkg as above (or take an
 FFmpeg `win64-lgpl-shared` build), zip `vcpkg_installed/x64-windows` without `debug/` and
 `*.pdb`, publish it as a new pre-release (`deps-libtorrent-<version>-ffmpeg-<version>`) and
@@ -50,7 +50,7 @@ Run from `core/`:
 
 ```sh
 cargo run                  # debug build, then start the app
-cargo build --release      # target/release/ride(.exe)
+cargo build --release      # target/release/1idm(.exe)
 cargo test                 # unit tests (src/) and the suite in tests/
 cargo test --release       # same tests, release profile (CI). Local rustc 1.98 can OOM on iced; use debug tests then.
 cargo check                # type-check without linking (works while the app is running)
@@ -85,9 +85,9 @@ From `core/` after `cargo build --release`:
 
 | OS | Command | Output |
 | --- | --- | --- |
-| Windows | `powershell -File packaging/windows/pack.ps1` | `target/release/ride-windows-x64.zip`; `ride-setup-windows-x64.exe` when Inno Setup (`iscc`) is installed |
-| macOS | `bash packaging/macos/build-app.sh` | `target/release/RIDE.app` |
-| Linux | `bash packaging/linux/pack.sh` | `target/release/ride-linux-x64.tar.gz` |
+| Windows | `powershell -File packaging/windows/pack.ps1` | `target/release/1idm-windows-x64.zip`; `1idm-setup-windows-x64.exe` when Inno Setup (`iscc`) is installed |
+| macOS | `bash packaging/macos/build-app.sh` | `target/release/1nternet Downloader.app` |
+| Linux | `bash packaging/linux/pack.sh` | `target/release/1idm-linux-x64.tar.gz` |
 
 These are unsigned. A signed Windows installer needs a code-signing certificate.
 Apple notarization needs a Developer ID and a Mac. CI uploads the same unsigned

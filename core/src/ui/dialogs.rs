@@ -394,7 +394,7 @@ impl IcedApp {
                 i18n::check(tr("Keep running in the system tray when the window is closed"), o.close_to_tray, Message::OptCloseToTray, 14.0, 12.0),
                 i18n::check(tr("Start minimized to the tray"), o.start_minimized, Message::OptStartMinimized, 14.0, 12.0),
                 i18n::check(tr("Check for a newer version when the app starts"), o.check_updates, Message::OptCheckUpdates, 14.0, 12.0),
-                i18n::check(tr("Start RIDE when I sign in"), o.start_with_windows, Message::OptStartWithWindows, 13.0, 11.5),
+                i18n::check(tr("Start 1nternet Downloader when I sign in"), o.start_with_windows, Message::OptStartWithWindows, 13.0, 11.5),
             ]
             .spacing(8)
             .align_x(i18n::align_x())
@@ -1399,7 +1399,7 @@ impl IcedApp {
             crate::ui::app::PromptKind::Comment => ("Comment", "A note for this download (search finds it)"),
             crate::ui::app::PromptKind::ArchivePassword => ("Archive password", "None of the saved passwords opened this archive. Password:"),
             crate::ui::app::PromptKind::SpeedLimit => ("Speed limit", "KB/s for this download (0 = only the global limit)"),
-            crate::ui::app::PromptKind::RemoteAddress => ("Another computer's RIDE", "Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)"),
+            crate::ui::app::PromptKind::RemoteAddress => ("Another computer's 1IDM", "Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)"),
         };
         let body = column![
             text(tr(label)).shaping(i18n::shaping()).size(12).color(p.muted).align_x(i18n::align_x()),
@@ -1425,7 +1425,7 @@ impl IcedApp {
         ]
         .spacing(8)
         .align_x(i18n::align_x());
-        self.dialog_frame("Exit RIDE?".into(), 460.0, body.into(), self.footer("Exit", Some(Message::ExitNow), false))
+        self.dialog_frame("Exit 1nternet Downloader?".into(), 460.0, body.into(), self.footer("Exit", Some(Message::ExitNow), false))
     }
 
     fn options_advanced_page(&self) -> Element<'_, Message> {
@@ -2218,7 +2218,7 @@ impl IcedApp {
             table = table.push(i18n::row(vec![text(k).size(11.5).width(Length::Fixed(170.0)).align_x(i18n::align_x()).into(), text(tr(v)).shaping(i18n::shaping()).size(11.5).color(p.muted).align_x(i18n::align_x()).into()]));
         }
         let body = column![
-            text(tr("RIDE")).shaping(i18n::shaping()).size(15).align_x(i18n::align_x()),
+            text(tr("1nternet Downloader")).shaping(i18n::shaping()).size(15).align_x(i18n::align_x()),
             text(format!("Version {}", APP_VERSION)).size(11.5).color(p.muted).align_x(i18n::align_x()),
             text(tr("Segmented HTTP(S) and BitTorrent download manager.")).shaping(i18n::shaping()).size(11.5).align_x(i18n::align_x()),
             horizontal_rule(1),

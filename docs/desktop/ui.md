@@ -256,11 +256,11 @@ extracting, an extraction folder, deleting the package's .nfo / .sfv files, and 
 ## FFmpeg
 
 FFmpeg joins video and audio (yt-dlp, DASH) and turns streams into .mp4. The app uses, in
-order: the path set in Options › Advanced, the copy next to `ride.exe` (shipped with the
+order: the path set in Options › Advanced, the copy next to `1idm.exe` (shipped with the
 libtorrent DLLs, see [building.md](building.md)), the one **Get FFmpeg** saved in
 `%APPDATA%\InternetDownloader\tools\`, the WinGet install, then PATH. Get FFmpeg
 downloads an official build (gyan.dev on Windows, evermeet.cx on macOS, the johnvansickle.com
-static build on Linux) and puts it next to `ride.exe` when that folder is writable.
+static build on Linux) and puts it next to `1idm.exe` when that folder is writable.
 
 ## Queue order, comments, reset, backups, notifications
 
@@ -325,7 +325,7 @@ static build on Linux) and puts it next to `ride.exe` when that folder is writab
     ForceTermination / RequestConnection); **Find router** checks it is reachable.
 - Packagizer rules can be limited to one site and rename files with `{name}`, `{ext}`,
   `{host}`, `{date}`.
-- Tasks › **Open another computer's RIDE…** opens its web interface (default port when none
+- Tasks › **Open another computer's 1IDM…** opens its web interface (default port when none
   is given).
 
 ## Languages, site icons, PAC

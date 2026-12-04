@@ -131,7 +131,7 @@ impl VideoSiteServiceImpl {
     }
 
     /// Downloads an FFmpeg build (gyan.dev on Windows, evermeet.cx on macOS, the static
-    /// johnvansickle.com build on Linux) and puts ffmpeg (and ffprobe) next to ride.exe, or in
+    /// johnvansickle.com build on Linux) and puts ffmpeg (and ffprobe) next to 1idm.exe, or in
     /// the app's tools folder when the program folder can't be written to.
     pub async fn fetch_ffmpeg(&self) -> Result<PathBuf, String> {
         let (url, archive) = if cfg!(windows) {
@@ -177,7 +177,7 @@ impl VideoSiteServiceImpl {
             return Err("couldn't unpack the FFmpeg download".into());
         }
         let exe = |name: &str| if cfg!(windows) { format!("{}.exe", name) } else { name.to_string() };
-        // Next to ride.exe when that folder is writable (portable / dev builds), else app data.
+        // Next to 1idm.exe when that folder is writable (portable / dev builds), else app data.
         let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let writable = beside.as_ref().is_some_and(|d| {
             let probe = d.join(".idr-write-test");

@@ -1064,7 +1064,7 @@ impl IcedApp {
                 item("Link grabber…", "Ctrl+L", Some(Message::OpenLinkGrabber)),
                 item("Site grabber…", "", Some(Message::OpenGrabber)),
                 item("Create portable version…", "", Some(Message::CreatePortable)),
-                item("Open another computer's RIDE…", "", Some(Message::OpenRemote)),
+                item("Open another computer's 1IDM…", "", Some(Message::OpenRemote)),
                 Separator,
                 item("Exit", "", Some(Message::Exit)),
             ],

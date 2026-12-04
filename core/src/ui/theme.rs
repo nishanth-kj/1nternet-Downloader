@@ -218,7 +218,7 @@ impl Palette {
     /// text editors match the rest of the window.
     pub fn iced_theme(&self, dark: bool) -> iced::Theme {
         iced::Theme::custom(
-            if dark { "RIDE Dark".into() } else { "RIDE Light".into() },
+            if dark { "1IDM Dark".into() } else { "1IDM Light".into() },
             iced::theme::Palette {
                 background: self.background,
                 text: self.text,

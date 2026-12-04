@@ -1015,10 +1015,10 @@ impl IcedApp {
         let active: Vec<&DownloadSnapshot> =
             self.downloads.iter().filter(|d| d.status == DownloadStatus::Downloading).collect();
         if active.is_empty() {
-            "RIDE".to_string()
+            "1nternet Downloader".to_string()
         } else {
             let speed: f64 = active.iter().map(|d| d.speed_bytes_per_sec).sum();
-            format!("RIDE — {} active, {}", active.len(), format::rate(speed).trim())
+            format!("1nternet Downloader — {} active, {}", active.len(), format::rate(speed).trim())
         }
     }
 
@@ -1060,11 +1060,11 @@ impl IcedApp {
         if !silent {
             let cfg = &self.settings;
             let note = if is_new && cfg.notify_added {
-                Some(("RIDE — Download added", s.filename.clone()))
+                Some(("Download added", s.filename.clone()))
             } else if just_finished && cfg.notify_finished {
-                Some(("RIDE — Download finished", s.filename.clone()))
+                Some(("Download finished", s.filename.clone()))
             } else if just_failed && cfg.notify_failed {
-                Some(("RIDE — Download failed", s.filename.clone()))
+                Some(("Download failed", s.filename.clone()))
             } else {
                 None
             };
@@ -1905,7 +1905,7 @@ impl IcedApp {
                 return Task::perform(
                     async {
                         let dir = rfd::AsyncFileDialog::new().set_title("Folder for the portable copy (e.g. on a USB drive)").pick_folder().await?;
-                        let target = dir.path().join("RIDE");
+                        let target = dir.path().join("1nternet Downloader");
                         Some(tokio::task::spawn_blocking(move || create_portable(&target)).await.unwrap_or_else(|e| Err(e.to_string())))
                     },
                     Message::PortableCreated,
@@ -3006,7 +3006,7 @@ impl IcedApp {
             Message::ExportList | Message::ExportSettings => {
                 self.close_overlays();
                 let list = matches!(message, Message::ExportList);
-                let name = if list { "downloads.json" } else { "ride-settings.json" };
+                let name = if list { "downloads.json" } else { "1idm-settings.json" };
                 return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()

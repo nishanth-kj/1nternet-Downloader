@@ -11,11 +11,8 @@
 use std::path::{Path, PathBuf};
 use crate::services::*;
 
-const APP_NAME: &str = "RIDE";
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-const LEGACY_APP_NAME: &str = "1nternet Downloader";
+const APP_NAME: &str = "1nternet Downloader";
 /// Reverse-DNS id used for the macOS LaunchAgent and the Linux .desktop files.
-/// Kept compatible with existing installations during in-place upgrades.
 #[cfg_attr(windows, allow(dead_code))]
 const APP_ID: &str = "io.github.nishanth_kj.1idm";
 
@@ -57,18 +54,14 @@ fn url_handler_registered() -> bool {
     #[cfg(windows)]
     {
         let Ok(exe) = current_exe() else { return false };
-        let cmd_ok = reg(&["query", r"HKCU\Software\Classes\idr\shell\open\command", "/ve"])
+        reg(&["query", r"HKCU\Software\Classes\idr\shell\open\command", "/ve"])
             .map(|o| {
                 o.status.success()
                     && String::from_utf8_lossy(&o.stdout)
                         .to_lowercase()
                         .contains(&exe.to_string_lossy().to_lowercase())
             })
-            .unwrap_or(false);
-        let desc_ok = reg(&["query", r"HKCU\Software\Classes\idr", "/ve"])
-            .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("URL:RIDE Protocol"))
-            .unwrap_or(false);
-        cmd_ok && desc_ok
+            .unwrap_or(false)
     }
     #[cfg(target_os = "linux")]
     {
@@ -76,7 +69,7 @@ fn url_handler_registered() -> bool {
         desktop_entry_dir()
             .map(|d| d.join(format!("{}.desktop", APP_ID)))
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .is_some_and(|s| s.contains(&*exe.to_string_lossy()) && s.contains(&format!("Name={}", APP_NAME)))
+            .is_some_and(|s| s.contains(&*exe.to_string_lossy()))
     }
     #[cfg(target_os = "macos")]
     {
@@ -95,7 +88,7 @@ fn register_url_handler() -> Result<(), String> {
     {
         let exe = current_exe()?;
         let key = r"HKCU\Software\Classes\idr";
-        reg_ok(&["add", key, "/ve", "/d", "URL:RIDE Protocol", "/f"])?;
+        reg_ok(&["add", key, "/ve", "/d", "URL:1nternet Downloader Protocol", "/f"])?;
         reg_ok(&["add", key, "/v", "URL Protocol", "/d", "", "/f"])?;
         reg_ok(&["add", &format!(r"{}\DefaultIcon", key), "/ve", "/d", &format!("\"{}\",0", exe.display()), "/f"])?;
         reg_ok(&[
@@ -135,47 +128,12 @@ fn register_url_handler() -> Result<(), String> {
     }
 }
 
-/// Registers the handler when it's missing or points at another copy, and migrates
-/// any existing start-at-login entry to the current binary and name. Logs, never fails.
+/// Registers the handler when it's missing or points at another copy. Logs, never fails.
 fn ensure_url_handler() {
     if !url_handler_registered() {
         match register_url_handler() {
             Ok(()) => tracing::info!("Registered the idr:// link handler"),
             Err(e) => tracing::warn!("Couldn't register the idr:// link handler: {}", e),
-        }
-    }
-    migrate_autostart();
-}
-
-/// Keeps existing start-at-login settings working across an in-place upgrade to RIDE.
-fn migrate_autostart() {
-    #[cfg(windows)]
-    {
-        let has_legacy = reg(&["query", RUN_KEY, "/v", LEGACY_APP_NAME])
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if has_legacy {
-            let _ = set_autostart(true);
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let (Some(path), Ok(exe)) = (autostart_file(), current_exe()) {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if text.contains(LEGACY_APP_NAME) || !text.contains(&*exe.to_string_lossy()) {
-                    let _ = set_autostart(true);
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let (Some(path), Ok(exe)) = (launch_agent_file(), current_exe()) {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if !text.contains(&*exe.to_string_lossy()) {
-                    let _ = set_autostart(true);
-                }
-            }
         }
     }
 }
@@ -198,8 +156,7 @@ fn launch_agent_file() -> Option<PathBuf> {
 fn autostart_enabled() -> bool {
     #[cfg(windows)]
     {
-        let has = |name: &str| reg(&["query", RUN_KEY, "/v", name]).map(|o| o.status.success()).unwrap_or(false);
-        has(APP_NAME) || has(LEGACY_APP_NAME)
+        reg(&["query", RUN_KEY, "/v", APP_NAME]).map(|o| o.status.success()).unwrap_or(false)
     }
     #[cfg(target_os = "linux")]
     {
@@ -220,22 +177,9 @@ fn set_autostart(on: bool) -> Result<(), String> {
     {
         if on {
             let exe = current_exe()?;
-            reg_ok(&["add", RUN_KEY, "/v", APP_NAME, "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"])?;
-            let _ = reg(&["delete", RUN_KEY, "/v", LEGACY_APP_NAME, "/f"]);
-            Ok(())
+            reg_ok(&["add", RUN_KEY, "/v", APP_NAME, "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"])
         } else {
-            let has_new = reg(&["query", RUN_KEY, "/v", APP_NAME]).map(|o| o.status.success()).unwrap_or(false);
-            let has_old = reg(&["query", RUN_KEY, "/v", LEGACY_APP_NAME]).map(|o| o.status.success()).unwrap_or(false);
-            if has_new {
-                reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])?;
-            }
-            if has_old {
-                reg_ok(&["delete", RUN_KEY, "/v", LEGACY_APP_NAME, "/f"])?;
-            }
-            if !has_new && !has_old {
-                reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])?;
-            }
-            Ok(())
+            reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])
         }
     }
     #[cfg(target_os = "linux")]
@@ -336,7 +280,7 @@ fn power_action(shutdown: bool) {
     #[cfg(windows)]
     let result = if shutdown {
         // 60 s grace period; `shutdown /a` cancels it.
-        std::process::Command::new("shutdown").args(["/s", "/t", "60", "/c", "RIDE: all downloads finished"]).status()
+        std::process::Command::new("shutdown").args(["/s", "/t", "60", "/c", "1nternet Downloader: all downloads finished"]).status()
     } else {
         std::process::Command::new("rundll32.exe").args(["powrprof.dll,SetSuspendState", "0,1,0"]).status()
     };
@@ -468,7 +412,7 @@ impl PlatformServiceTrait for PlatformServiceImpl {
             use windows_sys::Win32::Foundation::GlobalFree;
             use windows_sys::Win32::Networking::WinHttp::*;
             let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-            let agent = wide("RIDE");
+            let agent = wide("1IDM");
             let target = wide(url);
             let script = wide(pac_url.trim());
             unsafe {
@@ -699,7 +643,7 @@ impl PlatformServiceTrait for PlatformServiceImpl {
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            let _ = std::process::Command::new("notify-send").args(["--app-name", APP_NAME, "--", title, body]).spawn();
+            let _ = std::process::Command::new("notify-send").arg("--").arg(title).arg(body).spawn();
         }
     }
 
@@ -754,9 +698,6 @@ mod tests {
     #[test]
     fn app_id_is_reverse_dns() {
         assert!(super::APP_ID.split('.').count() >= 3);
-        assert_eq!(super::APP_NAME, "RIDE");
-        assert_eq!(super::LEGACY_APP_NAME, "1nternet Downloader");
-        assert_eq!(super::APP_ID, "io.github.nishanth_kj.1idm");
     }
 }
 

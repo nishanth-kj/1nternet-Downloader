@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=RIDE
+Name=1nternet Downloader
 Comment=Download manager for HTTP, HLS, DASH and BitTorrent
-Exec=ride %u
-Icon=ride
+Exec=1idm %u
+Icon=1idm
 Terminal=false
 Categories=Network;FileTransfer;
 MimeType=x-scheme-handler/idr;application/x-bittorrent;x-scheme-handler/magnet;
 StartupNotify=true
-StartupWMClass=ride
+StartupWMClass=1idm

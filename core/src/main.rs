@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("Failed to send URL to running instance via named pipe");
             }
         } else {
-            println!("RIDE is already running.");
+            println!("1IDM is already running.");
         }
         return Ok(());
     }
@@ -64,7 +64,7 @@ fn main() -> anyhow::Result<()> {
     tracing::subscriber::set_global_default(subscriber)
         .expect("Failed to set global tracing subscriber");
 
-    info!("Starting RIDE — Native Rust + Iced Architecture");
+    info!("Starting 1nternet Downloader (1IDM) — Native Rust + Iced Architecture");
 
     // 4. Initialize Configuration & Persistence using database connection from utils
     let config = Config::load();
@@ -153,6 +153,6 @@ fn main() -> anyhow::Result<()> {
     })
     .run_with(move || IcedApp::new(qm_ui))?;
 
-    info!("RIDE cleanly shut down");
+    info!("1IDM cleanly shut down");
     Ok(())
 }

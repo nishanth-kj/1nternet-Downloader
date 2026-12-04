@@ -2618,6 +2618,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "internet-downloader"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "base64 0.22.1",
+ "bytes",
+ "cbc",
+ "cc",
+ "chrono",
+ "dark-light",
+ "diesel",
+ "directories",
+ "embed-resource",
+ "futures",
+ "iced",
+ "image",
+ "keyring",
+ "ksni",
+ "libsqlite3-sys",
+ "md-5",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "parking_lot 0.12.5",
+ "pkg-config",
+ "regex",
+ "reqwest",
+ "rfd",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "tray-icon",
+ "url",
+ "urlencoding",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4481,51 +4526,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
-]
-
-[[package]]
-name = "ride"
-version = "0.1.0"
-dependencies = [
- "aes",
- "anyhow",
- "base64 0.22.1",
- "bytes",
- "cbc",
- "cc",
- "chrono",
- "dark-light",
- "diesel",
- "directories",
- "embed-resource",
- "futures",
- "iced",
- "image",
- "keyring",
- "ksni",
- "libsqlite3-sys",
- "md-5",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "parking_lot 0.12.5",
- "pkg-config",
- "regex",
- "reqwest",
- "rfd",
- "roxmltree",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "tray-icon",
- "url",
- "urlencoding",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -125,7 +125,7 @@ impl Default for TorrentSettings {
             seed_finished: true,
             seed_ratio_limit: 0.0,
             seed_time_limit_minutes: 0,
-            user_agent: "RIDE".into(),
+            user_agent: "1nternet Downloader".into(),
             active_downloads: 0,
             active_seeds: 0,
             active_limit: 0,

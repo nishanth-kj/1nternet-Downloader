@@ -1,6 +1,6 @@
 %f = file path, %n = file name, %u = address. Also runs for finished torrents.
 %f is replaced with the file's path. The default is Microsoft Defender on Windows.
-RIDE
+1nternet Downloader
 24-hour, empty = don't start
 7-Zip
 Actual size
@@ -165,7 +165,7 @@ One per line. Each line becomes its own tier.
 Only download what you have the right to.
 Open
 Open address in browser
-Open another computer's RIDE…
+Open another computer's 1IDM…
 Open folder
 Open in browser
 Open the download window when a download starts
@@ -250,7 +250,7 @@ Skip (Resume all leaves it)
 Skip all
 Sort new downloads into category subfolders by default
 Speed mode
-Start RIDE when I sign in
+Start 1nternet Downloader when I sign in
 Start Download
 Start and stop downloads on a schedule
 Start downloading now
@@ -310,7 +310,7 @@ Comment
 Rename
 Edit address
 Archive password
-Exit RIDE?
+Exit 1nternet Downloader?
 Options
 Add URL
 Batch
@@ -366,7 +366,7 @@ Test archive
 Speed limit for this download…
 Speed limit
 KB/s for this download (0 = only the global limit)
-Another computer's RIDE
+Another computer's 1IDM
 Its address (e.g. 192.168.1.20); its web interface must be on (Options › Web interface)
 Subtitles (languages)
 No extra folder when the archive holds a single file or folder

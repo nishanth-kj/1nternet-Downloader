@@ -1,15 +1,15 @@
 # Unsigned Windows packages: always a zip; an Inno Setup installer when iscc is found;
 # an MSI when the WiX tool (wix) is on PATH. All three get the same self-contained folder:
-# ride.exe, libtorrent and OpenSSL, FFmpeg, and the Visual C++ runtime (app-local).
+# 1idm.exe, libtorrent and OpenSSL, FFmpeg, and the Visual C++ runtime (app-local).
 # Run from anywhere:  powershell -File core/packaging/windows/pack.ps1
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Release = Join-Path $Root "target\release"
-$Exe = Join-Path $Release "ride.exe"
+$Exe = Join-Path $Release "1idm.exe"
 if (-not (Test-Path $Exe)) {
     throw "missing $Exe - build with: cargo build --release"
 }
-# build.rs copies the DLLs next to ride.exe, but a cached CI build skips build.rs, so the
+# build.rs copies the DLLs next to 1idm.exe, but a cached CI build skips build.rs, so the
 # unpacked dependency folder is the fallback source.
 $Vcpkg = if ($env:IDR_VCPKG_INSTALLED) { $env:IDR_VCPKG_INSTALLED } else { Join-Path $Root "vcpkg_installed\x64-windows" }
 
@@ -43,14 +43,14 @@ function Find-VcRuntime {
     return $null
 }
 
-$Stage = Join-Path $env:TEMP ("ride-pack-" + [guid]::NewGuid().ToString("n"))
+$Stage = Join-Path $env:TEMP ("1idm-pack-" + [guid]::NewGuid().ToString("n"))
 New-Item -ItemType Directory -Path $Stage | Out-Null
 try {
     Copy-Item $Exe $Stage
 
     foreach ($name in @("torrent-rasterbar.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll")) {
         $p = Find-File $name @($Release, (Join-Path $Vcpkg "bin"))
-        if (-not $p) { throw "missing $name (ride.exe can't start without it)" }
+        if (-not $p) { throw "missing $name (1idm.exe can't start without it)" }
         Copy-Item $p $Stage
     }
 
@@ -78,17 +78,17 @@ try {
     Write-Host "packaging:"
     Get-ChildItem $Stage | ForEach-Object { Write-Host ("  {0,10:N0}  {1}" -f $_.Length, $_.Name) }
 
-    $Zip = Join-Path $Release "ride-windows-x64.zip"
+    $Zip = Join-Path $Release "1idm-windows-x64.zip"
     if (Test-Path $Zip) { Remove-Item $Zip }
     Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $Zip
     Write-Host "wrote $Zip (unsigned)"
 
     $Wix = Get-Command wix -ErrorAction SilentlyContinue
     if ($Wix) {
-        $Msi = Join-Path $Release "ride-windows-x64.msi"
+        $Msi = Join-Path $Release "1idm-windows-x64.msi"
         Push-Location $PSScriptRoot
         try {
-            & $Wix.Source build "ride.wxs" -arch x64 -d "Version=$Version" -d "SourceDir=$Stage" -o $Msi
+            & $Wix.Source build "1idm.wxs" -arch x64 -d "Version=$Version" -d "SourceDir=$Stage" -o $Msi
             if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
         } finally {
             Pop-Location
@@ -104,9 +104,9 @@ try {
         $Iscc = Get-Command $DefaultIscc
     }
     if ($Iscc) {
-        & $Iscc.Source "/DMyAppVersion=$Version" "/DSourceDir=$Stage" (Join-Path $PSScriptRoot "ride.iss")
+        & $Iscc.Source "/DMyAppVersion=$Version" "/DSourceDir=$Stage" (Join-Path $PSScriptRoot "1idm.iss")
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
-        Write-Host "wrote $(Join-Path $Release 'ride-setup-windows-x64.exe') (unsigned)"
+        Write-Host "wrote $(Join-Path $Release '1idm-setup-windows-x64.exe') (unsigned)"
     } else {
         Write-Host "iscc not found; skipped Inno Setup installer"
     }
