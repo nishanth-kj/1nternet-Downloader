@@ -18,7 +18,8 @@ passwords are kept outside the repository by the owner; never commit them.
 
 **Android release key**: alias `ride`, RSA 4096, valid until 2054.
 Certificate SHA-256:
-`D3:13:56:68:92:A8:17:FD:18:5E:56:7A:7B:87:5F:A9:C4:71:9A:E7:31:4E:3F:60:07:67:9B:09:04:71:C2:28`
+`D3:13:56:68:92:A8:17:FD:18:5E:56:7A:7B:87:5F:A9:C4:71:9A:E7:31:4E:3F:60:07:67:9B:09:04:71:C2:28`.
+Public certificate: [keys/ride-android-release.pem](keys/ride-android-release.pem).
 
 Every later APK must be signed with this same key, or phones refuse to update in place.
 Back up the keystore and its password: they can't be recovered. (APKs built before this
