@@ -42,7 +42,9 @@ macOS), runs `cargo build --release` and `cargo test`, and uploads the binary.
 4. `release.yml` checks the tag against the `.version_<version>` file name, builds everything through
    `build-core.yml` and `build-android.yml`, and publishes the GitHub release with
    `SHA256SUMS.txt`. Versions below 1.0 are marked as pre-releases.
-5. Update the website's download links only after the files are published.
+5. `release.yml` then adds the version and its files to `site/src/data/releases.json` on
+   `main` and redeploys the website, so the download page lists it with direct links (the
+   page makes no GitHub API calls).
 
 | Platform | Packages (all unsigned) |
 | --- | --- |

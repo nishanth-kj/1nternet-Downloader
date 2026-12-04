@@ -63,6 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Starts deploy-site.yml after the download list changes (a push made with
+      # GITHUB_TOKEN doesn't start other workflows by itself).
+      actions: write
     steps:
       - uses: actions/checkout@v7
 
@@ -116,3 +119,26 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $pre \
             --title "RIDE $VERSION" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+      # The website's download page is built from site/src/data/releases.json, so the
+      # browser never calls the GitHub API. Add this release (its files and sizes, from
+      # dist/) to that list on main and redeploy the site.
+      - name: List the release on the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          listed=0
+          for attempt in 1 2 3; do
+            git fetch --depth=1 origin main
+            git switch -C site-update FETCH_HEAD
+            node .github/scripts/add-release.mjs "$GITHUB_REF_NAME" dist
+            git add site/src/data/releases.json
+            git diff --cached --quiet && { echo "already listed"; listed=1; break; }
+            git commit -q -m "Website: list $GITHUB_REF_NAME on the download page"
+            git push origin HEAD:main && { listed=1; break; }
+            echo "main moved; retrying"
+          done
+          [ "$listed" = 1 ] || { echo "::error::couldn't add $GITHUB_REF_NAME to releases.json on main"; exit 1; }
+          gh workflow run deploy-site.yml --ref main
