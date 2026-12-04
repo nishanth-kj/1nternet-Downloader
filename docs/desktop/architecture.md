@@ -38,7 +38,7 @@ core/
 
 1. Read `args[1]`. An `idr://…` argument is decoded into a URL.
 2. If another instance holds the single-instance mutex, send the URL over the named pipe
-   `\\.\pipe\InternetDownloader_IPC` and exit.
+   `\\.\pipe\RIDE_IPC` and exit.
 3. Start logging (stdout and `logs\idr.log`), open `downloads.db`, create the schema.
 4. Create `QueueServiceImpl`. It loads the saved list and re-adds saved torrents.
 5. Start the pipe server; URLs received there are added to the queue.
@@ -72,7 +72,7 @@ new end, 404 shown as Complete, segmented resume not saved) are listed in the
 
 ## Storage
 
-SQLite at `%APPDATA%\InternetDownloader\downloads.db`, with foreign keys on. Each table is
+SQLite at `%APPDATA%\RIDE\downloads.db`, with foreign keys on. Each table is
 one file in `src/model/database/`: `diesel::table!`, its struct, then an `impl` with all
 of its queries (`DownloadItem::find`, `TagItem::replace_for_download`, …).
 `init_schema` calls each `create_table`, which also upgrades databases from earlier

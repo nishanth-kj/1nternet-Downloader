@@ -1,4 +1,4 @@
-//! Torrent options (Options › Torrent), saved to `%APPDATA%\InternetDownloader\torrent.json`.
+//! Torrent options (Options › Torrent), saved to `%APPDATA%\RIDE\torrent.json`.
 
 use crate::config::Config;
 use serde::{Deserialize, Serialize};

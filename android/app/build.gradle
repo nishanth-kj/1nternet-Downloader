@@ -23,12 +23,12 @@ def appVersionCode = parts.size() >= 3
     : 1
 
 android {
-    namespace 'com.nishanth_kj.internetdownloader'
+    namespace 'com.nishanth_kj.ride'
     compileSdk 34
     ndkVersion "27.0.12077973"
 
     defaultConfig {
-        applicationId "com.nishanth_kj.internetdownloader"
+        applicationId "com.nishanth_kj.ride"
         minSdk 24
         targetSdk 34
         versionCode appVersionCode
@@ -42,7 +42,7 @@ android {
             abiFilters "arm64-v8a"
         }
 
-        if (file("${projectDir}/src/main/jniLibs/arm64-v8a/libinternetdownloader.so").exists()) {
+        if (file("${projectDir}/src/main/jniLibs/arm64-v8a/libride.so").exists()) {
             // Packaged prebuilt native libs; skip CMake when vcpkg/NDK toolchain is unavailable.
         } else {
             externalNativeBuild {
@@ -83,7 +83,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    if (!file("${projectDir}/src/main/jniLibs/arm64-v8a/libinternetdownloader.so").exists()) {
+    if (!file("${projectDir}/src/main/jniLibs/arm64-v8a/libride.so").exists()) {
         externalNativeBuild {
             cmake {
                 path "src/main/cpp/CMakeLists.txt"

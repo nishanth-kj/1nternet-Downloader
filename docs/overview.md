@@ -1,6 +1,6 @@
 # Overview
 
-RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader / "1IDM") is a download manager. The repository holds four products
+RIDE (Rapid Internet Download Engine) is a download manager. The repository holds four products
 that are built separately and share no code.
 
 | Folder | Product | Stack |

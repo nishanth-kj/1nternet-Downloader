@@ -5,7 +5,7 @@ Instructions for AI coding agents in this repository. This is the only agent fil
 
 ## What this is
 
-RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader / "1IDM"), a download manager. Four products, built separately:
+RIDE (Rapid Internet Download Engine), a download manager. Four products, built separately:
 
 | Folder | Product | Stack |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ node --check browser/<name>/background.js           # extension (also popup.js, 
    `Content-Range` for ranges). Never mark Completed without checking the size on disk.
 2. libtorrent headers only in `core/cpp/torrent_manager.cpp` and `torrent_metainfo.cpp`.
    Rust calls the C API in `cpp/torrent_c_api.h`. No hand-written BitTorrent code.
-3. Runtime data lives in `%APPDATA%\InternetDownloader\`, never in the working directory
+3. Runtime data lives in `%APPDATA%\RIDE\`, never in the working directory
    or the repository.
 4. The UI thread never blocks; engine work runs on the Tokio runtime.
 5. Edit `browser/chrome/` first, then sync the other five copies; CI fails on drift.

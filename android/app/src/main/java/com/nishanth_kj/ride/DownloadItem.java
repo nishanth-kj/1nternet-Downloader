@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 public class DownloadItem {
     public int id;

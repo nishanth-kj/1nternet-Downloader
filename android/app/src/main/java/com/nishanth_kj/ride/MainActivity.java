@@ -1,4 +1,4 @@
-package com.nishanth_kj.internetdownloader;
+package com.nishanth_kj.ride;
 
 import android.Manifest;
 import android.app.Dialog;
@@ -107,7 +107,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator;
 public class MainActivity extends AppCompatActivity implements DownloadAdapter.OnDownloadActionListener {
 
     static {
-        System.loadLibrary("internetdownloader");
+        System.loadLibrary("ride");
     }
 
     public native String stringFromJNI();

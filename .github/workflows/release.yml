@@ -85,7 +85,7 @@ jobs:
           find artifacts -type f -name 'ride-linux-*.asc' -exec cp {} dist/ \;
           # Browser extensions (unpacked folders, zipped for loading or store upload).
           for b in chrome edge brave opera firefox; do
-            (cd "browser/$b" && zip -qr "$GITHUB_WORKSPACE/dist/1idm-extension-$b.zip" .)
+            (cd "browser/$b" && zip -qr "$GITHUB_WORKSPACE/dist/ride-extension-$b.zip" .)
           done
           count="$(ls dist | grep -vc '\.asc$')"
           if [ "$count" -lt 13 ]; then

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Branding audit for the RIDE rename (#152). Lists every tracked line that still uses an
-// old product name (1nternet Downloader, 1IDM, InternetDownloader) and fails when one
-// isn't covered by .github/branding-allowlist.json, where each allowed use is recorded
-// as "compatibility" (must stay for upgrades and integrations) or "historical" (explains
-// the rename). No dependencies:
+// Branding check: RIDE is the only product name. Lists every tracked line that still uses
+// an old one (1nternet Downloader, 1IDM, InternetDownloader, internet-downloader) and
+// fails when one isn't covered by .github/branding-allowlist.json, which records the
+// reason for each allowed use. No dependencies:
 //
 //   node .github/scripts/check-branding.mjs            # check (CI)
 //   node .github/scripts/check-branding.mjs --report   # also list every allowed use by class
@@ -16,7 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const allowlist = JSON.parse(readFileSync(join(root, ".github", "branding-allowlist.json"), "utf8"));
 const report = process.argv.includes("--report");
 
-const LEGACY = /1nternet[ -]?Downloader|\b1IDM\b|InternetDownloader/i;
+const LEGACY = /1nternet[ -]?Downloader|\b1IDM\b|Internet-?Downloader/i;
 const BINARY = /\.(png|jpe?g|gif|ico|icns|webp|woff2?|ttf|otf|zip|gz|jar|so|dll|exe|keystore|jks|pdf|mp4|db)$/i;
 
 function globToRegExp(glob) {

@@ -1,5 +1,5 @@
 //! Window layout preferences (columns, sort, theme, panes), saved to
-//! `%APPDATA%\InternetDownloader\ui.json`. Engine settings stay in `settings.json`.
+//! `%APPDATA%\RIDE\ui.json`. Engine settings stay in `settings.json`.
 
 use crate::config::Config;
 use crate::ui::theme::{Accent, ThemeMode};

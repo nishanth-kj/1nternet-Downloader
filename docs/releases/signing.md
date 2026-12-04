@@ -22,9 +22,7 @@ Certificate SHA-256:
 Public certificate: [keys/ride-android-release.pem](keys/ride-android-release.pem).
 
 Every later APK must be signed with this same key, or phones refuse to update in place.
-Back up the keystore and its password: they can't be recovered. (APKs built before this
-key, including 0.1.0, were signed with a CI debug key, so those installs need one
-uninstall and reinstall to move to the release key.)
+Back up the keystore and its password: they can't be recovered.
 
 **Linux release signing key** (GPG, ed25519, expires 2031-12-03):
 `E786 1100 EBF5 F460 1876  1F25 57BD 32FB E876 4C5E`.

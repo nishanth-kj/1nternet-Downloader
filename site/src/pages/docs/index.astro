@@ -40,7 +40,7 @@ const repoDocs = `${SITE_CONFIG.repositoryUrl}/tree/main/docs`;
 cd android; .\gradlew.bat assembleDebug
 cd site; npm ci; npm run lint; npm run build</code></pre>
   <p class="mt-3 text-sm text-muted-foreground leading-7">
-    Desktop runtime data is stored in <code>%APPDATA%\InternetDownloader\</code>, never in the repo.
+    Desktop runtime data is stored in <code>%APPDATA%\RIDE\</code>, never in the repo.
     Full <code>cargo test --release</code> of the Iced GUI can run out of memory on some machines;
     engine tests in debug are the gate for the download core.
   </p>

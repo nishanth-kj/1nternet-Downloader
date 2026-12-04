@@ -12,12 +12,9 @@ use std::path::{Path, PathBuf};
 use crate::services::*;
 
 const APP_NAME: &str = "RIDE";
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-const LEGACY_APP_NAME: &str = "1nternet Downloader";
 /// Reverse-DNS id used for the macOS LaunchAgent and the Linux .desktop files.
-/// Kept compatible with existing installations during in-place upgrades.
 #[cfg_attr(windows, allow(dead_code))]
-const APP_ID: &str = "io.github.nishanth_kj.1idm";
+const APP_ID: &str = "io.github.nishanth_kj.ride";
 
 fn current_exe() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("can't find the app's own path: {}", e))
@@ -135,8 +132,8 @@ fn register_url_handler() -> Result<(), String> {
     }
 }
 
-/// Registers the handler when it's missing or points at another copy, and migrates
-/// any existing start-at-login entry to the current binary and name. Logs, never fails.
+/// Registers the handler when it's missing or points at another copy, and points an
+/// existing start-at-login entry at this copy. Logs, never fails.
 fn ensure_url_handler() {
     if !url_handler_registered() {
         match register_url_handler() {
@@ -144,25 +141,17 @@ fn ensure_url_handler() {
             Err(e) => tracing::warn!("Couldn't register the idr:// link handler: {}", e),
         }
     }
-    migrate_autostart();
+    refresh_autostart();
 }
 
-/// Keeps existing start-at-login settings working across an in-place upgrade to RIDE.
-fn migrate_autostart() {
-    #[cfg(windows)]
-    {
-        let has_legacy = reg(&["query", RUN_KEY, "/v", LEGACY_APP_NAME])
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if has_legacy {
-            let _ = set_autostart(true);
-        }
-    }
+/// When start at login is on but points at another copy of the program (it was moved or
+/// reinstalled elsewhere), points it at this one.
+fn refresh_autostart() {
     #[cfg(target_os = "linux")]
     {
         if let (Some(path), Ok(exe)) = (autostart_file(), current_exe()) {
             if let Ok(text) = std::fs::read_to_string(&path) {
-                if text.contains(LEGACY_APP_NAME) || !text.contains(&*exe.to_string_lossy()) {
+                if !text.contains(&*exe.to_string_lossy()) {
                     let _ = set_autostart(true);
                 }
             }
@@ -199,7 +188,7 @@ fn autostart_enabled() -> bool {
     #[cfg(windows)]
     {
         let has = |name: &str| reg(&["query", RUN_KEY, "/v", name]).map(|o| o.status.success()).unwrap_or(false);
-        has(APP_NAME) || has(LEGACY_APP_NAME)
+        has(APP_NAME)
     }
     #[cfg(target_os = "linux")]
     {
@@ -220,22 +209,9 @@ fn set_autostart(on: bool) -> Result<(), String> {
     {
         if on {
             let exe = current_exe()?;
-            reg_ok(&["add", RUN_KEY, "/v", APP_NAME, "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"])?;
-            let _ = reg(&["delete", RUN_KEY, "/v", LEGACY_APP_NAME, "/f"]);
-            Ok(())
+            reg_ok(&["add", RUN_KEY, "/v", APP_NAME, "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"])
         } else {
-            let has_new = reg(&["query", RUN_KEY, "/v", APP_NAME]).map(|o| o.status.success()).unwrap_or(false);
-            let has_old = reg(&["query", RUN_KEY, "/v", LEGACY_APP_NAME]).map(|o| o.status.success()).unwrap_or(false);
-            if has_new {
-                reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])?;
-            }
-            if has_old {
-                reg_ok(&["delete", RUN_KEY, "/v", LEGACY_APP_NAME, "/f"])?;
-            }
-            if !has_new && !has_old {
-                reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])?;
-            }
-            Ok(())
+            reg_ok(&["delete", RUN_KEY, "/v", APP_NAME, "/f"])
         }
     }
     #[cfg(target_os = "linux")]
@@ -755,8 +731,7 @@ mod tests {
     fn app_id_is_reverse_dns() {
         assert!(super::APP_ID.split('.').count() >= 3);
         assert_eq!(super::APP_NAME, "RIDE");
-        assert_eq!(super::LEGACY_APP_NAME, "1nternet Downloader");
-        assert_eq!(super::APP_ID, "io.github.nishanth_kj.1idm");
+        assert_eq!(super::APP_ID, "io.github.nishanth_kj.ride");
     }
 }
 

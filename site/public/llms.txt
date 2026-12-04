@@ -1,6 +1,6 @@
 # RIDE — Rapid Internet Download Engine
 
-> A native desktop (Windows, macOS, Linux) and Android download manager with segmented HTTP(S) downloads, pause/resume recovery, BitTorrent support, and browser extension handoff (formerly 1nternet Downloader / 1IDM).
+> A native desktop (Windows, macOS, Linux) and Android download manager with segmented HTTP(S) downloads, pause/resume recovery, BitTorrent support, and browser extension handoff.
 
 ## Overview
 
@@ -16,7 +16,7 @@ RIDE (Rapid Internet Download Engine) focuses on download correctness and speed:
 - [Home](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/): Product overview.
 - [Download](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/download/): How to get desktop, Android, and the extension. Releases are unsigned pre-releases.
 - [Docs](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/docs/): Map of the repository documentation.
-- [FAQ](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/faq/): Resume, torrents, license, the rename from 1nternet Downloader, and how RIDE differs from Tonec IDM.
+- [FAQ](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/faq/): Resume, torrents, license, and how RIDE differs from Tonec IDM.
 - [Privacy](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/privacy/): Local-only storage; no RIDE account or analytics.
 - [License](https://nishanth-kj.github.io/Rapid-Internet-Download-Engine/license/): Free for individuals and companies of 3 or fewer; Company License via GitHub Sponsors.
 - [GitHub Repository](https://github.com/nishanth-kj/Rapid-Internet-Download-Engine): Source for desktop (`core/`), Android (`android/`), browser extensions (`browser/`), and website (`site/`).

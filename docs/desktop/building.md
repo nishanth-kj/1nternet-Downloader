@@ -103,9 +103,9 @@ archives next to the raw binary.
 
 | OS | Folder |
 | --- | --- |
-| Windows | `%APPDATA%\InternetDownloader\` |
-| macOS | `~/Library/Application Support/com.InternetDownloader.InternetDownloader/` |
-| Linux | `~/.local/share/internetdownloader/` |
+| Windows | `%APPDATA%\RIDE\` |
+| macOS | `~/Library/Application Support/com.RIDE.RIDE/` |
+| Linux | `~/.local/share/ride/` |
 
 If `APPDATA` is set, it wins on every OS (useful for tests).
 
