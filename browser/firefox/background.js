@@ -1,9 +1,9 @@
-// background.js — Internet Downloader Universal Browser Extension
+// background.js — RIDE Universal Browser Extension
 //
 // Hands links off to the desktop app via the "idr://" custom protocol, which the
 // desktop app registers with the OS itself (Windows, macOS, Linux).
 // Opening idr://<percent-encoded-url> in a background tab makes the OS launch (or
-// forward to an already-running) Internet Downloader with that URL, exactly like
+// forward to an already-running) RIDE with that URL, exactly like
 // clicking a magnet: or mailto: link — no native-messaging host install required.
 // Firefox exposes the same chrome.* callback-style APIs used here as a compatibility
 // shim, so this file is shared with the Chromium-based extensions.
@@ -167,13 +167,13 @@ chrome.runtime.onInstalled.addListener(() => {
 
   chrome.contextMenus.create({
     id: "idr_download_link",
-    title: "Download with Internet Downloader",
+    title: "Download with RIDE",
     contexts: ["link", "image", "video", "audio"]
   });
 
   chrome.contextMenus.create({
     id: "idr_download_torrent",
-    title: "Download Torrent / Magnet with Internet Downloader",
+    title: "Download Torrent / Magnet with RIDE",
     contexts: ["link"]
   });
 
@@ -322,7 +322,7 @@ function cookieHeaderFor(url, done) {
 
 // Hands a URL/magnet link off to the desktop app via the idr:// protocol handler.
 // Opens it in a short-lived background tab: by the time we remove the tab, the
-// browser has already dispatched the "Open Internet Downloader?" OS prompt.
+// browser has already dispatched the "Open RIDE?" OS prompt.
 function sendDownloadToApp(url, onDispatched = () => {}, referrer = "") {
   if (/^https?:/i.test(url)) {
     cookieHeaderFor(url, (cookies) => handOff(url, onDispatched, referrer, cookies));
@@ -352,11 +352,11 @@ function handOff(url, onDispatched, referrer, cookies) {
   if (cookies) customSchemeUrl += `&idr_cookie=${encodeURIComponent(cookies)}`;
   chrome.tabs.create({ url: customSchemeUrl, active: false }, (tab) => {
     if (chrome.runtime.lastError || !tab) {
-      showNotification("Could Not Reach Internet Downloader", url.length > 70 ? url.substring(0, 70) + "..." : url);
+      showNotification("Could Not Reach RIDE", url.length > 70 ? url.substring(0, 70) + "..." : url);
       onDispatched(false);
       return;
     }
-    showNotification("Handoff requested", "Confirm that Internet Downloader opens before relying on the transfer.");
+    showNotification("Handoff requested", "Confirm that RIDE opens before relying on the transfer.");
     setTimeout(() => {
       chrome.tabs.remove(tab.id, () => void chrome.runtime.lastError);
     }, 1500);
