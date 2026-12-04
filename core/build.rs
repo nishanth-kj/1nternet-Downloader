@@ -2,24 +2,15 @@ fn main() {
     copy_ffmpeg();
     println!("cargo:rerun-if-changed=c/fast_ops.c");
     println!("cargo:rerun-if-changed=c/fast_ops.h");
-    println!("cargo:rerun-if-changed=../.version");
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=assets/icons/app.ico");
 
-    // Embed the app icon into 1idm.exe (Explorer, taskbar, Alt-Tab).
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile("app.rc", embed_resource::NONE)
-            .manifest_optional()
-            .expect("failed to compile app.rc");
-    }
-
-    // Root .version holds just the version number, e.g. "0.1.0".
-    // MAJOR is the sprint number; the version code is MAJOR*10000 + MINOR*100 + PATCH.
-    let version = std::fs::read_to_string("../.version")
-        .ok()
-        .and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string))
-        .map(|l| l.trim_start_matches("VERSION=").trim().to_string())
-        .unwrap_or_else(|| "0.1.0".to_string());
+    // The version is the name of the repository's root file `.version_<version>`, e.g.
+    // `.version_0.1.1`. MAJOR is the sprint number; the version code is
+    // MAJOR*10000 + MINOR*100 + PATCH.
+    let version = root_version();
+    // Renaming the file removes this path, which makes Cargo run build.rs again.
+    println!("cargo:rerun-if-changed=../.version_{}", version);
     let mut version_code = "1".to_string();
     let mut sprint = "0".to_string();
 
@@ -28,27 +19,63 @@ fn main() {
         sprint = parts[0].to_string();
     }
 
+    let parse_part = |idx: usize| -> u32 {
+        parts
+            .get(idx)
+            .and_then(|p| p.split('-').next())
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+    let (maj, min, pat) = (parse_part(0), parse_part(1), parse_part(2));
+
     // Derive version_code from VERSION if not explicitly provided
     if version_code == "1" && parts.len() >= 3 {
-        if let (Ok(maj), Ok(min), Ok(pat)) = (
-            parts[0].parse::<u32>(),
-            parts[1].parse::<u32>(),
-            parts[2].parse::<u32>(),
-        ) {
-            version_code = (maj * 10000 + min * 100 + pat).to_string();
-        }
+        version_code = (maj * 10000 + min * 100 + pat).to_string();
     }
 
     println!("cargo:rustc-env=APP_VERSION={}", version);
     println!("cargo:rustc-env=APP_VERSION_CODE={}", version_code);
     println!("cargo:rustc-env=APP_SPRINT={}", sprint);
 
-    let pkg_version = env!("CARGO_PKG_VERSION");
-    if pkg_version != version {
-        println!(
-            "cargo:warning=Cargo.toml version ({}) does not match root .version ({})",
-            pkg_version, version
+    // Embed the app icon and version info into ride.exe (Explorer, taskbar, Alt-Tab).
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+        let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+        let icon = manifest.join("assets").join("icons").join("app.ico").to_string_lossy().replace('\\', "/");
+        let ver_comma = format!("{},{},{},0", maj, min, pat);
+        let ver_esc = version.replace('\\', "\\\\").replace('"', "\\\"");
+        let rc = format!(
+            "IDI_ICON1 ICON \"{icon}\"\n\n\
+             1 VERSIONINFO\n\
+             FILEVERSION {ver_comma}\n\
+             PRODUCTVERSION {ver_comma}\n\
+             FILEOS 0x40004L\n\
+             FILETYPE 0x1L\n\
+             BEGIN\n  \
+               BLOCK \"StringFileInfo\"\n  \
+               BEGIN\n    \
+                 BLOCK \"040904b0\"\n    \
+                 BEGIN\n      \
+                   VALUE \"CompanyName\", \"RIDE\"\n      \
+                   VALUE \"FileDescription\", \"RIDE\"\n      \
+                   VALUE \"FileVersion\", \"{ver_esc}\"\n      \
+                   VALUE \"InternalName\", \"ride\"\n      \
+                   VALUE \"OriginalFilename\", \"ride.exe\"\n      \
+                   VALUE \"ProductName\", \"RIDE\"\n      \
+                   VALUE \"ProductVersion\", \"{ver_esc}\"\n    \
+                 END\n  \
+               END\n  \
+               BLOCK \"VarFileInfo\"\n  \
+               BEGIN\n    \
+                 VALUE \"Translation\", 0x409, 1200\n  \
+               END\n\
+             END\n"
         );
+        let rc_path = out_dir.join("app.rc");
+        std::fs::write(&rc_path, rc).expect("failed to write generated app.rc");
+        embed_resource::compile(&rc_path, embed_resource::NONE)
+            .manifest_optional()
+            .expect("failed to compile generated app.rc");
     }
 
     // Compile fast C operations library
@@ -62,15 +89,45 @@ fn main() {
     build_libtorrent_bridge();
 }
 
+/// The version from the name of the root file `.version_<version>`. Exactly one such file
+/// must exist, so a rename that left two behind can't build with the wrong one.
+fn root_version() -> String {
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = manifest.parent().expect("core/ has a parent folder");
+    let mut found: Vec<String> = std::fs::read_dir(root)
+        .expect("can't list the repository root")
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix(".version_").map(str::to_string))
+        .collect();
+    match found.len() {
+        1 => found.pop().unwrap(),
+        0 => panic!("no .version_<version> file in {} (e.g. .version_0.1.1)", root.display()),
+        _ => panic!("more than one .version_ file in {}: {:?}; keep one", root.display(), found),
+    }
+}
+
+/// libtorrent wasn't found. Local builds carry on without torrent support (with a
+/// warning); with `IDR_REQUIRE_LIBTORRENT=1` (set by CI and release builds) the build
+/// fails, so a build without torrents can't be shipped by mistake.
+fn missing_libtorrent(reason: &str) {
+    let required = std::env::var("IDR_REQUIRE_LIBTORRENT").is_ok_and(|v| !v.is_empty() && v != "0");
+    if required {
+        panic!("{} and IDR_REQUIRE_LIBTORRENT is set: refusing to build without torrent support", reason);
+    }
+    println!("cargo:warning={} - building without torrent support (set IDR_REQUIRE_LIBTORRENT=1 to make this an error)", reason);
+}
+
 /// Compiles the C++ libtorrent bridge (cpp/) and links libtorrent-rasterbar from the
 /// vcpkg tree, when that tree exists. Without it the crate still builds and torrent
-/// support reports itself as unavailable (cfg `idr_libtorrent` is not set).
+/// support reports itself as unavailable (cfg `idr_libtorrent` is not set), unless
+/// `IDR_REQUIRE_LIBTORRENT` is set.
 fn build_libtorrent_bridge() {
     println!("cargo::rustc-check-cfg=cfg(idr_libtorrent)");
     for f in ["cpp/torrent_manager.cpp", "cpp/torrent_c_api.cpp", "cpp/torrent_c_api.h", "cpp/manager.h"] {
         println!("cargo:rerun-if-changed={}", f);
     }
     println!("cargo:rerun-if-env-changed=IDR_VCPKG_INSTALLED");
+    println!("cargo:rerun-if-env-changed=IDR_REQUIRE_LIBTORRENT");
 
     // macOS and Linux: libtorrent from the system package manager, found with pkg-config
     // (Homebrew `libtorrent-rasterbar`, apt `libtorrent-rasterbar-dev`). Its .pc file
@@ -105,10 +162,7 @@ fn build_libtorrent_bridge() {
                 // pkg-config already printed the link flags for libtorrent.
                 println!("cargo:rustc-cfg=idr_libtorrent");
             }
-            Err(e) => println!(
-                "cargo:warning=libtorrent-rasterbar not found with pkg-config ({}) - building without torrent support",
-                e
-            ),
+            Err(e) => missing_libtorrent(&format!("libtorrent-rasterbar 2.1+ not found with pkg-config ({})", e)),
         }
         return;
     }
@@ -123,10 +177,7 @@ fn build_libtorrent_bridge() {
         || !include.join("libtorrent").is_dir()
         || !lib.join("torrent-rasterbar.lib").is_file()
     {
-        println!(
-            "cargo:warning=libtorrent not found under {} - building without torrent support",
-            vcpkg.display()
-        );
+        missing_libtorrent(&format!("libtorrent not found under {}", vcpkg.display()));
         return;
     }
 
@@ -174,7 +225,7 @@ fn build_libtorrent_bridge() {
     println!("cargo:rustc-link-lib=dylib=torrent-rasterbar");
     println!("cargo:rustc-cfg=idr_libtorrent");
 
-    // Put the runtime DLLs next to 1idm.exe and the test binaries. torrent-rasterbar.dll
+    // Put the runtime DLLs next to ride.exe and the test binaries. torrent-rasterbar.dll
     // imports libssl, which imports libcrypto (checked with `dumpbin /dependents`).
     const RUNTIME_DLLS: [&str; 3] = ["torrent-rasterbar.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll"];
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -203,7 +254,7 @@ fn build_libtorrent_bridge() {
     }
 }
 
-/// Puts FFmpeg (ffmpeg, ffprobe and their DLLs) next to 1idm.exe and the test binaries, like
+/// Puts FFmpeg (ffmpeg, ffprobe and their DLLs) next to ride.exe and the test binaries, like
 /// the libtorrent DLLs and from the same package: `vcpkg_installed/x64-windows/tools/ffmpeg`
 /// (where vcpkg's own ffmpeg port puts it), unpacked from the release in
 /// `core/deps-prebuilt.txt`. Missing files are fine: the app then looks in its tools folder

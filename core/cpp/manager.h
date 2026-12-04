@@ -97,7 +97,7 @@ struct TorrentSessionSettings {
     int uploadLimitKBps{0};
     bool announceToAllTrackers{false};
     bool validateHttpsTrackers{true};
-    std::string userAgent{"1nternet Downloader"};
+    std::string userAgent{"RIDE"};
     // Queue: how many torrents may be active at once (0 = no queue, all run).
     int activeDownloads{0};
     int activeSeeds{0};

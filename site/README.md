@@ -1,6 +1,6 @@
 # Project website
 
-This directory contains the 1nternet Downloader static website built with Astro, TypeScript, and Tailwind CSS.
+This directory contains the RIDE (Rapid Internet Download Engine) static website built with Astro, TypeScript, and Tailwind CSS.
 
 ## Development
 

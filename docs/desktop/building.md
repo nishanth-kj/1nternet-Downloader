@@ -7,17 +7,23 @@ The desktop app builds on **Windows, macOS and Linux** from the same code in `co
 All systems: Rust (stable) and a C/C++ compiler (it builds `c/fast_ops.c` and the C++
 libtorrent bridge in `cpp/`).
 
-Torrent support needs **libtorrent-rasterbar 2.x**:
+Torrent support needs **libtorrent-rasterbar 2.1 or newer**:
 
 | OS | Install | Found by |
 | --- | --- | --- |
 | Windows | Download the prebuilt package (below), or build it: `vcpkg install --x-manifest-root=. --x-install-root=vcpkg_installed --overlay-triplets=vcpkg-triplets --triplet x64-windows` in `core/` (Visual Studio C++ workload) | `build.rs` reads `core/vcpkg_installed/x64-windows` (or `IDR_VCPKG_INSTALLED`) |
-| macOS | `brew install pkg-config libtorrent-rasterbar` | pkg-config |
-| Linux (Debian/Ubuntu) | `sudo apt install pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev` | pkg-config |
+| macOS | `brew install pkg-config libtorrent-rasterbar` (Homebrew has 2.1) | pkg-config |
+| Linux (Debian/Ubuntu) | Distributions ship libtorrent 2.0, so build 2.1 from source: `sudo apt install pkg-config cmake ninja-build libboost-dev libssl-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev`, then in `core/`: `bash packaging/linux/build-libtorrent.sh` and build with `PKG_CONFIG_PATH=$PWD/libtorrent-linux/lib/pkgconfig LIBTORRENT_RASTERBAR_STATIC=1` | pkg-config |
 
 The overlay in `core/vcpkg-triplets/` builds release libraries only, which is about twice as
-fast as vcpkg's default (debug and release). Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
-report "torrent support isn't included in this build".
+fast as vcpkg's default (debug and release).
+
+Without libtorrent a local build still succeeds: `cargo build` prints a warning, the
+Torrent button explains that torrent support isn't included, and torrent adds fail with
+"Torrent support (libtorrent) isn't included in this build". Set
+`IDR_REQUIRE_LIBTORRENT=1` to make a missing libtorrent a build error instead; CI and
+release builds always set it. `ride --build-info` prints `torrent=yes` or `torrent=no`,
+and the Windows packaging script refuses an exe that says `no`.
 
 ### Windows: prebuilt libtorrent and FFmpeg (seconds instead of half an hour)
 
@@ -35,7 +41,7 @@ gh release download (Get-Content deps-prebuilt.txt) -p deps-x64-windows.zip -D $
 Expand-Archive $env:TEMP\deps-x64-windows.zip -DestinationPath vcpkg_installed -Force
 ```
 
-`build.rs` copies the libtorrent DLLs and FFmpeg next to `1idm.exe` (and the test binaries).
+`build.rs` copies the libtorrent DLLs and FFmpeg next to `ride.exe` (and the test binaries).
 CI does the same. To change a version: build libtorrent with vcpkg as above (or take an
 FFmpeg `win64-lgpl-shared` build), zip `vcpkg_installed/x64-windows` without `debug/` and
 `*.pdb`, publish it as a new pre-release (`deps-libtorrent-<version>-ffmpeg-<version>`) and
@@ -50,7 +56,7 @@ Run from `core/`:
 
 ```sh
 cargo run                  # debug build, then start the app
-cargo build --release      # target/release/1idm(.exe)
+cargo build --release      # target/release/ride(.exe)
 cargo test                 # unit tests (src/) and the suite in tests/
 cargo test --release       # same tests, release profile (CI). Local rustc 1.98 can OOM on iced; use debug tests then.
 cargo check                # type-check without linking (works while the app is running)
@@ -63,7 +69,7 @@ cargo check                # type-check without linking (works while the app is 
    `libssl-3-x64.dll` and `libcrypto-3-x64.dll` next to the exe.
 3. On Windows, embeds `assets/icons/app.ico` through `app.rc`.
 
-The version comes from the root `.version` file. Release builds on Windows open no
+The version comes from the name of the root `.version_<version>` file (e.g. `.version_0.1.1`). Release builds on Windows open no
 console window; debug builds keep it for logs.
 
 ## `idr://` links and start at login
@@ -85,9 +91,9 @@ From `core/` after `cargo build --release`:
 
 | OS | Command | Output |
 | --- | --- | --- |
-| Windows | `powershell -File packaging/windows/pack.ps1` | `target/release/1idm-windows-x64.zip`; `1idm-setup-windows-x64.exe` when Inno Setup (`iscc`) is installed |
-| macOS | `bash packaging/macos/build-app.sh` | `target/release/1nternet Downloader.app` |
-| Linux | `bash packaging/linux/pack.sh` | `target/release/1idm-linux-x64.tar.gz` |
+| Windows | `powershell -File packaging/windows/pack.ps1` | `target/release/ride-windows-x64.zip`; `ride-setup-windows-x64.exe` when Inno Setup (`iscc`) is installed |
+| macOS | `bash packaging/macos/build-app.sh` | `target/release/RIDE.app` |
+| Linux | `bash packaging/linux/pack.sh` | `target/release/ride-linux-x64.tar.gz` |
 
 These are unsigned. A signed Windows installer needs a code-signing certificate.
 Apple notarization needs a Developer ID and a Mac. CI uploads the same unsigned
@@ -97,9 +103,9 @@ archives next to the raw binary.
 
 | OS | Folder |
 | --- | --- |
-| Windows | `%APPDATA%\InternetDownloader\` |
-| macOS | `~/Library/Application Support/com.InternetDownloader.InternetDownloader/` |
-| Linux | `~/.local/share/internetdownloader/` |
+| Windows | `%APPDATA%\RIDE\` |
+| macOS | `~/Library/Application Support/com.RIDE.RIDE/` |
+| Linux | `~/.local/share/ride/` |
 
 If `APPDATA` is set, it wins on every OS (useful for tests).
 

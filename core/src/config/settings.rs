@@ -732,11 +732,11 @@ impl Config {
             return dir;
         }
         if let Some(appdata) = std::env::var_os("APPDATA") {
-            PathBuf::from(appdata).join("InternetDownloader")
-        } else if let Some(proj_dirs) = ProjectDirs::from("com", "InternetDownloader", "InternetDownloader") {
+            PathBuf::from(appdata).join("RIDE")
+        } else if let Some(proj_dirs) = ProjectDirs::from("com", "RIDE", "RIDE") {
             proj_dirs.data_dir().to_path_buf()
         } else {
-            PathBuf::from("C:\\ProgramData\\InternetDownloader")
+            PathBuf::from("C:\\ProgramData\\RIDE")
         }
     }
 

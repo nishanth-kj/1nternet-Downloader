@@ -1,11 +1,11 @@
 //! Passwords for site logins and the proxy, kept in the OS keychain
-//! (Windows Credential Manager, macOS SecretServiceImpl, Linux Secret Service).
+//! (Windows Credential Manager, macOS Keychain, Linux Secret Service).
 //! They are never written to `settings.json` or any other file.
 
 use crate::services::*;
 
 
-pub(crate) const SERVICE: &str = "1nternet Downloader";
+pub(crate) const SERVICE: &str = "RIDE";
 
 pub(crate) fn entry(kind: &str, key: &str) -> Option<keyring::Entry> {
     keyring::Entry::new(SERVICE, &format!("{}:{}", kind, key)).ok()
@@ -50,5 +50,13 @@ impl SecretServiceTrait for SecretServiceImpl {
 
     fn remove(&self, kind: &str, key: &str) {
         remove(kind, key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn service_name_is_ride() {
+        assert_eq!(super::SERVICE, "RIDE");
     }
 }

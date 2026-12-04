@@ -22,8 +22,8 @@ const canonicalUrl = new URL(
   SITE_CONFIG.siteUrl,
 ).toString();
 
-const ogImageUrl = new URL("logo.png", SITE_CONFIG.siteUrl).toString();
-const ogImageAlt = "1IDM — 1nternet Downloader application icon and brand mark";
+const ogImageUrl = new URL("brand/ride-og.png", SITE_CONFIG.siteUrl).toString();
+const ogImageAlt = "RIDE — Rapid Internet Download Engine brand banner and download mark";
 const robotsContent = noindex
   ? "noindex, follow"
   : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
@@ -36,7 +36,7 @@ const structuredData = {
       "@id": `${SITE_CONFIG.siteUrl}#website`,
       url: SITE_CONFIG.siteUrl,
       name: SITE_CONFIG.shortTitle,
-      alternateName: ["1IDM", "1nternet Downloader"],
+      alternateName: ["RIDE", "Rapid Internet Download Engine"],
       description: SITE_CONFIG.description,
       inLanguage: "en-US",
       publisher: {
@@ -62,8 +62,8 @@ const structuredData = {
       primaryImageOfPage: {
         "@type": "ImageObject",
         url: ogImageUrl,
-        width: 256,
-        height: 256,
+        width: 1200,
+        height: 630,
         caption: ogImageAlt,
       },
     },
@@ -72,13 +72,13 @@ const structuredData = {
           {
             "@type": "SoftwareApplication",
             "@id": `${SITE_CONFIG.siteUrl}#software`,
-            name: "1IDM (1nternet Downloader)",
-            alternateName: "1nternet Downloader",
+            name: "RIDE (Rapid Internet Download Engine)",
+            alternateName: ["Rapid Internet Download Engine"],
             applicationCategory: "UtilitiesApplication",
-            operatingSystem: "Windows 10, Windows 11, Android",
+            operatingSystem: "Windows 10, Windows 11, macOS 11+, Linux, Android",
             softwareVersion: SITE_CONFIG.version,
             description:
-              "A fast native download manager for Windows and Android with segmented HTTP(S) downloads, pause and resume recovery, response validation, BitTorrent support, and browser extension handoff.",
+              "A fast native download manager for Windows, macOS, Linux, and Android with segmented HTTP(S) downloads, pause and resume recovery, response validation, BitTorrent support, and browser extension handoff.",
             url: SITE_CONFIG.siteUrl,
             downloadUrl: SITE_CONFIG.releaseUrl,
             installUrl: SITE_CONFIG.releaseUrl,
@@ -104,14 +104,14 @@ const structuredData = {
           {
             "@type": "HowTo",
             "@id": `${SITE_CONFIG.siteUrl}#howto`,
-            name: "How to start downloading with 1IDM",
-            description: "Install 1IDM on Windows, add a file link or use the browser extension, and manage your downloads.",
+            name: "How to start downloading with RIDE",
+            description: "Install RIDE on your desktop or phone, add a file link or use the browser extension, and manage your downloads.",
             step: [
               {
                 "@type": "HowToStep",
                 position: 1,
-                name: "Install the Windows desktop app",
-                text: "Install the Windows desktop app.",
+                name: "Install the RIDE desktop app",
+                text: "Download or build the RIDE desktop app for Windows, macOS, or Linux.",
                 url: SITE_CONFIG.releaseUrl,
               },
               {
@@ -179,8 +179,8 @@ const structuredData = {
 <meta property="og:image" content={ogImageUrl} />
 <meta property="og:image:secure_url" content={ogImageUrl} />
 <meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content="256" />
-<meta property="og:image:height" content="256" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content={ogImageAlt} />
 
 <!-- Twitter / X Card -->

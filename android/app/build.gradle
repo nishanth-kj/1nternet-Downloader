@@ -9,12 +9,13 @@ plugins {
 def vcpkgRoot = System.getenv("VCPKG_ROOT")
 def ndkHome = System.getenv("ANDROID_NDK_HOME") ?: "${System.getenv("ANDROID_HOME")}/ndk/27.0.12077973"
 
-// Root .version holds just the version number, e.g. "0.1.0".
-// MAJOR is the sprint number; versionCode = MAJOR*10000 + MINOR*100 + PATCH.
-def versionFile = file("${rootDir}/../.version")
-def appVersion = versionFile.exists()
-    ? (versionFile.readLines().collect { it.trim() }.find { it && !it.startsWith('#') } ?: "0.1.0").replaceFirst(/^VERSION=/, '').trim()
-    : "0.1.0"
+// The version is the name of the repository's root file .version_<version>, e.g.
+// .version_0.1.1. MAJOR is the sprint number; versionCode = MAJOR*10000 + MINOR*100 + PATCH.
+def versionFiles = (file("${rootDir}/..").listFiles() ?: []).findAll { it.name.startsWith(".version_") }
+if (versionFiles.size() != 1) {
+    throw new GradleException("expected one .version_<version> file in the repository root, found: ${versionFiles*.name}")
+}
+def appVersion = versionFiles[0].name.substring(".version_".length())
 def parts = appVersion.tokenize('.')
 def appSprint = parts.size() > 0 ? parts[0] : "0"
 def appVersionCode = parts.size() >= 3
@@ -22,12 +23,12 @@ def appVersionCode = parts.size() >= 3
     : 1
 
 android {
-    namespace 'com.nishanth_kj.internetdownloader'
+    namespace 'com.nishanth_kj.ride'
     compileSdk 34
     ndkVersion "27.0.12077973"
 
     defaultConfig {
-        applicationId "com.nishanth_kj.internetdownloader"
+        applicationId "com.nishanth_kj.ride"
         minSdk 24
         targetSdk 34
         versionCode appVersionCode
@@ -41,7 +42,7 @@ android {
             abiFilters "arm64-v8a"
         }
 
-        if (file("${projectDir}/src/main/jniLibs/arm64-v8a/libinternetdownloader.so").exists()) {
+        if (file("${projectDir}/src/main/jniLibs/arm64-v8a/libride.so").exists()) {
             // Packaged prebuilt native libs; skip CMake when vcpkg/NDK toolchain is unavailable.
         } else {
             externalNativeBuild {
@@ -82,7 +83,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    if (!file("${projectDir}/src/main/jniLibs/arm64-v8a/libinternetdownloader.so").exists()) {
+    if (!file("${projectDir}/src/main/jniLibs/arm64-v8a/libride.so").exists()) {
         externalNativeBuild {
             cmake {
                 path "src/main/cpp/CMakeLists.txt"

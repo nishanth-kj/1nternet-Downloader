@@ -119,7 +119,7 @@ impl GrabberServiceImpl {
         let host = start_url.host_str().unwrap_or("").to_ascii_lowercase();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
-            .user_agent("Mozilla/5.0 (compatible; 1nternet Downloader site grabber)")
+            .user_agent("Mozilla/5.0 (compatible; RIDE site grabber)")
             .build()
             .map_err(|e| e.to_string())?;
         let mut queue: VecDeque<(String, u32)> = VecDeque::from([(start_url.to_string(), 0)]);
@@ -211,7 +211,7 @@ impl GrabberServiceImpl {
         }
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
-            .user_agent("Mozilla/5.0 (compatible; 1nternet Downloader site grabber)")
+            .user_agent("Mozilla/5.0 (compatible; RIDE site grabber)")
             .default_headers(headers)
             .build()
             .map_err(|e| e.to_string())?;

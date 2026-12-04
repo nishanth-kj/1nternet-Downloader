@@ -1,53 +1,157 @@
 ---
 import DocPage from "@/layouts/DocPage.astro";
 import { SITE_CONFIG } from "@/lib/site";
+// release.yml adds each published release on the site-data branch, and deploy-site.yml builds
+// with that copy (.github/scripts/add-release.mjs); newest first. No GitHub API calls.
+import releaseData from "@/data/releases.json";
+
+type Release = { tag: string; date: string; files: { name: string; size: number }[] };
+const releases = releaseData as Release[];
+
+type Platform = "windows" | "macos" | "linux" | "android" | "browser";
+
+// Package file names: ride-<platform>.<ext> (see release.yml).
+const KINDS: { test: RegExp; platform: Platform; label: string; note: string }[] = [
+  { test: /-setup-windows-x64\.exe$/, platform: "windows", label: "Windows installer", note: "Windows 10/11, x64 · .exe" },
+  { test: /-windows-x64\.msi$/, platform: "windows", label: "Windows MSI", note: "for managed installs · .msi" },
+  { test: /-windows-x64\.zip$/, platform: "windows", label: "Windows portable", note: "no install · .zip" },
+  { test: /-macos-arm64\.dmg$/, platform: "macos", label: "macOS", note: "macOS 11+, Apple silicon · .dmg" },
+  { test: /\.AppImage$/, platform: "linux", label: "Linux AppImage", note: "any x64 distribution" },
+  { test: /\.deb$/, platform: "linux", label: "Linux .deb", note: "Debian, Ubuntu · amd64" },
+  { test: /-linux-x64\.tar\.gz$/, platform: "linux", label: "Linux archive", note: "x64 · .tar.gz" },
+  { test: /\.apk$/, platform: "android", label: "Android", note: "Android 7+, arm64 · .apk" },
+  { test: /-extension-chrome\.zip$/, platform: "browser", label: "Chrome extension", note: ".zip, load unpacked" },
+  { test: /-extension-edge\.zip$/, platform: "browser", label: "Edge extension", note: ".zip, load unpacked" },
+  { test: /-extension-firefox\.zip$/, platform: "browser", label: "Firefox extension", note: ".zip" },
+  { test: /-extension-brave\.zip$/, platform: "browser", label: "Brave extension", note: ".zip, load unpacked" },
+  { test: /-extension-opera\.zip$/, platform: "browser", label: "Opera extension", note: ".zip, load unpacked" },
+];
+
+const fileUrl = (tag: string, name: string) => `${SITE_CONFIG.repositoryUrl}/releases/download/${tag}/${name}`;
+const size = (bytes: number) =>
+  bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const latest = releases[0];
+const latestFiles = latest
+  ? KINDS.flatMap((kind) => {
+      const file = latest.files.find((f) => kind.test.test(f.name));
+      return file ? [{ kind, file }] : [];
+    })
+  : [];
 ---
 
 <DocPage
-  title="Download | 1IDM"
-  description="How to get 1IDM: GitHub releases, building the desktop app from source, the Android APK, and the browser extension."
+  title="Download | RIDE"
+  description="Download RIDE (Rapid Internet Download Engine) for Windows, macOS, Linux, Android and the browser: the latest version and every earlier one, as direct downloads."
   canonicalPath="/download/"
 >
-  <p class="text-sm font-semibold text-primary">Download</p>
-  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get 1IDM</h1>
+  <p class="text-sm font-semibold text-brand-ink">Download</p>
+  <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Get RIDE</h1>
   <p class="mt-4 text-muted-foreground leading-7">
-    1IDM is source-first. There is no signed Windows installer, macOS .dmg, or Linux package
-    yet. Use a GitHub Release when one exists, or build from this repository.
+    RIDE (Rapid Internet Download Engine) is free for Windows, macOS, Linux, Android
+    and the browser. The buttons download the file directly.
   </p>
 
-  <h2 class="mt-10 text-xl font-semibold">GitHub Releases</h2>
+  {
+    latest ? (
+      <>
+        <h2 class="mt-10 text-xl font-semibold">
+          Latest version <span class="text-muted-foreground">{latest.tag}</span>
+        </h2>
+        <p class="mt-3 text-sm text-muted-foreground leading-7">
+          Released {latest.date}. What's new and known limits:{" "}
+          <a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.releaseUrl}/tag/${latest.tag}`}>
+            release notes
+          </a>
+          .
+        </p>
+        <div id="latest" class="mt-4 grid gap-4 sm:grid-cols-2">
+          {latestFiles.map(({ kind, file }) => (
+            <a
+              href={fileUrl(latest.tag, file.name)}
+              data-platform={kind.platform}
+              class="flex flex-col rounded-md border px-4 py-3 transition-colors hover:bg-muted data-[mine]:order-first data-[mine]:border-primary data-[mine]:bg-primary data-[mine]:text-primary-foreground data-[mine]:hover:bg-primary/90"
+            >
+              <span class="font-medium">{kind.label}</span>
+              <span class="text-xs opacity-80">
+                {kind.note} · {size(file.size)}
+              </span>
+            </a>
+          ))}
+        </div>
+      </>
+    ) : (
+      <p class="mt-10 text-muted-foreground leading-7">No version has been published yet.</p>
+    )
+  }
+
+  <h2 class="mt-12 text-xl font-semibold">All versions</h2>
+  <p class="mt-3 text-sm text-muted-foreground leading-7">
+    Every published version with all of its files.
+  </p>
+  <div class="mt-4 space-y-3">
+    {
+      releases.map((r, i) => (
+        <details class="rounded-md border px-4 py-3" open={i === 0}>
+          <summary class="cursor-pointer font-medium">
+            {r.tag}{" "}
+            <span class="text-sm font-normal text-muted-foreground">
+              · {r.date} · {r.files.length} files
+            </span>
+          </summary>
+          <ul class="mt-3 space-y-1 text-sm">
+            {r.files.map((f) => (
+              <li class="flex justify-between gap-4">
+                <a class="truncate text-brand-ink underline-offset-2 hover:underline" href={fileUrl(r.tag, f.name)}>
+                  {f.name}
+                </a>
+                <span class="shrink-0 text-muted-foreground">{size(f.size)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))
+    }
+  </div>
+
+  <h2 class="mt-12 text-xl font-semibold">Checking a download</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Published artifacts, when present, are on
-    <a class="text-primary underline-offset-2 hover:underline" href={SITE_CONFIG.releaseUrl}>GitHub Releases</a>.
-    Checksums are only valid if that release attaches them. This page does not invent hashes.
+    Each version lists <code>SHA256SUMS.txt</code>; compare it with the file you downloaded. From 0.1.1 the Android APK
+    is signed with the project's release key and Linux files have GPG signatures (<code>.asc</code>); Windows and macOS
+    packages aren't code-signed yet. How to verify:
+    <a class="text-brand-ink underline-offset-2 hover:underline" href={`${SITE_CONFIG.repositoryUrl}/blob/main/docs/releases/signing.md`}>signing.md</a>.
   </p>
 
-  <h2 class="mt-10 text-xl font-semibold">Desktop (Windows, source)</h2>
+  <h2 class="mt-10 text-xl font-semibold">Build from source</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Needs a Rust toolchain, and libtorrent via vcpkg for torrents. From the repo:
+    Desktop: needs a Rust toolchain, and libtorrent (via vcpkg on Windows, Homebrew on macOS, or a 2.1 build on Linux)
+    for torrents. From the repository:
   </p>
   <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd core
 cargo run</code></pre>
-  <p class="mt-3 text-sm text-muted-foreground leading-7">
-    The binary is <code>core/target/debug/1idm.exe</code> (or <code>release</code> after
-    <code>cargo build --release</code>). macOS and Linux compile; tray and packaging are incomplete there.
-  </p>
-
-  <h2 class="mt-10 text-xl font-semibold">Android</h2>
-  <p class="mt-3 text-muted-foreground leading-7">
-    Not on Google Play. Build a debug APK with JDK 21, Android SDK, NDK, and:
-  </p>
+  <p class="mt-3 text-muted-foreground leading-7">Android: with JDK 17–21, the Android SDK and NDK:</p>
   <pre class="mt-3 overflow-x-auto rounded-md border bg-muted p-4 text-sm"><code>cd android
 .\gradlew.bat assembleDebug</code></pre>
-  <p class="mt-3 text-sm text-muted-foreground leading-7">
-    Output: <code>android/app/build/outputs/apk/debug/app-debug.apk</code>, arm64-v8a, minSdk 24.
-    Sideload with <code>adb install</code>.
-  </p>
-
-  <h2 class="mt-10 text-xl font-semibold">Browser extension</h2>
   <p class="mt-3 text-muted-foreground leading-7">
-    Load unpacked from <code>browser/chrome/</code> (Chromium) or the matching folder for
-    Firefox / Safari. The extension does not download files itself; it hands the link to the
-    desktop app over <code>idr://</code>. You need the desktop app running for that handoff.
+    Browser extension: load <code>browser/chrome/</code> (or the folder for Edge, Brave, Opera, Firefox or Safari)
+    unpacked. It doesn't download files itself; it hands the link to the RIDE desktop app over <code>idr://</code>,
+    so the app needs to be installed.
   </p>
 </DocPage>
+
+<script>
+  // Highlights the visitor's own system and lists it first. No network requests.
+  const ua = navigator.userAgent;
+  const mine = /Android/i.test(ua)
+    ? "android"
+    : /Windows/i.test(ua)
+      ? "windows"
+      : /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua)
+        ? "macos"
+        : /Linux|X11/i.test(ua)
+          ? "linux"
+          : null;
+  if (mine) {
+    document.querySelectorAll<HTMLElement>(`#latest [data-platform="${mine}"]`).forEach((a) => a.setAttribute("data-mine", ""));
+  }
+</script>

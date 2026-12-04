@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RIDE
+Comment=Download manager for HTTP, HLS, DASH and BitTorrent
+Exec=ride %u
+Icon=ride
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/idr;application/x-bittorrent;x-scheme-handler/magnet;
+StartupNotify=true
+StartupWMClass=ride

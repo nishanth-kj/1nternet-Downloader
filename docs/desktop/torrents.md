@@ -29,7 +29,7 @@ whenever libtorrent is upgraded. A mismatch breaks the ABI.
 ## Behaviour
 
 - **Sources:** magnet links, http(s) links to `.torrent` files (fetched into
-  `%APPDATA%\InternetDownloader\torrents\` first), and local `.torrent` paths.
+  `%APPDATA%\RIDE\torrents\` first), and local `.torrent` paths.
 - **Session:** created on first use, so no BitTorrent ports open until a torrent is
   added. It listens on 6881 with DHT, LSD, UPnP and NAT-PMP enabled.
 - **Start and pause:** torrents are added *without* `auto_managed`, so libtorrent's
@@ -87,7 +87,7 @@ adds (for example from a self-hosted indexer manager); none are built in. They a
   without following redirects automatically: a redirect to a magnet link is used, other
   redirects are followed (up to 5), and the answer must look like a torrent file
   (bencoded, with an `info` key, under 10 MB). It is saved to
-  `%APPDATA%\InternetDownloader\torrents\search\` and added from there.
+  `%APPDATA%\RIDE\torrents\search\` and added from there.
 
 ### Search plugins (current format)
 

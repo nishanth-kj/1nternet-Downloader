@@ -1,4 +1,4 @@
-//! Torrent options (Options › Torrent), saved to `%APPDATA%\InternetDownloader\torrent.json`.
+//! Torrent options (Options › Torrent), saved to `%APPDATA%\RIDE\torrent.json`.
 
 use crate::config::Config;
 use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ impl Default for TorrentSettings {
             seed_finished: true,
             seed_ratio_limit: 0.0,
             seed_time_limit_minutes: 0,
-            user_agent: "1nternet Downloader".into(),
+            user_agent: "RIDE".into(),
             active_downloads: 0,
             active_seeds: 0,
             active_limit: 0,

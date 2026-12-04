@@ -29,3 +29,37 @@ pub use services::{
 };
 pub use ui::IcedApp;
 pub use utils::*;
+
+/// `ride --build-info`: one `key=value` line per compiled-in feature. Packaging scripts
+/// read `torrent=` to refuse a build that was compiled without libtorrent. `version=` is
+/// the name of the root `.version_<version>` file (the version the packages carry).
+pub fn build_info() -> String {
+    format!(
+        "version={}\ntorrent={}\n",
+        crate::config::APP_VERSION,
+        if TorrentServiceImpl::available() { "yes" } else { "no" },
+    )
+}
+
+#[cfg(test)]
+mod build_info_tests {
+    use super::*;
+
+    #[test]
+    fn build_info_reports_torrent_support() {
+        let info = build_info();
+        assert!(info.lines().any(|l| l == format!("version={}", crate::config::APP_VERSION)));
+        let expected = if cfg!(idr_libtorrent) { "torrent=yes" } else { "torrent=no" };
+        assert!(info.lines().any(|l| l == expected), "{info}");
+    }
+
+    #[test]
+    fn missing_torrent_support_is_not_a_network_error() {
+        let reason = TorrentServiceImpl::unavailable_reason();
+        assert_eq!(reason, "Torrent support (libtorrent) isn't included in this build");
+        assert!(!reason.contains("Connection failed"));
+        let e = IdmException::Unsupported("Torrent support (libtorrent)".into());
+        assert_eq!(e.code(), ErrorCode::UnsupportedInBuild.code());
+        assert_eq!(e.value(), "UNSUPPORTED_IN_BUILD");
+    }
+}

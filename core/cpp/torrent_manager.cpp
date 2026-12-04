@@ -721,7 +721,7 @@ std::string CreateTorrentFile(const TorrentCreateOptions& o) {
             if (!w.empty()) ct.add_url_seed(w);
         }
         if (!o.comment.empty()) ct.set_comment(o.comment.c_str());
-        ct.set_creator("1nternet Downloader");
+        ct.set_creator("RIDE");
         ct.set_priv(o.isPrivate);
 
         lt::error_code hashEc;
