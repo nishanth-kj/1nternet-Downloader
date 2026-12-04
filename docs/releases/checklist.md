@@ -2,7 +2,7 @@
 
 For a tagged release (`v<version>`). `release.yml` enforces the items marked **(CI)**.
 
-1. **(CI)** The tag matches the root `.version` file.
+1. **(CI)** The tag matches the root `.version_<version>` file name.
 2. **(CI)** Release notes exist at `docs/releases/v<version>.md`.
 3. **(CI)** The product name is accepted: [name-clearance.md](name-clearance.md) starts
    with `Status: accepted`. Until the owner accepts the RIDE name-clearance results, a

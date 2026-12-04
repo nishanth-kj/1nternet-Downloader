@@ -6,7 +6,7 @@
 #ifndef SourceDir
   #error Run pack.ps1, which passes /DSourceDir
 #endif
-; pack.ps1 passes the version from the root .version file (/DMyAppVersion=...).
+; pack.ps1 passes the version from the root .version_<version> file name (/DMyAppVersion=...).
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
 #endif

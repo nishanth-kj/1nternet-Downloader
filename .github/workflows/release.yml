@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag v<version> matching the root .version file (for example v0.1.0) to build
+# Push a tag v<version> matching the root .version_<version> file name (for example v0.1.1) to build
 # every package and publish them as a GitHub release with SHA-256 checksums.
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   version:
-    name: Check the tag against .version
+    name: Check the tag against .version_<version>
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -23,9 +23,15 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         run: |
-          v="$(grep -v '^#' .version | grep -m1 . | sed 's/^VERSION=//' | tr -d '[:space:]')"
+          # The version is the name of the root file .version_<version>.
+          files=( .version_* )
+          if [ "${#files[@]}" -ne 1 ] || [ ! -e "${files[0]}" ]; then
+            echo "::error::expected one .version_<version> file in the repository root"
+            exit 1
+          fi
+          v="${files[0]#.version_}"
           if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME doesn't match .version ($v)"
+            echo "::error::tag $GITHUB_REF_NAME doesn't match ${files[0]} ($v)"
             exit 1
           fi
           if [ ! -f "docs/releases/$GITHUB_REF_NAME.md" ]; then

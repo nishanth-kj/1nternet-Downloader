@@ -32,7 +32,7 @@ pub use utils::*;
 
 /// `ride --build-info`: one `key=value` line per compiled-in feature. Packaging scripts
 /// read `torrent=` to refuse a build that was compiled without libtorrent. `version=` is
-/// the root `.version` (the version the packages carry), not Cargo.toml's.
+/// the name of the root `.version_<version>` file (the version the packages carry).
 pub fn build_info() -> String {
     format!(
         "version={}\ntorrent={}\n",

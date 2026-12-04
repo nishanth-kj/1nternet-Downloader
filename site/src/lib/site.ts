@@ -1,3 +1,17 @@
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+// The version is the name of the repository's root file .version_<version> (e.g.
+// .version_0.1.1). This module only runs at build time, from site/ (npm run build).
+function rootVersion(): string {
+  const root = resolve(process.cwd(), "..");
+  const found = readdirSync(root).filter((n) => n.startsWith(".version_"));
+  if (found.length !== 1) {
+    throw new Error(`expected one .version_<version> file in ${root}, found: ${found.join(", ") || "none"}`);
+  }
+  return found[0].slice(".version_".length);
+}
+
 export const SITE_CONFIG = {
   brand: "RIDE",
   name: "Rapid Internet Download Engine",
@@ -12,7 +26,7 @@ export const SITE_CONFIG = {
   licenseUrl: "https://github.com/nishanth-kj/Rapid-Internet-Download-Engine/blob/main/LICENSE",
   authorName: "Nishanth K J",
   authorUrl: "https://github.com/nishanth-kj",
-  version: "0.1.0",
+  version: rootVersion(),
   keywords: [
     "RIDE",
     "Rapid Internet Download Engine",

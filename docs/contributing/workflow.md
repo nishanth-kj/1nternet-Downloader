@@ -2,12 +2,14 @@
 
 ## Versions
 
-The root `.version` file is the single source of truth. It holds only the version number
-(`<major>.<minor>.<patch>`, e.g. `0.1.0`).
+The version is the **name** of the root file `.version_<major>.<minor>.<patch>`, for
+example `.version_0.1.1`; its contents are ignored. To change the version, rename it:
+`git mv .version_0.1.1 .version_0.1.2`. There must be exactly one such file; builds fail
+if there are none or several.
 The major number is also the sprint number: `0.1.0` is sprint 0. The desktop build reads
-it in `core/build.rs` (as `APP_VERSION`); the packaging scripts and Android's Gradle build
-read it too. `core/Cargo.toml` and `core/vcpkg.json` have no version of their own (Cargo
-then uses 0.0.0 internally), so a release changes only `.version`.
+it in `core/build.rs` (as `APP_VERSION`); the packaging scripts, Android's Gradle build and
+`release.yml` read it too. `core/Cargo.toml` and `core/vcpkg.json` have no version of their
+own (Cargo then uses 0.0.0 internally), so a release only renames that file.
 
 ## Branches
 
@@ -36,8 +38,8 @@ macOS), runs `cargo build --release` and `cargo test`, and uploads the binary.
 1. Go through the [release checklist](testing.md#release-checklist).
 2. Write the notes in `docs/releases/v<version>.md` (what's new and known limits).
 3. Merge the sprint branch into `main`, then tag that commit `v<version>` (matching
-   `.version`) and push the tag.
-4. `release.yml` checks the tag against `.version`, builds everything through
+   the `.version_<version>` file name) and push the tag.
+4. `release.yml` checks the tag against the `.version_<version>` file name, builds everything through
    `build-core.yml` and `build-android.yml`, and publishes the GitHub release with
    `SHA256SUMS.txt`. Versions below 1.0 are marked as pre-releases.
 5. Update the website's download links only after the files are published.

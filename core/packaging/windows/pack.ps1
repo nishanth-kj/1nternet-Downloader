@@ -13,13 +13,12 @@ if (-not (Test-Path $Exe)) {
 # unpacked dependency folder is the fallback source.
 $Vcpkg = if ($env:IDR_VCPKG_INSTALLED) { $env:IDR_VCPKG_INSTALLED } else { Join-Path $Root "vcpkg_installed\x64-windows" }
 
-# The root .version file holds the version number, e.g. 0.1.0.
-$VersionFile = Join-Path (Split-Path -Parent $Root) ".version"
-$Version = "0.1.0"
-if (Test-Path $VersionFile) {
-    $line = Get-Content $VersionFile | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("#") } | Select-Object -First 1
-    if ($line) { $Version = ($line.Trim() -replace "^VERSION=", "") }
+# The version is the name of the repository's root file .version_<version>, e.g. .version_0.1.1.
+$VersionFiles = @(Get-ChildItem -Force -File (Split-Path -Parent $Root) -Filter ".version_*")
+if ($VersionFiles.Count -ne 1) {
+    throw "expected one .version_<version> file in the repository root, found: $($VersionFiles.Name -join ', ')"
 }
+$Version = $VersionFiles[0].Name.Substring(".version_".Length)
 
 function Find-File([string]$Name, [string[]]$Dirs) {
     foreach ($d in $Dirs) {

@@ -69,7 +69,7 @@ cargo check                # type-check without linking (works while the app is 
    `libssl-3-x64.dll` and `libcrypto-3-x64.dll` next to the exe.
 3. On Windows, embeds `assets/icons/app.ico` through `app.rc`.
 
-The version comes from the root `.version` file. Release builds on Windows open no
+The version comes from the name of the root `.version_<version>` file (e.g. `.version_0.1.1`). Release builds on Windows open no
 console window; debug builds keep it for logs.
 
 ## `idr://` links and start at login
