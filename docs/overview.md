@@ -1,6 +1,6 @@
 # Overview
 
-1nternet Downloader ("1IDM") is a download manager. The repository holds four products
+RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader / "1IDM") is a download manager. The repository holds four products
 that are built separately and share no code.
 
 | Folder | Product | Stack |
@@ -13,13 +13,13 @@ that are built separately and share no code.
 ## How they connect
 
 ```text
-Browser extension ──idr://<url>──► OS ──► 1idm (new or already running)
+Browser extension ──idr://<url>──► OS ──► ride (new or already running)
                                          │
         second instance ──named pipe / Unix socket──► running instance adds the download
 ```
 
 - The extension never downloads anything itself. It opens `idr://<encoded url>`, and
-  the OS starts `1idm` with that argument. The app registers `idr://` itself (see
+  the OS starts `ride` (`ride.exe` on Windows) with that argument. The app registers `idr://` itself (see
   [building](desktop/building.md)).
 - Only one desktop instance runs. A second launch forwards its URL to the first
   (named pipe on Windows, Unix socket on macOS/Linux) and exits.
