@@ -28,6 +28,10 @@ permissions:
 env:
   # build.rs fails instead of quietly building without torrent support (#146).
   IDR_REQUIRE_LIBTORRENT: "1"
+  # Packages are signed on main and release tags; sprint and pull-request builds stay
+  # unsigned. There a missing Linux GPG key fails the build; missing Windows and macOS
+  # certificates (bought separately) are warnings. See docs/releases/signing.md.
+  IDR_SIGN: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '1' || '' }}
 
 jobs:
   extensions:
@@ -146,9 +150,13 @@ jobs:
           dotnet tool install --global wix --version 6.0.2
           Join-Path $env:USERPROFILE ".dotnet/tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
-      - name: Unsigned zip, installer and MSI
+      # Signed with Authenticode on main and release tags (IDR_SIGN), unsigned otherwise.
+      - name: Zip, installer and MSI
         working-directory: core
         shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: powershell -File packaging/windows/pack.ps1
 
       - name: Upload build artifact
@@ -285,11 +293,11 @@ jobs:
         working-directory: core
         run: cargo test --release --locked
 
-      - name: Unsigned tar.gz
+      - name: tar.gz
         working-directory: core
         run: bash packaging/linux/pack.sh
 
-      - name: Unsigned .deb and AppImage
+      - name: .deb and AppImage
         working-directory: core
         env:
           LINUXDEPLOY_TAG: 1-alpha-20251107-1
@@ -300,6 +308,16 @@ jobs:
           chmod +x "$RUNNER_TEMP/linuxdeploy"
           LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy" bash packaging/linux/build-packages.sh
 
+      # Detached GPG signatures (.asc) on main and release tags (IDR_SIGN).
+      - name: Sign packages
+        working-directory: core/target/release
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: >-
+          bash "$GITHUB_WORKSPACE/core/packaging/linux/sign-packages.sh"
+          ride-linux-x64.tar.gz ride-linux-amd64.deb ride-linux-x86_64.AppImage
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -309,6 +327,7 @@ jobs:
             core/target/release/ride-linux-x64.tar.gz
             core/target/release/ride-linux-amd64.deb
             core/target/release/ride-linux-x86_64.AppImage
+            core/target/release/ride-linux-*.asc
           if-no-files-found: error
 
   build-macos:
@@ -338,12 +357,40 @@ jobs:
         working-directory: core
         run: cargo test --release --locked
 
-      - name: Unsigned .app bundle
+      - name: .app bundle
         working-directory: core
         run: bash packaging/macos/build-app.sh
 
-      - name: Unsigned .dmg (libraries bundled, ad-hoc signed)
+      # Developer ID certificate into a temporary keychain (main and release tags).
+      - name: Import the signing certificate
+        if: env.IDR_SIGN == '1'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12_BASE64" ]; then
+            echo "::warning::MACOS_CERT_P12_BASE64 isn't set: the macOS package stays ad-hoc signed"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kcpass="$(openssl rand -hex 16)"
+          echo "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple: -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      # Signed and notarized on main and release tags (IDR_SIGN); ad-hoc signed otherwise.
+      - name: .dmg (libraries bundled)
         working-directory: core
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash packaging/macos/build-dmg.sh
 
       - name: Upload build artifact

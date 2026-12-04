@@ -1,4 +1,4 @@
-# Unsigned Windows packages: always a zip; an Inno Setup installer when iscc is found;
+# Windows packages (signed when a certificate is given, see below): always a zip; an Inno Setup installer when iscc is found;
 # an MSI when the WiX tool (wix) is on PATH. All three get the same self-contained folder:
 # ride.exe, libtorrent and OpenSSL, FFmpeg, and the Visual C++ runtime (app-local).
 # Run from anywhere:  powershell -File core/packaging/windows/pack.ps1
@@ -41,6 +41,35 @@ function Find-VcRuntime {
         Select-Object -First 1
     if ($crt) { return $crt.FullName }
     return $null
+}
+
+# Code signing (Authenticode). With WINDOWS_CERT_PFX_BASE64 (a base64 .pfx code-signing
+# certificate) and WINDOWS_CERT_PASSWORD, ride.exe, the MSI and the setup exe are signed
+# and timestamped. On main and release tags (IDR_SIGN=1) a missing certificate is a
+# warning until one is bought; sprint builds are unsigned.
+$Pfx = $null
+$SignTool = $null
+$SignedLabel = "unsigned"
+if ($env:WINDOWS_CERT_PFX_BASE64) {
+    $SignTool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin") -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -like "*\x64" } | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $SignTool) { throw "signtool.exe not found (Windows SDK)" }
+    $Pfx = Join-Path $env:TEMP ("ride-sign-" + [guid]::NewGuid().ToString("n") + ".pfx")
+    [IO.File]::WriteAllBytes($Pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+    $SignedLabel = "signed"
+} elseif ($env:IDR_SIGN -eq "1") {
+    # No code-signing certificate yet (it must be bought): warn on main and release
+    # builds instead of failing; the packages are signed as soon as the secret exists.
+    Write-Host "::warning::WINDOWS_CERT_PFX_BASE64 isn't set: Windows packages are unsigned (see docs/releases/signing.md)"
+}
+$TimestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+
+function Invoke-Sign([string]$Path) {
+    if (-not $Pfx) { return }
+    & $SignTool.FullName sign /fd SHA256 /td SHA256 /tr $TimestampUrl /f $Pfx /p $env:WINDOWS_CERT_PASSWORD /d "RIDE" $Path
+    if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $Path ($LASTEXITCODE)" }
+    & $SignTool.FullName verify /pa $Path | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "signature on $Path doesn't verify" }
 }
 
 $Stage = Join-Path $env:TEMP ("ride-pack-" + [guid]::NewGuid().ToString("n"))
@@ -87,13 +116,15 @@ try {
         Write-Host "Visual C++ runtime not found; the package needs the VC++ Redistributable installed"
     }
 
+    Invoke-Sign (Join-Path $Stage "ride.exe")
+
     Write-Host "packaging:"
     Get-ChildItem $Stage | ForEach-Object { Write-Host ("  {0,10:N0}  {1}" -f $_.Length, $_.Name) }
 
     $Zip = Join-Path $Release "ride-windows-x64.zip"
     if (Test-Path $Zip) { Remove-Item $Zip }
     Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $Zip
-    Write-Host "wrote $Zip (unsigned)"
+    Write-Host "wrote $Zip ($SignedLabel ride.exe)"
 
     $Wix = Get-Command wix -ErrorAction SilentlyContinue
     if ($Wix) {
@@ -105,7 +136,8 @@ try {
         } finally {
             Pop-Location
         }
-        Write-Host "wrote $Msi (unsigned)"
+        Invoke-Sign $Msi
+        Write-Host "wrote $Msi ($SignedLabel)"
     } else {
         Write-Host "wix not on PATH; skipped MSI"
     }
@@ -118,10 +150,13 @@ try {
     if ($Iscc) {
         & $Iscc.Source "/DMyAppVersion=$Version" "/DSourceDir=$Stage" (Join-Path $PSScriptRoot "ride.iss")
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
-        Write-Host "wrote $(Join-Path $Release 'ride-setup-windows-x64.exe') (unsigned)"
+        $Setup = Join-Path $Release "ride-setup-windows-x64.exe"
+        Invoke-Sign $Setup
+        Write-Host "wrote $Setup ($SignedLabel)"
     } else {
         Write-Host "iscc not found; skipped Inno Setup installer"
     }
 } finally {
     Remove-Item -Recurse -Force $Stage
+    if ($Pfx -and (Test-Path $Pfx)) { Remove-Item -Force $Pfx }
 }

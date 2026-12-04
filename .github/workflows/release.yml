@@ -43,6 +43,8 @@ jobs:
   desktop:
     needs: version
     uses: ./.github/workflows/build-core.yml
+    # Signing certificates (docs/releases/signing.md); a tag build fails without them.
+    secrets: inherit
 
   android:
     needs: version
@@ -70,18 +72,33 @@ jobs:
             -o -name 'ride-linux-amd64.deb' -o -name 'ride-linux-x86_64.AppImage' \
             -o -name 'ride-macos-arm64.dmg' -o -name 'ride-android-arm64-v8a.apk' \) \
             -exec cp {} dist/ \;
+          # Detached GPG signatures of the Linux packages, made by the Linux build.
+          find artifacts -type f -name 'ride-linux-*.asc' -exec cp {} dist/ \;
           # Browser extensions (unpacked folders, zipped for loading or store upload).
           for b in chrome edge brave opera firefox; do
             (cd "browser/$b" && zip -qr "$GITHUB_WORKSPACE/dist/1idm-extension-$b.zip" .)
           done
-          count="$(ls dist | wc -l)"
+          count="$(ls dist | grep -vc '\.asc$')"
           if [ "$count" -lt 13 ]; then
             ls -l dist
             echo "::error::expected 13 packages, found $count"
             exit 1
           fi
+          if [ "$(ls dist | grep -c '\.asc$')" -lt 3 ]; then
+            echo "::error::the Linux packages aren't signed (expected 3 .asc files)"
+            exit 1
+          fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -l dist
+
+      # SHA256SUMS.txt.asc: one signature over every package's checksum.
+      - name: Sign the checksums
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+          IDR_SIGN: "1"
+        working-directory: dist
+        run: bash "$GITHUB_WORKSPACE/core/packaging/linux/sign-packages.sh" SHA256SUMS.txt
 
       - name: Create the GitHub release
         env:
