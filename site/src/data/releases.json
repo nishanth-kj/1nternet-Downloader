@@ -1,1 +1,80 @@
-[]
+[
+  {
+    "tag": "v0.1.1",
+    "date": "2026-12-04",
+    "files": [
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 1452
+      },
+      {
+        "name": "SHA256SUMS.txt.asc",
+        "size": 228
+      },
+      {
+        "name": "ride-android-arm64-v8a.apk",
+        "size": 29814303
+      },
+      {
+        "name": "ride-extension-brave.zip",
+        "size": 26060
+      },
+      {
+        "name": "ride-extension-chrome.zip",
+        "size": 26060
+      },
+      {
+        "name": "ride-extension-edge.zip",
+        "size": 26060
+      },
+      {
+        "name": "ride-extension-firefox.zip",
+        "size": 26191
+      },
+      {
+        "name": "ride-extension-opera.zip",
+        "size": 26060
+      },
+      {
+        "name": "ride-linux-amd64.deb",
+        "size": 11074314
+      },
+      {
+        "name": "ride-linux-amd64.deb.asc",
+        "size": 228
+      },
+      {
+        "name": "ride-linux-x64.tar.gz",
+        "size": 14379415
+      },
+      {
+        "name": "ride-linux-x64.tar.gz.asc",
+        "size": 228
+      },
+      {
+        "name": "ride-linux-x86_64.AppImage",
+        "size": 17496568
+      },
+      {
+        "name": "ride-linux-x86_64.AppImage.asc",
+        "size": 228
+      },
+      {
+        "name": "ride-macos-arm64.dmg",
+        "size": 15096598
+      },
+      {
+        "name": "ride-setup-windows-x64.exe",
+        "size": 59404323
+      },
+      {
+        "name": "ride-windows-x64.msi",
+        "size": 69308416
+      },
+      {
+        "name": "ride-windows-x64.zip",
+        "size": 80058887
+      }
+    ]
+  }
+]
