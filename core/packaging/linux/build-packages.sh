@@ -46,8 +46,8 @@ Recommends: ffmpeg
 Replaces: 1idm
 Conflicts: 1idm
 Provides: 1idm
-Maintainer: RIDE <https://github.com/nishanth-kj/1nternet-Downloader>
-Homepage: https://github.com/nishanth-kj/1nternet-Downloader
+Maintainer: RIDE <https://github.com/nishanth-kj/Rapid-Internet-Download-Engine>
+Homepage: https://github.com/nishanth-kj/Rapid-Internet-Download-Engine
 Description: Download manager for HTTP, HLS, DASH and BitTorrent
  RIDE splits downloads into parallel connections, resumes them,
  captures video streams and downloads torrents.

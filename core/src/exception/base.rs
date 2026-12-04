@@ -25,7 +25,7 @@ impl Debug for AnyExceptionObject {
     }
 }
 
-/// Base trait for all exceptions across 1nternet Downloader.
+/// Base trait for all exceptions across RIDE.
 /// Every exception provides:
 /// - `code`: numeric error code
 /// - `value`: canonical error string/value
