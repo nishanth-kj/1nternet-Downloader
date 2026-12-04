@@ -51,9 +51,7 @@ const steps = [
             </p>
             <div class="mt-8 flex flex-col gap-3 sm:flex-row">
               <a
-                href={releaseUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={withBase("/download/")}
                 class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 <Icon name="download" class="h-4 w-4" />
@@ -134,8 +132,7 @@ const steps = [
           Ready when you are.
         </h2>
         <p class="mt-4 text-muted-foreground">
-          Build from source, grab a pre-release build from GitHub Releases, or load the browser extension unpacked.
-          Packages are not code-signed yet.
+          Download the latest version for your system, pick an earlier version, or build from source.
         </p>
         <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <a
@@ -143,7 +140,7 @@ const steps = [
             class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             <Icon name="download" class="h-4 w-4" />
-            <span>How to get RIDE</span>
+            <span>Download RIDE</span>
           </a>
           <a
             href={releaseUrl}

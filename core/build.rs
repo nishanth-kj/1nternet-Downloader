@@ -2,17 +2,15 @@ fn main() {
     copy_ffmpeg();
     println!("cargo:rerun-if-changed=c/fast_ops.c");
     println!("cargo:rerun-if-changed=c/fast_ops.h");
-    println!("cargo:rerun-if-changed=../.version");
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=assets/icons/app.ico");
 
-    // Root .version holds just the version number, e.g. "0.1.0".
-    // MAJOR is the sprint number; the version code is MAJOR*10000 + MINOR*100 + PATCH.
-    let version = std::fs::read_to_string("../.version")
-        .ok()
-        .and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string))
-        .map(|l| l.trim_start_matches("VERSION=").trim().to_string())
-        .unwrap_or_else(|| "0.1.0".to_string());
+    // The version is the name of the repository's root file `.version_<version>`, e.g.
+    // `.version_0.1.1`. MAJOR is the sprint number; the version code is
+    // MAJOR*10000 + MINOR*100 + PATCH.
+    let version = root_version();
+    // Renaming the file removes this path, which makes Cargo run build.rs again.
+    println!("cargo:rerun-if-changed=../.version_{}", version);
     let mut version_code = "1".to_string();
     let mut sprint = "0".to_string();
 
@@ -80,14 +78,6 @@ fn main() {
             .expect("failed to compile generated app.rc");
     }
 
-    let pkg_version = env!("CARGO_PKG_VERSION");
-    if pkg_version != version {
-        println!(
-            "cargo:warning=Cargo.toml version ({}) does not match root .version ({})",
-            pkg_version, version
-        );
-    }
-
     // Compile fast C operations library
     cc::Build::new()
         .file("c/fast_ops.c")
@@ -97,6 +87,23 @@ fn main() {
         .compile("fast_ops");
 
     build_libtorrent_bridge();
+}
+
+/// The version from the name of the root file `.version_<version>`. Exactly one such file
+/// must exist, so a rename that left two behind can't build with the wrong one.
+fn root_version() -> String {
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = manifest.parent().expect("core/ has a parent folder");
+    let mut found: Vec<String> = std::fs::read_dir(root)
+        .expect("can't list the repository root")
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix(".version_").map(str::to_string))
+        .collect();
+    match found.len() {
+        1 => found.pop().unwrap(),
+        0 => panic!("no .version_<version> file in {} (e.g. .version_0.1.1)", root.display()),
+        _ => panic!("more than one .version_ file in {}: {:?}; keep one", root.display(), found),
+    }
 }
 
 /// libtorrent wasn't found. Local builds carry on without torrent support (with a

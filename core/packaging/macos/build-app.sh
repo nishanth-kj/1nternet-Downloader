@@ -18,8 +18,13 @@ rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN" "$OUT/Contents/MacOS/ride"
 chmod +x "$OUT/Contents/MacOS/ride"
-VERSION="$(grep -v "^#" "$ROOT/../.version" 2>/dev/null | grep -m1 . | sed "s/^VERSION=//" | tr -d "[:space:]" || true)"
-VERSION="${VERSION:-0.1.0}"
+# The version is the name of the root file .version_<version>, e.g. .version_0.1.1.
+VERSION_FILES=( "$ROOT"/../.version_* )
+if [[ ${#VERSION_FILES[@]} -ne 1 || ! -e "${VERSION_FILES[0]}" ]]; then
+  echo "expected one .version_<version> file in the repository root" >&2
+  exit 1
+fi
+VERSION="${VERSION_FILES[0]##*/.version_}"
 sed "s#<string>0.1.0</string>#<string>$VERSION</string>#g" "$ROOT/packaging/macos/Info.plist" > "$OUT/Contents/Info.plist"
 cp "$ROOT/assets/icons/logo.png" "$OUT/Contents/Resources/logo.png"
 echo "wrote $OUT (unsigned)"

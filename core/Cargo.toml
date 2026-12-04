@@ -1,6 +1,9 @@
 [package]
 name = "ride"
-version = "0.1.0"
+# No version here: the root file .version_<version> is the only one (the version is in its
+# name). build.rs reads it into APP_VERSION
+# (title bar, --build-info, update check, ride.exe file info), and the packaging scripts
+# read it too. Without a version Cargo uses 0.0.0 and won't publish the crate.
 edition = "2021"
 authors = ["RIDE Team"]
 description = "RIDE — segmented HTTP(S), streaming, and BitTorrent download manager"

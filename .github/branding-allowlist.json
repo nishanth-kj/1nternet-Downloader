@@ -72,6 +72,12 @@
     },
     {
       "class": "historical",
+      "reason": "the website's list of published versions: 0.1.0 was published as 1nternet Downloader with 1idm-* file names, and those files keep their names",
+      "paths": ["site/src/data/releases.json", "site/src/pages/download.astro"],
+      "line": "1idm-|1nternet Downloader"
+    },
+    {
+      "class": "historical",
       "reason": "LICENSE text names the product it was granted for; changes need the owner (AGENTS.md: ask before changing LICENSE)",
       "paths": ["LICENSE"]
     },

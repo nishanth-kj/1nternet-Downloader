@@ -9,12 +9,13 @@ plugins {
 def vcpkgRoot = System.getenv("VCPKG_ROOT")
 def ndkHome = System.getenv("ANDROID_NDK_HOME") ?: "${System.getenv("ANDROID_HOME")}/ndk/27.0.12077973"
 
-// Root .version holds just the version number, e.g. "0.1.0".
-// MAJOR is the sprint number; versionCode = MAJOR*10000 + MINOR*100 + PATCH.
-def versionFile = file("${rootDir}/../.version")
-def appVersion = versionFile.exists()
-    ? (versionFile.readLines().collect { it.trim() }.find { it && !it.startsWith('#') } ?: "0.1.0").replaceFirst(/^VERSION=/, '').trim()
-    : "0.1.0"
+// The version is the name of the repository's root file .version_<version>, e.g.
+// .version_0.1.1. MAJOR is the sprint number; versionCode = MAJOR*10000 + MINOR*100 + PATCH.
+def versionFiles = (file("${rootDir}/..").listFiles() ?: []).findAll { it.name.startsWith(".version_") }
+if (versionFiles.size() != 1) {
+    throw new GradleException("expected one .version_<version> file in the repository root, found: ${versionFiles*.name}")
+}
+def appVersion = versionFiles[0].name.substring(".version_".length())
 def parts = appVersion.tokenize('.')
 def appSprint = parts.size() > 0 ? parts[0] : "0"
 def appVersionCode = parts.size() >= 3

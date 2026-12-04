@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag v<version> matching the root .version file (for example v0.1.0) to build
+# Push a tag v<version> matching the root .version_<version> file name (for example v0.1.1) to build
 # every package and publish them as a GitHub release with SHA-256 checksums.
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   version:
-    name: Check the tag against .version
+    name: Check the tag against .version_<version>
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -23,9 +23,15 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         run: |
-          v="$(grep -v '^#' .version | grep -m1 . | sed 's/^VERSION=//' | tr -d '[:space:]')"
+          # The version is the name of the root file .version_<version>.
+          files=( .version_* )
+          if [ "${#files[@]}" -ne 1 ] || [ ! -e "${files[0]}" ]; then
+            echo "::error::expected one .version_<version> file in the repository root"
+            exit 1
+          fi
+          v="${files[0]#.version_}"
           if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME doesn't match .version ($v)"
+            echo "::error::tag $GITHUB_REF_NAME doesn't match ${files[0]} ($v)"
             exit 1
           fi
           if [ ! -f "docs/releases/$GITHUB_REF_NAME.md" ]; then
@@ -57,6 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Starts deploy-site.yml after the download list changes (a push made with
+      # GITHUB_TOKEN doesn't start other workflows by itself).
+      actions: write
     steps:
       - uses: actions/checkout@v7
 
@@ -110,3 +119,33 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $pre \
             --title "RIDE $VERSION" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+      # The website's download page is built from releases.json, so the browser never
+      # calls the GitHub API. main only takes changes through pull requests, so the list
+      # lives on the site-data branch: add this release (its files and sizes, from dist/)
+      # there, then redeploy the site, which reads it from that branch.
+      - name: List the release on the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Scripts from this tag; the list from site-data (or main's copy the first time).
+          cp .github/scripts/add-release.mjs "$RUNNER_TEMP/add-release.mjs"
+          listed=0
+          for attempt in 1 2 3; do
+            if git fetch --depth=1 origin site-data; then
+              git switch -C site-data FETCH_HEAD
+            else
+              git fetch --depth=1 origin main
+              git switch -C site-data FETCH_HEAD
+            fi
+            node "$RUNNER_TEMP/add-release.mjs" "$GITHUB_REF_NAME" dist site/src/data/releases.json
+            git add site/src/data/releases.json
+            git diff --cached --quiet && { echo "already listed"; listed=1; break; }
+            git commit -q -m "Website: list $GITHUB_REF_NAME on the download page"
+            git push origin HEAD:site-data && { listed=1; break; }
+            echo "site-data moved; retrying"
+          done
+          [ "$listed" = 1 ] || { echo "::error::couldn't add $GITHUB_REF_NAME to releases.json on site-data"; exit 1; }
+          gh workflow run deploy-site.yml --ref main
