@@ -11,7 +11,7 @@
   #define MyAppVersion "0.1.0"
 #endif
 #define MyAppPublisher "RIDE"
-#define MyAppURL "https://github.com/nishanth-kj/1nternet-Downloader"
+#define MyAppURL "https://github.com/nishanth-kj/Rapid-Internet-Download-Engine"
 #define MyAppExeName "ride.exe"
 
 [Setup]

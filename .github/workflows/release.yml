@@ -85,5 +85,5 @@ jobs:
           pre=""
           case "$VERSION" in 0.*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $pre \
-            --title "1nternet Downloader $VERSION" \
+            --title "RIDE $VERSION" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"

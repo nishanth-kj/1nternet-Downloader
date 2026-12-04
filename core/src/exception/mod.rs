@@ -15,7 +15,7 @@ pub use storage::StorageException;
 use crate::constants::ErrorCode;
 use thiserror::Error;
 
-/// Central application exception hierarchy for 1nternet Downloader
+/// Central application exception hierarchy for RIDE
 #[derive(Error, Debug, Clone)]
 pub enum IdmException {
     #[error(transparent)]

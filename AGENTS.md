@@ -5,7 +5,7 @@ Instructions for AI coding agents in this repository. This is the only agent fil
 
 ## What this is
 
-1nternet Downloader ("1IDM"), a download manager. Four products, built separately:
+RIDE (Rapid Internet Download Engine, formerly 1nternet Downloader / "1IDM"), a download manager. Four products, built separately:
 
 | Folder | Product | Stack |
 | --- | --- | --- |
