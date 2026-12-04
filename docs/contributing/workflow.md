@@ -5,7 +5,9 @@
 The root `.version` file is the single source of truth. It holds only the version number
 (`<major>.<minor>.<patch>`, e.g. `0.1.0`).
 The major number is also the sprint number: `0.1.0` is sprint 0. The desktop build reads
-it in `core/build.rs` and warns if `core/Cargo.toml` disagrees.
+it in `core/build.rs` (as `APP_VERSION`); the packaging scripts and Android's Gradle build
+read it too. `core/Cargo.toml` and `core/vcpkg.json` have no version of their own (Cargo
+then uses 0.0.0 internally), so a release changes only `.version`.
 
 ## Branches
 

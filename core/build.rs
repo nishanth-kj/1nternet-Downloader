@@ -80,14 +80,6 @@ fn main() {
             .expect("failed to compile generated app.rc");
     }
 
-    let pkg_version = env!("CARGO_PKG_VERSION");
-    if pkg_version != version {
-        println!(
-            "cargo:warning=Cargo.toml version ({}) does not match root .version ({})",
-            pkg_version, version
-        );
-    }
-
     // Compile fast C operations library
     cc::Build::new()
         .file("c/fast_ops.c")
