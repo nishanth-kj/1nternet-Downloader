@@ -9,8 +9,9 @@
 #   With APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD (an app-specific password) the
 #   .dmg is also notarized and the ticket stapled, so Gatekeeper opens it normally.
 # - Otherwise the bundle is ad-hoc signed (Apple silicon refuses unsigned code) and not
-#   notarized, so the first launch needs right-click > Open. IDR_SIGN=1 (set by CI on
-#   main and release tags) makes that an error instead.
+#   notarized, so the first launch needs right-click > Open. With IDR_SIGN=1 (CI on main
+#   and release tags) that prints a warning: the Developer ID certificate comes from a
+#   paid Apple Developer account, and is used as soon as its secrets exist.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="${1:-$ROOT/target/release/RIDE.app}"
@@ -23,8 +24,7 @@ IDENTITY="${MACOS_SIGN_IDENTITY:-}"
 if [[ "${IDR_SIGN:-}" == "1" ]]; then
   for v in MACOS_SIGN_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
     if [[ -z "${!v:-}" ]]; then
-      echo "IDR_SIGN=1 but $v isn't set: refusing to publish an unsigned or un-notarized macOS package" >&2
-      exit 1
+      echo "::warning::$v isn't set: the macOS package isn't Developer ID signed and notarized (see docs/releases/signing.md)"
     fi
   done
 fi

@@ -17,7 +17,7 @@ For a tagged release (`v<version>`). `release.yml` enforces the items marked **(
 7. Manual: on a Windows machine with an existing install, the steps in
    [testing.md](../contributing/testing.md) (download, pause/resume, a torrent, a link
    from the browser extension).
-8. **(CI)** Every package is signed: Windows Authenticode, macOS Developer ID and
-   notarization, GPG signatures for Linux and `SHA256SUMS.txt`, Android release key. Builds
-   on `main` and release tags fail when a signing secret is missing
+8. **(CI)** Packages are signed: Android release key and Linux GPG (required), Windows
+   Authenticode and macOS Developer ID once their certificates exist. Builds
+   on `main` and release tags fail without the Android or Linux key
    ([signing.md](signing.md)).

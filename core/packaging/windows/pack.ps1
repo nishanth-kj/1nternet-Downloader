@@ -45,8 +45,8 @@ function Find-VcRuntime {
 
 # Code signing (Authenticode). With WINDOWS_CERT_PFX_BASE64 (a base64 .pfx code-signing
 # certificate) and WINDOWS_CERT_PASSWORD, ride.exe, the MSI and the setup exe are signed
-# and timestamped. IDR_SIGN=1 (set by CI on main and release tags) makes a missing
-# certificate an error; otherwise the packages are unsigned, as for sprint builds.
+# and timestamped. On main and release tags (IDR_SIGN=1) a missing certificate is a
+# warning until one is bought; sprint builds are unsigned.
 $Pfx = $null
 $SignTool = $null
 $SignedLabel = "unsigned"
@@ -58,7 +58,9 @@ if ($env:WINDOWS_CERT_PFX_BASE64) {
     [IO.File]::WriteAllBytes($Pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
     $SignedLabel = "signed"
 } elseif ($env:IDR_SIGN -eq "1") {
-    throw "IDR_SIGN=1 but WINDOWS_CERT_PFX_BASE64 isn't set: refusing to publish unsigned Windows packages"
+    # No code-signing certificate yet (it must be bought): warn on main and release
+    # builds instead of failing; the packages are signed as soon as the secret exists.
+    Write-Host "::warning::WINDOWS_CERT_PFX_BASE64 isn't set: Windows packages are unsigned (see docs/releases/signing.md)"
 }
 $TimestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
 
