@@ -678,7 +678,7 @@ public final class TorrentSearch {
         c.setConnectTimeout(connectMs);
         c.setReadTimeout(readMs);
         c.setRequestProperty("User-Agent",
-                "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 1nternetDownloader/1.0");
+                "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 RIDE/1.0");
         c.setRequestProperty("Accept", "application/json, application/xml, text/xml, */*");
         c.setInstanceFollowRedirects(true);
         return readConn(c);
@@ -691,7 +691,7 @@ public final class TorrentSearch {
         c.setRequestMethod("POST");
         c.setDoOutput(true);
         c.setRequestProperty("User-Agent",
-                "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 1nternetDownloader/1.0");
+                "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 RIDE/1.0");
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         byte[] body = json.getBytes(StandardCharsets.UTF_8);

@@ -110,7 +110,7 @@ appear in the list (ids above 200000) and in the notification.
 - **Checksum**: tapping a finished file offers Verify checksum (MD5 / SHA-1 / SHA-256 by length,
   or show the SHA-256).
 - **Move finished files** (Settings › Finished downloads, Android 10+): into
-  `Download/1nternet Downloader` through MediaStore; Open still works (the new location is
+  `Download/RIDE` through MediaStore; Open still works (the new location is
   remembered). Also available per file from the tap menu.
 - **Browser tabs**: the number button next to Go lists tabs, opens a new one or closes the current one.
 - **Floating window** (Settings › Floating window): a draggable bubble over other apps with the

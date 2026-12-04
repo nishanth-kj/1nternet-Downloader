@@ -178,7 +178,7 @@ public class RssReceiver extends BroadcastReceiver {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) 1nternet Downloader");
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) RIDE");
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
