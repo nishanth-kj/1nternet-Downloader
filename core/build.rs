@@ -99,15 +99,28 @@ fn main() {
     build_libtorrent_bridge();
 }
 
+/// libtorrent wasn't found. Local builds carry on without torrent support (with a
+/// warning); with `IDR_REQUIRE_LIBTORRENT=1` (set by CI and release builds) the build
+/// fails, so a build without torrents can't be shipped by mistake.
+fn missing_libtorrent(reason: &str) {
+    let required = std::env::var("IDR_REQUIRE_LIBTORRENT").is_ok_and(|v| !v.is_empty() && v != "0");
+    if required {
+        panic!("{} and IDR_REQUIRE_LIBTORRENT is set: refusing to build without torrent support", reason);
+    }
+    println!("cargo:warning={} - building without torrent support (set IDR_REQUIRE_LIBTORRENT=1 to make this an error)", reason);
+}
+
 /// Compiles the C++ libtorrent bridge (cpp/) and links libtorrent-rasterbar from the
 /// vcpkg tree, when that tree exists. Without it the crate still builds and torrent
-/// support reports itself as unavailable (cfg `idr_libtorrent` is not set).
+/// support reports itself as unavailable (cfg `idr_libtorrent` is not set), unless
+/// `IDR_REQUIRE_LIBTORRENT` is set.
 fn build_libtorrent_bridge() {
     println!("cargo::rustc-check-cfg=cfg(idr_libtorrent)");
     for f in ["cpp/torrent_manager.cpp", "cpp/torrent_c_api.cpp", "cpp/torrent_c_api.h", "cpp/manager.h"] {
         println!("cargo:rerun-if-changed={}", f);
     }
     println!("cargo:rerun-if-env-changed=IDR_VCPKG_INSTALLED");
+    println!("cargo:rerun-if-env-changed=IDR_REQUIRE_LIBTORRENT");
 
     // macOS and Linux: libtorrent from the system package manager, found with pkg-config
     // (Homebrew `libtorrent-rasterbar`, apt `libtorrent-rasterbar-dev`). Its .pc file
@@ -142,10 +155,7 @@ fn build_libtorrent_bridge() {
                 // pkg-config already printed the link flags for libtorrent.
                 println!("cargo:rustc-cfg=idr_libtorrent");
             }
-            Err(e) => println!(
-                "cargo:warning=libtorrent-rasterbar not found with pkg-config ({}) - building without torrent support",
-                e
-            ),
+            Err(e) => missing_libtorrent(&format!("libtorrent-rasterbar 2.1+ not found with pkg-config ({})", e)),
         }
         return;
     }
@@ -160,10 +170,7 @@ fn build_libtorrent_bridge() {
         || !include.join("libtorrent").is_dir()
         || !lib.join("torrent-rasterbar.lib").is_file()
     {
-        println!(
-            "cargo:warning=libtorrent not found under {} - building without torrent support",
-            vcpkg.display()
-        );
+        missing_libtorrent(&format!("libtorrent not found under {}", vcpkg.display()));
         return;
     }
 

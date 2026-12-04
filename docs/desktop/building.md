@@ -7,17 +7,23 @@ The desktop app builds on **Windows, macOS and Linux** from the same code in `co
 All systems: Rust (stable) and a C/C++ compiler (it builds `c/fast_ops.c` and the C++
 libtorrent bridge in `cpp/`).
 
-Torrent support needs **libtorrent-rasterbar 2.x**:
+Torrent support needs **libtorrent-rasterbar 2.1 or newer**:
 
 | OS | Install | Found by |
 | --- | --- | --- |
 | Windows | Download the prebuilt package (below), or build it: `vcpkg install --x-manifest-root=. --x-install-root=vcpkg_installed --overlay-triplets=vcpkg-triplets --triplet x64-windows` in `core/` (Visual Studio C++ workload) | `build.rs` reads `core/vcpkg_installed/x64-windows` (or `IDR_VCPKG_INSTALLED`) |
-| macOS | `brew install pkg-config libtorrent-rasterbar` | pkg-config |
-| Linux (Debian/Ubuntu) | `sudo apt install pkg-config libtorrent-rasterbar-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev` | pkg-config |
+| macOS | `brew install pkg-config libtorrent-rasterbar` (Homebrew has 2.1) | pkg-config |
+| Linux (Debian/Ubuntu) | Distributions ship libtorrent 2.0, so build 2.1 from source: `sudo apt install pkg-config cmake ninja-build libboost-dev libssl-dev libfontconfig1-dev libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev`, then in `core/`: `bash packaging/linux/build-libtorrent.sh` and build with `PKG_CONFIG_PATH=$PWD/libtorrent-linux/lib/pkgconfig LIBTORRENT_RASTERBAR_STATIC=1` | pkg-config |
 
 The overlay in `core/vcpkg-triplets/` builds release libraries only, which is about twice as
-fast as vcpkg's default (debug and release). Without libtorrent the app still builds; `cargo build` prints a warning and torrent adds
-report "torrent support isn't included in this build".
+fast as vcpkg's default (debug and release).
+
+Without libtorrent a local build still succeeds: `cargo build` prints a warning, the
+Torrent button explains that torrent support isn't included, and torrent adds fail with
+"Torrent support (libtorrent) isn't included in this build". Set
+`IDR_REQUIRE_LIBTORRENT=1` to make a missing libtorrent a build error instead; CI and
+release builds always set it. `ride --build-info` prints `torrent=yes` or `torrent=no`,
+and the Windows packaging script refuses an exe that says `no`.
 
 ### Windows: prebuilt libtorrent and FFmpeg (seconds instead of half an hour)
 

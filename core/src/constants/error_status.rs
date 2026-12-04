@@ -38,6 +38,7 @@ define_code_value_enum! {
         UnsupportedContent(6008, "UNSUPPORTED_CONTENT"),
         ConfigError(7001, "CONFIG_ERROR"),
         ValidationError(7002, "VALIDATION_ERROR"),
+        UnsupportedInBuild(7003, "UNSUPPORTED_IN_BUILD"),
         Unknown(9999, "UNKNOWN"),
     }
 }

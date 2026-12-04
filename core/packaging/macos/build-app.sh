@@ -8,6 +8,12 @@ if [[ ! -f "$BIN" ]]; then
   echo "missing binary: $BIN" >&2
   exit 1
 fi
+# Refuse a binary built without libtorrent (#146).
+if ! "$BIN" --build-info | grep -qx "torrent=yes"; then
+  echo "$BIN was built without torrent support: $("$BIN" --build-info | tr '\n' ' ')" >&2
+  echo "brew install pkg-config libtorrent-rasterbar, then rebuild with IDR_REQUIRE_LIBTORRENT=1" >&2
+  exit 1
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN" "$OUT/Contents/MacOS/ride"

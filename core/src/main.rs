@@ -18,6 +18,13 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let mut forwarded_url: Option<String> = None;
 
+    // `--build-info`: what this binary was compiled with, for packaging checks (pack.ps1
+    // refuses an exe without torrent support). Exits before the single-instance handoff.
+    if args.get(1).map(String::as_str) == Some("--build-info") {
+        print!("{}", idm_lib::build_info());
+        return Ok(());
+    }
+
     if args.len() > 1 {
         let arg = &args[1];
         if decode_idr_url(arg).is_some() {
