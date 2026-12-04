@@ -1,6 +1,6 @@
 {
   "name": "internet-downloader",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Native dependencies for the Rust desktop app: libtorrent for the C++ torrent bridge.",
   "builtin-baseline": "94a541197763a4f449a1b91478df48c0584a6256",
   "dependencies": [

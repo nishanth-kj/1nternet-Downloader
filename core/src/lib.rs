@@ -31,11 +31,12 @@ pub use ui::IcedApp;
 pub use utils::*;
 
 /// `ride --build-info`: one `key=value` line per compiled-in feature. Packaging scripts
-/// read `torrent=` to refuse a build that was compiled without libtorrent.
+/// read `torrent=` to refuse a build that was compiled without libtorrent. `version=` is
+/// the root `.version` (the version the packages carry), not Cargo.toml's.
 pub fn build_info() -> String {
     format!(
         "version={}\ntorrent={}\n",
-        env!("CARGO_PKG_VERSION"),
+        crate::config::APP_VERSION,
         if TorrentServiceImpl::available() { "yes" } else { "no" },
     )
 }
@@ -47,7 +48,7 @@ mod build_info_tests {
     #[test]
     fn build_info_reports_torrent_support() {
         let info = build_info();
-        assert!(info.lines().any(|l| l == format!("version={}", env!("CARGO_PKG_VERSION"))));
+        assert!(info.lines().any(|l| l == format!("version={}", crate::config::APP_VERSION)));
         let expected = if cfg!(idr_libtorrent) { "torrent=yes" } else { "torrent=no" };
         assert!(info.lines().any(|l| l == expected), "{info}");
     }
