@@ -96,11 +96,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease --build-cache --parallel --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/1idm-android-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ride-android-arm64-v8a.apk
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v7
         with:
-          name: InternetDownloader-Android-APK
-          path: android/app/build/outputs/apk/release/1idm-android-arm64-v8a.apk
+          name: RIDE-Android-APK
+          path: android/app/build/outputs/apk/release/ride-android-arm64-v8a.apk
           if-no-files-found: error

@@ -62,7 +62,7 @@ jobs:
           find artifacts -type f \( -name 'ride-windows-x64.zip' -o -name 'ride-windows-x64.msi' \
             -o -name 'ride-setup-windows-x64.exe' -o -name 'ride-linux-x64.tar.gz' \
             -o -name 'ride-linux-amd64.deb' -o -name 'ride-linux-x86_64.AppImage' \
-            -o -name 'ride-macos-arm64.dmg' -o -name '1idm-android-arm64-v8a.apk' \) \
+            -o -name 'ride-macos-arm64.dmg' -o -name 'ride-android-arm64-v8a.apk' \) \
             -exec cp {} dist/ \;
           # Browser extensions (unpacked folders, zipped for loading or store upload).
           for b in chrome edge brave opera firefox; do

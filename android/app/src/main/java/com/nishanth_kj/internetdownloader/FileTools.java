@@ -18,7 +18,7 @@ import java.util.Locale;
 /** Checksums and moving finished files into the phone's Downloads folder. */
 public final class FileTools {
     /** Folder under the shared Downloads folder that finished files are moved to. */
-    public static final String PUBLIC_FOLDER = "1nternet Downloader";
+    public static final String PUBLIC_FOLDER = "RIDE";
 
     private FileTools() {}
 
@@ -51,7 +51,7 @@ public final class FileTools {
     }
 
     /**
-     * Copies the file into Download/1nternet Downloader through MediaStore and deletes the
+     * Copies the file into Download/RIDE through MediaStore and deletes the
      * original. Returns the new item's content URI, or null if it couldn't be moved.
      */
     @TargetApi(29)
