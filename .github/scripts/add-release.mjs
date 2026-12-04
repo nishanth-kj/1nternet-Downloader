@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 // Adds a published release to site/src/data/releases.json, which the website's download
 // page is built from (no GitHub API calls in the browser). release.yml runs this after
-// it publishes a release, with the folder of files it uploaded.
+// it publishes a release, with the folder of files it uploaded, on the site-data branch.
 //
-//   node .github/scripts/add-release.mjs <tag> <dist-folder>
+//   node .github/scripts/add-release.mjs <tag> <dist-folder> [releases.json]
 //
 // A release that is already listed is replaced, so re-running a release is safe.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const [tag, dist] = process.argv.slice(2);
+const [tag, dist, dataPath] = process.argv.slice(2);
 if (!tag || !dist || !/^v\d+\.\d+\.\d+/.test(tag)) {
-  console.error("usage: add-release.mjs v<version> <dist-folder>");
+  console.error("usage: add-release.mjs v<version> <dist-folder> [releases.json]");
   process.exit(2);
 }
 
-const dataFile = new URL("../../site/src/data/releases.json", import.meta.url);
+const dataFile = dataPath ?? new URL("../../site/src/data/releases.json", import.meta.url);
 const releases = JSON.parse(readFileSync(dataFile, "utf8"));
 
 const files = readdirSync(dist)

@@ -1,8 +1,8 @@
 ---
 import DocPage from "@/layouts/DocPage.astro";
 import { SITE_CONFIG } from "@/lib/site";
-// Written by release.yml each time a release is published (.github/scripts/add-release.mjs),
-// newest first, so this page needs no GitHub API call.
+// release.yml adds each published release on the site-data branch, and deploy-site.yml builds
+// with that copy (.github/scripts/add-release.mjs); newest first. No GitHub API calls.
 import releases from "@/data/releases.json";
 
 type Platform = "windows" | "macos" | "linux" | "android" | "browser";

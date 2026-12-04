@@ -43,8 +43,10 @@ macOS), runs `cargo build --release` and `cargo test`, and uploads the binary.
    `build-core.yml` and `build-android.yml`, and publishes the GitHub release with
    `SHA256SUMS.txt`. Versions below 1.0 are marked as pre-releases.
 5. `release.yml` then adds the version and its files to `site/src/data/releases.json` on
-   `main` and redeploys the website, so the download page lists it with direct links (the
-   page makes no GitHub API calls).
+   the `site-data` branch and redeploys the website, so the download page lists it with
+   direct links (the page makes no GitHub API calls). `main` only takes changes through
+   pull requests, so the bot doesn't write there; `deploy-site.yml` reads the list from
+   `site-data`.
 
 | Platform | Packages (all unsigned) |
 | --- | --- |
