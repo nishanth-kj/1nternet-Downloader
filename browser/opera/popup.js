@@ -1,4 +1,4 @@
-// popup.js — Internet Downloader Extension Controller
+// popup.js — RIDE Extension Controller
 
 document.addEventListener("DOMContentLoaded", async () => {
   const urlInput = document.getElementById("urlInput");
@@ -88,7 +88,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Open desktop app via custom protocol
   openAppBtn.addEventListener("click", () => {
     window.location.href = "idr://open";
-    showToast("Opening Internet Downloader...");
+    showToast("Opening RIDE...");
   });
 
   // Scan the page's links and media elements for downloadable files.
